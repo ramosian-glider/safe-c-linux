@@ -1805,6 +1805,22 @@ failed:
  * Extract up to sg_max pages from a BVEC-type iterator and add them to the
  * scatterlist.  The pages are not pinned.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+sg_set_bvec_page(struct scatterlist *sg, const struct bio_vec *bv,
+		 unsigned int len, unsigned int offset)
+{
+	sg_set_page(sg, sg_bvec_page(bv), len, offset);
+}
+
+__unsafe static __always_inline void
+sg_set_folio_page0(struct scatterlist *sg, const struct folio *folio,
+		   unsigned int len, unsigned int offset)
+{
+	sg_set_page(sg, sg_folio_page0((struct folio *)folio), len, offset);
+}
+#endif
+
 static ssize_t extract_bvec_to_sg(struct iov_iter *iter,
 				  ssize_t maxsize,
 				  struct sg_table *sgtable,
@@ -1838,7 +1854,7 @@ static ssize_t extract_bvec_to_sg(struct iov_iter *iter,
 		off = bv[i].bv_offset + start;
 
 #ifdef __SAFE_C__
-		sg_set_page(sg, sg_bvec_page(&bv[i]), len, off);
+		sg_set_bvec_page(sg, &bv[i], len, off);
 #else
 		sg_set_page(sg, bv[i].bv_page, len, off);
 #endif
@@ -1946,7 +1962,7 @@ static ssize_t extract_kvec_to_sg(struct iov_iter *iter,
  * Extract up to sg_max folios from an FOLIOQ-type iterator and add them to
  * the scatterlist.  The pages are not pinned.
  */
-static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
+__unsafe static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 				   ssize_t maxsize,
 				   struct sg_table *sgtable,
 				   unsigned int sg_max,
@@ -1998,7 +2014,7 @@ static ssize_t extract_folioq_to_sg(struct iov_iter *iter,
 			size_t part = umin(maxsize - ret, fsize - offset);
 
 #ifdef __SAFE_C__
-			sg_set_page(sg, sg_folio_page0(folio), part, offset);
+			sg_set_folio_page0(sg, folio, part, offset);
 #else
 			sg_set_page(sg, folio_page(folio, 0), part, offset);
 #endif

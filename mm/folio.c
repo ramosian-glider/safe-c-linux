@@ -376,8 +376,8 @@ static void folio_batch_move_lru(struct folio_batch *fbatch, move_fn_t move_fn)
 			__folio_clear_active(folio);
 			__folio_clear_unevictable(folio);
 			folio_unqueue_deferred_split(folio);
-			__folio_fbatch_set_slot(fbatch, i, NULL);
 			__folio_fbatch_add(&free_fbatch, folio);
+			__folio_fbatch_set_slot(fbatch, i, NULL);
 			continue;
 		}
 
@@ -424,6 +424,28 @@ static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 		local_unlock(&cpu_fbatches.lock);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_folio_batch_add_and_move(struct folio *folio,
+				 size_t fbatch_off,
+				 unsigned long move_fn_raw, bool disable_irq)
+{
+	struct folio_batch __percpu *fbatch =
+		(struct folio_batch __percpu *)((char *)&cpu_fbatches + fbatch_off);
+
+	__folio_batch_add_and_move(fbatch, folio,
+				   __unsafe_forge_single(move_fn_t, move_fn_raw),
+				   disable_irq);
+}
+#define folio_batch_add_and_move(folio, op)		\
+	__safec_folio_batch_add_and_move(		\
+		folio,					\
+		offsetof(struct cpu_fbatches, op),	\
+		(unsigned long)op,			\
+		offsetof(struct cpu_fbatches, op) >=	\
+		offsetof(struct cpu_fbatches, lock_irq)	\
+	)
+#else
 #define folio_batch_add_and_move(folio, op)		\
 	__folio_batch_add_and_move(			\
 		&cpu_fbatches.op,			\
@@ -432,6 +454,7 @@ static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 		offsetof(struct cpu_fbatches, op) >=	\
 		offsetof(struct cpu_fbatches, lock_irq)	\
 	)
+#endif
 
 static void lru_move_tail(struct lruvec *lruvec, struct folio *folio)
 {
@@ -1196,6 +1219,21 @@ void lru_cache_disable(void)
  * Context: May be called in process or interrupt context, but not in NMI
  * context.  May be called while holding a spinlock.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__folio_fbatch_set_slot_self(struct folio_batch *fb, unsigned int dst,
+			     unsigned long folio_raw)
+{
+	__folio_fbatch_set_slot(fb, dst,
+				__unsafe_forge_single(struct folio *, folio_raw));
+}
+#define __folio_fbatch_set_slot_val(fb, dst, f) \
+	__folio_fbatch_set_slot_self((fb), (dst), (unsigned long)(f))
+#else
+#define __folio_fbatch_set_slot_val(fb, dst, f) \
+	__folio_fbatch_set_slot((fb), (dst), (f))
+#endif
+
 void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable refs)
 {
 	int i, j;
@@ -1242,7 +1280,7 @@ void folios_put_refs(struct folio_batch *folios, unsigned int *__safec_nullable 
 		__page_cache_release(folio, &lruvec_box);
 
 		if (j != i)
-			__folio_fbatch_set_slot(folios, j, folio);
+			__folio_fbatch_set_slot_val(folios, j, folio);
 		j++;
 	}
 	__folio_lruvec_unlock_box(&lruvec_box);
@@ -1346,7 +1384,7 @@ void folio_batch_remove_exceptionals(struct folio_batch *fbatch)
 	for (i = 0, j = 0; i < __folio_fbatch_count(fbatch); i++) {
 		struct folio *folio = fbatch->folios[i];
 		if (!__folio_is_xa_value(folio))
-			__folio_fbatch_set_slot(fbatch, j++, folio);
+			__folio_fbatch_set_slot_val(fbatch, j++, folio);
 	}
 	fbatch->nr = j;
 }

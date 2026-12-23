@@ -421,14 +421,29 @@ static inline void device_links_write_unlock(void)
 	mutex_unlock(&device_links_lock);
 }
 
-int device_links_read_lock(void) __acquires(&device_links_srcu)
+__unsafe static __always_inline int device_links_srcu_read_lock(void)
 {
 	return srcu_read_lock(&device_links_srcu);
 }
 
-void device_links_read_unlock(int idx) __releases(&device_links_srcu)
+__unsafe static __always_inline void device_links_srcu_read_unlock(int idx)
 {
 	srcu_read_unlock(&device_links_srcu, idx);
+}
+
+__unsafe static __always_inline void device_links_srcu_sync(void)
+{
+	synchronize_srcu(&device_links_srcu);
+}
+
+int device_links_read_lock(void) __acquires(&device_links_srcu)
+{
+	return device_links_srcu_read_lock();
+}
+
+void device_links_read_unlock(int idx) __releases(&device_links_srcu)
+{
+	device_links_srcu_read_unlock(idx);
 }
 
 int device_links_read_lock_held(void)
@@ -438,7 +453,7 @@ int device_links_read_lock_held(void)
 
 static void device_link_synchronize_removal(void)
 {
-	synchronize_srcu(&device_links_srcu);
+	device_links_srcu_sync();
 }
 
 static void device_link_remove_from_lists(struct device_link *link)
@@ -708,7 +723,7 @@ __unsafe static _DEVLINK_ATTR_CONST DEVICE_ATTR_RO(sync_state_only);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[5];
+	const struct attribute *_Unchecked __safec_nullable attrs[5];
 } devlink_attrs_box = {
 	{
 		&dev_attr_status.attr,
@@ -722,7 +737,7 @@ static const struct {
 __unsafe static struct attribute_group devlink_group;
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } devlink_groups_box = {
 	{
 		&devlink_group,
@@ -923,17 +938,20 @@ __unsafe static struct class_interface devlink_class_intf = {
 };
 
 #ifdef __SAFE_C__
-__unsafe
+__unsafe static __always_inline void devlink_bind_class_attrs(void)
+{
+	devlink_group.attrs_const =
+		(const struct attribute *const *)devlink_attrs_box.attrs;
+	devlink_class.dev_groups =
+		(const struct attribute_group **)devlink_groups_box.groups;
+}
 #endif
 static int __init devlink_class_init(void)
 {
 	int ret;
 
 #ifdef __SAFE_C__
-	devlink_group.attrs_const =
-		(const struct attribute *const *)devlink_attrs_box.attrs;
-	devlink_class.dev_groups =
-		(const struct attribute_group **)devlink_groups_box.groups;
+	devlink_bind_class_attrs();
 #endif
 
 	ret = class_register(&devlink_class);
@@ -2003,22 +2021,14 @@ static void device_links_purge(struct device *dev)
 
 __unsafe static u32 fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
 #ifdef __SAFE_C__
-__unsafe
-#endif
-static int __init fw_devlink_setup(char *arg)
+__unsafe static __always_inline int fw_devlink_setup_impl(char *arg)
 {
-#ifdef __SAFE_C__
 	const char *__null_terminated s;
-#else
-	const char *s = arg;
-#endif
 
 	if (!arg)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
 	s = __unsafe_forge_null_terminated(const char *, arg);
-#endif
 	if (strcmp(s, "off") == 0) {
 		fw_devlink_flags = 0;
 	} else if (strcmp(s, "permissive") == 0) {
@@ -2029,6 +2039,29 @@ static int __init fw_devlink_setup(char *arg)
 		fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
 	}
 	return 0;
+}
+#endif
+static int __init fw_devlink_setup(char *arg)
+{
+#ifdef __SAFE_C__
+	return fw_devlink_setup_impl(arg);
+#else
+	const char *s = arg;
+
+	if (!arg)
+		return -EINVAL;
+
+	if (strcmp(s, "off") == 0) {
+		fw_devlink_flags = 0;
+	} else if (strcmp(s, "permissive") == 0) {
+		fw_devlink_flags = FW_DEVLINK_FLAGS_PERMISSIVE;
+	} else if (strcmp(s, "on") == 0) {
+		fw_devlink_flags = FW_DEVLINK_FLAGS_ON;
+	} else if (strcmp(s, "rpm") == 0) {
+		fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
+	}
+	return 0;
+#endif
 }
 early_param("fw_devlink", fw_devlink_setup);
 
@@ -2051,22 +2084,14 @@ __unsafe static int fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe
-#endif
-static int __init fw_devlink_sync_state_setup(char *arg)
+__unsafe static __always_inline int fw_devlink_sync_state_setup_impl(char *arg)
 {
-#ifdef __SAFE_C__
 	const char *__null_terminated s;
-#else
-	const char *s = arg;
-#endif
 
 	if (!arg)
 		return -EINVAL;
 
-#ifdef __SAFE_C__
 	s = __unsafe_forge_null_terminated(const char *, arg);
-#endif
 	if (strcmp(s, "strict") == 0) {
 		fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_STRICT;
 		return 0;
@@ -2075,6 +2100,27 @@ static int __init fw_devlink_sync_state_setup(char *arg)
 		return 0;
 	}
 	return -EINVAL;
+}
+#endif
+static int __init fw_devlink_sync_state_setup(char *arg)
+{
+#ifdef __SAFE_C__
+	return fw_devlink_sync_state_setup_impl(arg);
+#else
+	const char *s = arg;
+
+	if (!arg)
+		return -EINVAL;
+
+	if (strcmp(s, "strict") == 0) {
+		fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_STRICT;
+		return 0;
+	} else if (strcmp(s, "timeout") == 0) {
+		fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
+		return 0;
+	}
+	return -EINVAL;
+#endif
 }
 early_param("fw_devlink.sync_state", fw_devlink_sync_state_setup);
 
@@ -3582,7 +3628,7 @@ struct safec_devices_kset_box {
 	struct kset *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_devices_kset_box __safec_devices_kset_box;
-__asm__(".globl devices_kset\n\t.set devices_kset, __safec_devices_kset_box");
+__unsafe __asm__(".globl devices_kset\n\t.set devices_kset, __safec_devices_kset_box");
 __ADDRESSABLE(__safec_devices_kset_box)
 #define devices_kset (__safec_devices_kset_box.ptr)
 #else
@@ -5321,7 +5367,7 @@ EXPORT_SYMBOL_GPL(device_create_with_groups);
  * This call unregisters and cleans up a device that was created with a
  * call to device_create().
  */
-void device_destroy(const struct class *class, dev_t devt)
+__unsafe static __always_inline void device_destroy_impl(const struct class *class, dev_t devt)
 {
 	struct device *dev;
 
@@ -5330,6 +5376,11 @@ void device_destroy(const struct class *class, dev_t devt)
 		put_device(dev);
 		device_unregister(dev);
 	}
+}
+
+void device_destroy(const struct class *class, dev_t devt)
+{
+	device_destroy_impl(class, devt);
 }
 EXPORT_SYMBOL_GPL(device_destroy);
 

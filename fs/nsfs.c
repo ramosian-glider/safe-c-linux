@@ -934,7 +934,7 @@ __unsafe static struct file_system_type nsfs = {
 	.kill_sb = kill_anon_super,
 };
 
-__unsafe static void __init nsfs_init_mount(void)
+__unsafe static __always_inline void nsfs_init_mount(void)
 {
 	struct vfsmount *mnt = kern_mount(&nsfs);
 

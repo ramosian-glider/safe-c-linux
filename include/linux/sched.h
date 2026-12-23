@@ -1314,7 +1314,7 @@ struct task_struct {
 #endif
 
 	/* Journalling filesystem info: */
-	void				*_Unchecked journal_info;
+	void				*_Unchecked __safec_nullable journal_info;
 
 	/* Stacked block device info: */
 	struct bio_list			*_Unchecked bio_list;

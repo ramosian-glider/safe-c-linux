@@ -285,7 +285,7 @@ ATKBD_DEFINE_RO_ATTR(err_count);
 ATKBD_DEFINE_RO_ATTR(function_row_physmap);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[9];
+	const struct attribute *_Unchecked __safec_nullable attrs[9];
 } atkbd_attributes_box = {
 	.attrs = {
 		&atkbd_attr_extra.attr,
@@ -467,7 +467,7 @@ static const struct attribute_group atkbd_attribute_group = {
 	.is_visible = atkbd_attr_is_visible,
 };
 
-static const struct attribute_group *const atkbd_attribute_groups[] = {
+static const struct attribute_group *__safec_nullable const atkbd_attribute_groups[] = {
 	&atkbd_attribute_group,
 	NULL,
 };
@@ -2279,14 +2279,24 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
 	{ }
 };
 
-__unsafe static int __init atkbd_register_driver(void)
+__unsafe static __always_inline int atkbd_register_driver_impl(void)
 {
 	return serio_register_driver(&atkbd_drv);
 }
 
-__unsafe static void __exit atkbd_unregister_driver(void)
+static int __init atkbd_register_driver(void)
+{
+	return atkbd_register_driver_impl();
+}
+
+__unsafe static __always_inline void atkbd_unregister_driver_impl(void)
 {
 	serio_unregister_driver(&atkbd_drv);
+}
+
+static void __exit atkbd_unregister_driver(void)
+{
+	atkbd_unregister_driver_impl();
 }
 
 static int __init atkbd_init(void)

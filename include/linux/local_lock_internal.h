@@ -377,13 +377,13 @@ do {								\
  * and hide the fact we actually pass the per-CPU instance to lock/unlock
  * functions.
  */
-static __always_inline local_lock_t *__this_cpu_local_lock(local_lock_t __percpu *base)
+__unsafe static __always_inline local_lock_t *__this_cpu_local_lock(local_lock_t __percpu *base)
 	__returns_ctx_lock(base) __attribute__((overloadable))
 {
 	return this_cpu_ptr(base);
 }
 #ifndef CONFIG_PREEMPT_RT
-static __always_inline local_trylock_t *__this_cpu_local_lock(local_trylock_t __percpu *base)
+__unsafe static __always_inline local_trylock_t *__this_cpu_local_lock(local_trylock_t __percpu *base)
 	__returns_ctx_lock(base) __attribute__((overloadable))
 {
 	return this_cpu_ptr(base);

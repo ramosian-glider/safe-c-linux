@@ -205,7 +205,7 @@ static __always_inline void n_tty_ops_flush_chars(struct tty_struct *tty)
 }
 
 __unsafe static __always_inline void
-n_tty_warn_itty_halted(const struct tty_struct *tty, struct tty_port *port)
+n_tty_warn_itty_halted(const struct tty_struct *tty, const struct tty_port *port)
 {
 	WARN_RATELIMIT(port->itty == NULL,
 		       "scheduling with invalid itty\n");
@@ -3203,6 +3203,11 @@ n_tty_init_ldisc_ops(struct tty_ldisc_ops *ops, bool clear_owner)
 	if (clear_owner)
 		ops->owner = 0;
 }
+
+__unsafe static __always_inline void __safec_n_tty_init_ops(void)
+{
+	n_tty_init_ldisc_ops(&n_tty_ops, false);
+}
 #endif
 
 /**
@@ -3226,7 +3231,7 @@ EXPORT_SYMBOL_GPL(n_tty_inherit_ops);
 void __init n_tty_init(void)
 {
 #ifdef __SAFE_C__
-	n_tty_init_ldisc_ops(&n_tty_ops, false);
+	__safec_n_tty_init_ops();
 #endif
 	tty_register_ldisc(&n_tty_ops);
 }

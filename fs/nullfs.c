@@ -138,10 +138,25 @@ __nullfs_init_sb_ops(struct super_block *s)
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-__nullfs_make_root(struct super_block *s, struct inode *inode)
+__nullfs_make_root(struct inode *inode)
 {
+	struct super_block *s = inode->i_sb;
+
 	s->s_root = d_make_root(inode);
 	return s->s_root;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+__nullfs_attach_anon(struct inode *inode)
+{
+	struct dentry *dentry = d_alloc_anon(inode->i_sb);
+
+	if (!dentry) {
+		iput(inode);
+		return NULL;
+	}
+	d_instantiate(dentry, inode);
+	return dentry;
 }
 
 /*
@@ -164,12 +179,9 @@ struct dentry *nullfs_new_file(struct super_block *sb)
 	simple_inode_init_ts(inode);
 	inode->i_flags |= S_NOATIME;
 
-	dentry = d_alloc_anon(sb);
-	if (!dentry) {
-		iput(inode);
+	dentry = __nullfs_attach_anon(inode);
+	if (!dentry)
 		return __nullfs_dentry_err(-ENOMEM);
-	}
-	d_instantiate(dentry, inode);
 	return dentry;
 }
 
@@ -197,7 +209,7 @@ static int nullfs_fs_fill_super(struct super_block *s, struct fs_context *fc)
 	/* ... and immutable, reading it leaves no trace either. */
 	inode->i_flags |= S_IMMUTABLE | S_NOATIME;
 
-	if (!__nullfs_make_root(s, inode))
+	if (!__nullfs_make_root(inode))
 		return -ENOMEM;
 
 	return 0;

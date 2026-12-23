@@ -70,7 +70,7 @@ static inline void insn_assign_reg(unsigned long *reg, u64 val, int bytes)
 		*(u8 *)reg = (u8)val;
 		break;
 	case 2:
-		*(u16 *)reg = (u16)val;
+		__unsafe { *(u16 *)reg = (u16)val; }
 		break;
 	case 4:
 		/* A 32-bit write zero-extends into the upper 32 bits. */

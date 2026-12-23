@@ -224,7 +224,7 @@ static void set_cyc2ns_scale(unsigned long khz, int cpu, unsigned long long tsc_
 /*
  * Initialize cyc2ns for boot cpu
  */
-__unsafe static void __init tsc_cyc2ns_init_boot_seq(void)
+__unsafe static __always_inline void tsc_cyc2ns_init_boot_seq(void)
 {
 	struct cyc2ns *c2n = this_cpu_ptr(&cyc2ns);
 
@@ -242,7 +242,7 @@ static void __init cyc2ns_init_boot_cpu(void)
  * all the scale factors for all CPUs, assuming the same
  * speed as the bootup CPU.
  */
-__unsafe static void __init tsc_cyc2ns_copy_secondary(unsigned int this_cpu)
+__unsafe static __always_inline void tsc_cyc2ns_copy_secondary(unsigned int this_cpu)
 {
 	unsigned int cpu;
 	struct cyc2ns *c2n = this_cpu_ptr(&cyc2ns);
@@ -1265,6 +1265,27 @@ __unsafe static struct clocksource clocksource_tsc = {
 	.list			= LIST_HEAD_INIT(clocksource_tsc.list),
 };
 
+__unsafe static __always_inline void __safec_tsc_mark_unstable(void)
+{
+	clocksource_mark_unstable(&clocksource_tsc_early);
+	clocksource_mark_unstable(&clocksource_tsc);
+}
+
+__unsafe static __always_inline void __safec_tsc_register_tsc(u32 khz)
+{
+	clocksource_register_khz(&clocksource_tsc, khz);
+}
+
+__unsafe static __always_inline void __safec_tsc_register_tsc_early(u32 khz)
+{
+	clocksource_register_khz(&clocksource_tsc_early, khz);
+}
+
+__unsafe static __always_inline void __safec_tsc_unregister_tsc_early(void)
+{
+	clocksource_unregister(&clocksource_tsc_early);
+}
+
 #ifdef __SAFE_C__
 void mark_tsc_unstable(const char *reason)
 #else
@@ -1279,8 +1300,7 @@ void mark_tsc_unstable(char *reason)
 		clear_sched_clock_stable();
 	pr_info("Marking TSC unstable due to %s\n", reason);
 
-	clocksource_mark_unstable(&clocksource_tsc_early);
-	clocksource_mark_unstable(&clocksource_tsc);
+	__safec_tsc_mark_unstable();
 }
 
 EXPORT_SYMBOL_GPL(mark_tsc_unstable);
@@ -1482,9 +1502,9 @@ out:
 	if (clocksource_tsc_early.flags & CLOCK_SOURCE_VALID_FOR_HRES)
 		clocksource_tsc.flags |= CLOCK_SOURCE_VALID_FOR_HRES;
 
-	clocksource_register_khz(&clocksource_tsc, tsc_khz);
+	__safec_tsc_register_tsc(tsc_khz);
 unreg:
-	clocksource_unregister(&clocksource_tsc_early);
+	__safec_tsc_unregister_tsc_early();
 }
 
 
@@ -1494,7 +1514,7 @@ static int __init init_tsc_clocksource(void)
 		return 0;
 
 	if (tsc_unstable) {
-		clocksource_unregister(&clocksource_tsc_early);
+		__safec_tsc_unregister_tsc_early();
 		return 0;
 	}
 
@@ -1510,8 +1530,8 @@ static int __init init_tsc_clocksource(void)
 			have_art = true;
 			tsc_set_art_base();
 		}
-		clocksource_register_khz(&clocksource_tsc, tsc_khz);
-		clocksource_unregister(&clocksource_tsc_early);
+		__safec_tsc_register_tsc(tsc_khz);
+		__safec_tsc_unregister_tsc_early();
 
 		if (!tsc_force_recalibrate)
 			return 0;
@@ -1643,7 +1663,7 @@ void __init tsc_init(void)
 	if (tsc_clocksource_reliable || tsc_watchdog == TSC_WATCHDOG_OFF)
 		tsc_disable_clocksource_watchdog();
 
-	clocksource_register_khz(&clocksource_tsc_early, tsc_khz);
+	__safec_tsc_register_tsc_early(tsc_khz);
 	detect_art();
 }
 

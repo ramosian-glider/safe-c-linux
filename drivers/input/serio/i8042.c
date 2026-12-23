@@ -560,6 +560,11 @@ static int i8042_start(struct serio *serio)
 	 */
 
 	spin_lock_irq(&i8042_lock);
+#ifdef __SAFE_C__
+	port = i8042_serio_port(serio);
+#else
+	port = serio->port_data;
+#endif
 	port->exists = true;
 	spin_unlock_irq(&i8042_lock);
 
@@ -1961,7 +1966,7 @@ static void i8042_remove(struct platform_device *dev)
 	i8042_controller_reset(false);
 }
 
-__unsafe static int __init i8042_register_driver(void)
+__unsafe static __always_inline int __safec_i8042_register_driver(void)
 {
 	struct platform_driver *drv;
 	int err;
@@ -1986,6 +1991,11 @@ __unsafe static int __init i8042_register_driver(void)
 
 	i8042_state.platform_driver = drv;
 	return 0;
+}
+
+static int __init i8042_register_driver(void)
+{
+	return __safec_i8042_register_driver();
 }
 
 __unsafe static __always_inline void i8042_free_driver(struct platform_driver *drv)

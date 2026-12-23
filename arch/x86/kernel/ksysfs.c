@@ -63,7 +63,7 @@ static const struct bin_attribute boot_params_data_attr = {
 
 #ifdef __SAFE_C__
 static const struct {
-	struct attribute *_Unchecked attrs[2];
+	struct attribute *_Unchecked __safec_nullable attrs[2];
 } boot_params_version_attrs_box = {
 	{
 		&boot_params_version_attr.attr,
@@ -72,7 +72,7 @@ static const struct {
 };
 
 static const struct {
-	const struct bin_attribute *_Unchecked attrs[2];
+	const struct bin_attribute *_Unchecked __safec_nullable attrs[2];
 } boot_params_data_attrs_box = {
 	{
 		&boot_params_data_attr,
@@ -476,7 +476,7 @@ __unsafe static struct bin_attribute data_attr __ro_after_init = {
 
 #ifdef __SAFE_C__
 static const struct {
-	struct attribute *_Unchecked attrs[2];
+	struct attribute *_Unchecked __safec_nullable attrs[2];
 } setup_data_type_attrs_box = {
 	{
 		&type_attr.attr,
@@ -485,7 +485,7 @@ static const struct {
 };
 
 static const struct {
-	const struct bin_attribute *_Unchecked attrs[2];
+	const struct bin_attribute *_Unchecked __safec_nullable attrs[2];
 } setup_data_data_attrs_box = {
 	{
 		&data_attr,

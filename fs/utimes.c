@@ -23,9 +23,15 @@ __utimes_path_dentry(const struct path *path)
 }
 
 __unsafe static __always_inline struct inode *
-__utimes_d_inode(struct dentry *dentry)
+__utimes_d_inode(const struct dentry *dentry)
 {
 	return d_inode(dentry);
+}
+
+__unsafe static __always_inline int
+__utimes_mnt_want_write(const struct vfsmount *mnt)
+{
+	return mnt_want_write((struct vfsmount *)mnt);
 }
 
 __unsafe static __always_inline const struct mnt_idmap *
@@ -35,15 +41,15 @@ __utimes_mnt_idmap(struct vfsmount *mnt)
 }
 
 __unsafe static __always_inline void
-__utimes_inode_lock(struct inode *inode)
+__utimes_inode_lock(const struct inode *inode)
 {
-	inode_lock(inode);
+	inode_lock((struct inode *)inode);
 }
 
 __unsafe static __always_inline void
-__utimes_inode_unlock(struct inode *inode)
+__utimes_inode_unlock(const struct inode *inode)
 {
-	inode_unlock(inode);
+	inode_unlock((struct inode *)inode);
 }
 
 #ifdef __SAFE_C__
@@ -79,6 +85,18 @@ __utimes_get_utimbuf(struct timespec64 *__bidi_indexable tv,
 }
 #endif
 
+__unsafe static __always_inline struct filename *_Owned
+__utimes_getname_uflags(const char __user *filename, int flags)
+{
+	return getname_uflags(filename, flags);
+}
+
+__unsafe static __always_inline void
+__utimes_putname(struct filename *_Owned name)
+{
+	putname(name);
+}
+
 __unsafe static __always_inline int
 __utimes_fd(int fd, struct timespec64 *times)
 {
@@ -98,6 +116,21 @@ static bool nsec_valid(long nsec)
 		return true;
 
 	return nsec >= 0 && nsec <= 999999999;
+}
+
+__unsafe static __always_inline int
+__utimes_notify_change(const struct vfsmount *mnt, const struct dentry *dentry,
+		       struct iattr *attr,
+		       struct delegated_inode *delegated_inode)
+{
+	return notify_change(mnt_idmap(mnt), (struct dentry *)dentry, attr,
+			     delegated_inode);
+}
+
+__unsafe static __always_inline void
+__utimes_mnt_drop_write(const struct vfsmount *mnt)
+{
+	mnt_drop_write((struct vfsmount *)mnt);
 }
 
 int vfs_utimes(const struct path *path, struct timespec64 *times)
@@ -125,7 +158,7 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 			__unsafe { times = 0; }
 	}
 
-	error = mnt_want_write(mnt);
+	error = __utimes_mnt_want_write(mnt);
 	if (error)
 		goto out;
 
@@ -164,7 +197,7 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 			times = NULL;
 	}
 
-	error = mnt_want_write(mnt);
+	error = __utimes_mnt_want_write(mnt);
 	if (error)
 		goto out;
 
@@ -195,8 +228,8 @@ int vfs_utimes(const struct path *path, struct timespec64 *times)
 #endif
 retry_deleg:
 	__utimes_inode_lock(inode);
-	error = notify_change(__utimes_mnt_idmap(mnt), dentry, &newattrs,
-			      &delegated_inode);
+	error = __utimes_notify_change(mnt, dentry, &newattrs,
+				       &delegated_inode);
 	__utimes_inode_unlock(inode);
 	if (is_delegated(&delegated_inode)) {
 		error = break_deleg_wait(&delegated_inode);
@@ -204,7 +237,7 @@ retry_deleg:
 			goto retry_deleg;
 	}
 
-	mnt_drop_write(mnt);
+	__utimes_mnt_drop_write(mnt);
 out:
 	return error;
 }
@@ -224,7 +257,7 @@ static int do_utimes_path(int dfd, const char __user *filename,
 
 #ifdef __SAFE_C__
 	{
-		struct filename *name = getname_uflags(filename, flags);
+		struct filename *_Owned name = __utimes_getname_uflags(filename, flags);
 retry:
 		error = filename_lookup(dfd, name, lookup_flags, &path, NULL);
 		if (!error) {
@@ -235,7 +268,7 @@ retry:
 				goto retry;
 			}
 		}
-		putname(name);
+		__utimes_putname(name);
 		return error;
 	}
 #else

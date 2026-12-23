@@ -127,8 +127,11 @@ static inline long local_cmpxchg(local_t *l, long old, long new)
 
 static inline bool local_try_cmpxchg(local_t *l, long *old, long new)
 {
-	return try_cmpxchg_local(&l->a.counter,
-				 (typeof(l->a.counter) *) old, new);
+	typeof(l->a.counter) __old = *old;
+	bool __ret = try_cmpxchg_local(&l->a.counter, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 }
 
 /*

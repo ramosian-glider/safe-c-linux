@@ -13,11 +13,7 @@
 #include "smp.h"
 
 /* Linker adds these: start and end of __cpuidle functions */
-#ifdef __SAFE_C__
-__unsafe extern char __cpuidle_text_start[1], __cpuidle_text_end[1];
-#else
-extern char __cpuidle_text_start[], __cpuidle_text_end[];
-#endif
+__unsafe extern char __cpuidle_text_start[], __cpuidle_text_end[];
 
 /**
  * sched_idle_set_state - Record idle state for the current CPU.
@@ -433,8 +429,8 @@ static void do_idle(void)
 
 bool cpu_in_idle(unsigned long pc)
 {
-	return pc >= (unsigned long)__cpuidle_text_start &&
-		pc < (unsigned long)__cpuidle_text_end;
+	return pc >= (unsigned long)&__cpuidle_text_start &&
+		pc < (unsigned long)&__cpuidle_text_end;
 }
 
 struct idle_timer {

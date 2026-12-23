@@ -204,7 +204,7 @@ extern struct kmem_cache *kernfs_node_cache, *kernfs_iattrs_cache;
 /*
  * inode.c
  */
-extern const struct xattr_handler * const kernfs_xattr_handlers[4];
+extern const struct xattr_handler *__safec_nullable const kernfs_xattr_handlers[4];
 void kernfs_evict_inode(struct inode *inode);
 int kernfs_iop_permission(const struct mnt_idmap *idmap,
 			  struct inode *inode, int mask);

@@ -546,8 +546,13 @@ static const struct pipe_buf_operations anon_pipe_buf_ops = {
 /* Done while waiting without holding the pipe lock - thus the READ_ONCE() */
 static inline bool pipe_readable(const struct pipe_inode_info *pipe)
 {
-	union pipe_index idx = { .head_tail = READ_ONCE(pipe->head_tail) };
-	unsigned int writers = READ_ONCE(pipe->writers);
+	union pipe_index idx;
+	unsigned int writers;
+
+	__unsafe {
+		idx.head_tail = READ_ONCE(pipe->head_tail);
+		writers = READ_ONCE(pipe->writers);
+	}
 
 	return !pipe_empty(idx.head, idx.tail) || !writers;
 }
@@ -609,8 +614,10 @@ anon_pipe_read(struct kiocb *iocb, struct iov_iter *to)
 	 */
 	for (;;) {
 		/* Read ->head with a barrier vs post_one_notification() */
-		unsigned int head = smp_load_acquire(&pipe->head);
+		unsigned int head;
 		unsigned int tail = pipe->tail;
+
+		__unsafe { head = smp_load_acquire(&pipe->head); }
 
 #ifdef CONFIG_WATCH_QUEUE
 		if (pipe->note_loss) {
@@ -740,8 +747,13 @@ static inline int is_packetized(struct file *file)
 /* Done while waiting without holding the pipe lock - thus the READ_ONCE() */
 static inline bool pipe_writable(const struct pipe_inode_info *pipe)
 {
-	union pipe_index idx = { .head_tail = READ_ONCE(pipe->head_tail) };
-	unsigned int max_usage = READ_ONCE(pipe->max_usage);
+	union pipe_index idx;
+	unsigned int max_usage;
+
+	__unsafe {
+		idx.head_tail = READ_ONCE(pipe->head_tail);
+		max_usage = READ_ONCE(pipe->max_usage);
+	}
 
 	return !pipe_full(idx.head, idx.tail, max_usage) ||
 		!READ_ONCE(pipe->readers);
@@ -853,10 +865,13 @@ anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 			buf = pipe_ring_buf(pipe, head);
 			pipe_commit_buf(buf, page, &anon_pipe_buf_ops);
 			buf->offset = 0;
-			if (is_packetized(filp))
-				buf->flags = PIPE_BUF_FLAG_PACKET;
-			else
-				buf->flags = PIPE_BUF_FLAG_CAN_MERGE;
+			{
+				unsigned int bflags = is_packetized(filp) ?
+					PIPE_BUF_FLAG_PACKET : PIPE_BUF_FLAG_CAN_MERGE;
+				pipe = __safec_file_pipe(filp);
+				buf = pipe_ring_buf(pipe, head);
+				buf->flags = bflags;
+			}
 
 			buf->len = copied;
 			ret += copied;
@@ -1009,7 +1024,10 @@ pipe_poll(struct file *filp, poll_table *wait)
 	 * if something changes and you got it wrong, the poll
 	 * table entry will wake you up and fix it.
 	 */
-	idx.head_tail = READ_ONCE(pipe->head_tail);
+#ifdef __SAFE_C__
+	pipe = __safec_file_pipe(filp);
+#endif
+	__unsafe { idx.head_tail = READ_ONCE(pipe->head_tail); }
 
 	mask = 0;
 	if (filp->f_mode & FMODE_READ) {
@@ -1097,6 +1115,9 @@ pipe_fasync(int fd, struct file *filp, int on)
 		if (retval < 0 && read_ret > 0)
 			pipe_fasync_rd(-1, filp, 0);
 	}
+#ifdef __SAFE_C__
+	pipe = __safec_file_pipe(filp);
+#endif
 	mutex_unlock(&pipe->mutex);
 	return retval;
 }
@@ -1427,6 +1448,49 @@ __unsafe static __always_inline void pipe_handoff_inode(struct inode *_Owned ino
 {
 }
 
+__unsafe static __always_inline struct file *
+pipe_alloc_pseudo_file_or_free(struct inode *inode, int flags)
+{
+	struct file *f = pipe_alloc_pseudo_file(inode, flags, &pipeanon_fops);
+
+	if (IS_ERR(f))
+		free_pipe_info(pipe_inode_pipe(inode));
+	return f;
+}
+
+__unsafe static __always_inline int
+pipe_clone_and_finish(struct inode *_Owned inode,
+		      struct pipe_files_pair *files, int flags)
+{
+	struct file *f = pipe_alloc_pseudo_file_or_free(inode,
+							O_WRONLY | (flags & (O_NONBLOCK | O_DIRECT)));
+	struct file *f0;
+
+	if (IS_ERR(f)) {
+		long err = PTR_ERR(f);
+
+		pipe_iput_owned(inode);
+		return err;
+	}
+	pipe_attach_file(f);
+
+	f0 = alloc_file_clone(f, O_RDONLY | (flags & O_NONBLOCK),
+			      &pipeanon_fops);
+	if (IS_ERR(f0)) {
+		long err = PTR_ERR(f0);
+
+		pipe_abort_pseudo_file(f);
+		pipe_handoff_inode(inode);
+		return err;
+	}
+	pipe_attach_file(f0);
+	files->f[0] = f0;
+	files->f[1] = f;
+	pipe_finish_pair(f0, f);
+	pipe_handoff_inode(inode);
+	return 0;
+}
+
 static int __create_pipe_files(struct pipe_files_pair *files, int flags)
 {
 	struct inode *_Owned __safec_nullable inode = get_pipe_inode();
@@ -1452,35 +1516,7 @@ static int __create_pipe_files(struct pipe_files_pair *files, int flags)
 		}
 	}
 
-	f = pipe_alloc_pseudo_file(inode,
-				   O_WRONLY | (flags & (O_NONBLOCK | O_DIRECT)),
-				   &pipeanon_fops);
-	if (IS_ERR(f)) {
-		long err = PTR_ERR(f);
-
-		free_pipe_info(pipe);
-		pipe_iput_owned(inode);
-		return err;
-	}
-	pipe_attach_file(f);
-
-	f0 = alloc_file_clone(f, O_RDONLY | (flags & O_NONBLOCK),
-			      &pipeanon_fops);
-	if (IS_ERR(f0)) {
-		long err = PTR_ERR(f0);
-
-		pipe_abort_pseudo_file(f);
-		pipe_handoff_inode(inode);
-		return err;
-	}
-	pipe_attach_file(f0);
-	__unsafe {
-		files->f[0] = f0;
-		files->f[1] = f;
-	}
-	pipe_finish_pair(f0, f);
-	pipe_handoff_inode(inode);
-	return 0;
+	return pipe_clone_and_finish(inode, files, flags);
 }
 
 static int __do_pipe_flags(int *__safec_counted_by(2) fd,
@@ -1693,6 +1729,11 @@ static int fifo_open(struct inode *inode, struct file *filp)
 
 	/* We can only do regular read/write on fifos */
 	stream_open(inode, filp);
+#ifdef __SAFE_C__
+	pipe = __safec_file_pipe(filp);
+	if (unlikely(!pipe))
+		return -EIO;
+#endif
 
 	switch (filp->f_mode & (FMODE_READ | FMODE_WRITE)) {
 	case FMODE_READ:
@@ -2119,7 +2160,7 @@ pipe_mount_root(struct file_system_type *fs_type)
 	return 0;
 }
 
-static int __init init_pipe_fs(void)
+__unsafe static __always_inline int __safec_init_pipe_fs(void)
 {
 	int err = register_filesystem(&pipe_fs_type);
 
@@ -2132,6 +2173,11 @@ static int __init init_pipe_fs(void)
 	register_sysctl_init("fs", fs_pipe_sysctls);
 #endif
 	return err;
+}
+
+static int __init init_pipe_fs(void)
+{
+	return __safec_init_pipe_fs();
 }
 
 fs_initcall(init_pipe_fs);

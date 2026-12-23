@@ -80,9 +80,9 @@ struct safec_apic_box {
 __unsafe struct safec_apic_box __safec_apic_box __ro_after_init = {
 	.ptr = &apic_physflat,
 };
-__asm__(".globl apic\n\t.set apic, __safec_apic_box");
+__unsafe __asm__(".globl apic\n\t.set apic, __safec_apic_box");
 __ADDRESSABLE(__safec_apic_box)
-asm(__stringify(___EXPORT_SYMBOL(apic, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(apic, "GPL", "")));
 #else
 struct apic *apic __ro_after_init = &apic_physflat;
 EXPORT_SYMBOL_GPL(apic);

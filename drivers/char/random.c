@@ -1107,7 +1107,7 @@ static DEFINE_PER_CPU(struct fast_pool, irq_randomness) = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_init_irq_randomness(void)
+__unsafe static __always_inline void safec_init_irq_randomness_impl(void)
 {
 	int cpu;
 
@@ -1115,6 +1115,11 @@ __unsafe static void __init safec_init_irq_randomness(void)
 		timer_setup(&per_cpu(irq_randomness, cpu).mix,
 			    mix_interrupt_randomness, 0);
 	}
+}
+
+static void __init safec_init_irq_randomness(void)
+{
+	safec_init_irq_randomness_impl();
 }
 #endif
 

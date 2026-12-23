@@ -117,8 +117,12 @@ static __always_inline
 bool vdso_get_timestamp(const struct vdso_time_data *vd, const struct vdso_clock *vc,
 			unsigned int clkidx, u64 *sec, u64 *ns)
 {
-	const struct vdso_timestamp *vdso_ts = &vc->basetime[clkidx];
+	const struct vdso_timestamp *vdso_ts;
 	u64 cycles;
+
+	__unsafe {
+		vdso_ts = &vc->basetime[clkidx];
+	}
 
 	if (unlikely(!vdso_clocksource_ok(vc)))
 		return false;
@@ -153,10 +157,14 @@ bool do_hres_timens(const struct vdso_time_data *vdns, const struct vdso_clock *
 {
 	const struct vdso_time_data *vd = vdso_timens_data(vdns);
 	const struct vdso_clock *vc = vdso_timens_clock(vcns);
-	const struct timens_offset *offs = &vcns->offset[clk];
+	const struct timens_offset *offs;
 	u32 seq;
 	s64 sec;
 	u64 ns;
+
+	__unsafe {
+		offs = &vcns->offset[clk];
+	}
 
 	do {
 		seq = vdso_read_begin(vc);
@@ -203,14 +211,17 @@ bool do_coarse_timens(const struct vdso_time_data *vdns, const struct vdso_clock
 		      clockid_t clk, struct __kernel_timespec *ts)
 {
 	const struct vdso_time_data *vd = vdso_timens_data(vdns);
-	const struct timens_offset *offs = &vcns->offset[clk];
+	const struct timens_offset *offs;
 	const struct vdso_clock *vc = vd->clock_data;
 	const struct vdso_timestamp *vdso_ts;
 	u64 nsec;
 	s64 sec;
 	s32 seq;
 
-	vdso_ts = &vc->basetime[clk];
+	__unsafe {
+		offs = &vcns->offset[clk];
+		vdso_ts = &vc->basetime[clk];
+	}
 
 	do {
 		seq = vdso_read_begin(vc);
@@ -231,8 +242,12 @@ static __always_inline
 bool do_coarse(const struct vdso_time_data *vd, const struct vdso_clock *vc,
 	       clockid_t clk, struct __kernel_timespec *ts)
 {
-	const struct vdso_timestamp *vdso_ts = &vc->basetime[clk];
+	const struct vdso_timestamp *vdso_ts;
 	u32 seq;
+
+	__unsafe {
+		vdso_ts = &vc->basetime[clk];
+	}
 
 	do {
 		if (vdso_read_begin_timens(vc, &seq))
@@ -412,7 +427,9 @@ __cvdso_time_data(const struct vdso_time_data *vd, __kernel_old_time_t *time)
 		vc = vd->clock_data;
 	}
 
-	t = READ_ONCE(vc[CS_HRES_COARSE].basetime[CLOCK_REALTIME].sec);
+	__unsafe {
+		t = READ_ONCE(vc[CS_HRES_COARSE].basetime[CLOCK_REALTIME].sec);
+	}
 
 	if (time)
 		*time = t;

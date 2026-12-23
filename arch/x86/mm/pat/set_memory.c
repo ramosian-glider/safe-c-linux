@@ -921,8 +921,9 @@ pte_t *__safec_nullable lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long add
 	if (p4d_none(*p4d))
 		return NULL;
 
-	if (p4d_leaf(*p4d) || !p4d_present(*p4d))
-		return (pte_t *)p4d;
+	if (p4d_leaf(*p4d) || !p4d_present(*p4d)) {
+		__unsafe { return (pte_t *)p4d; }
+	}
 
 	*level = PG_LEVEL_1G;
 	*nx |= p4d_flags(*p4d) & _PAGE_NX;
@@ -932,8 +933,9 @@ pte_t *__safec_nullable lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long add
 	if (pud_none(*pud))
 		return NULL;
 
-	if (pud_leaf(*pud) || !pud_present(*pud))
-		return (pte_t *)pud;
+	if (pud_leaf(*pud) || !pud_present(*pud)) {
+		__unsafe { return (pte_t *)pud; }
+	}
 
 	*level = PG_LEVEL_2M;
 	*nx |= pud_flags(*pud) & _PAGE_NX;
@@ -943,8 +945,9 @@ pte_t *__safec_nullable lookup_address_in_pgd_attr(pgd_t *pgd, unsigned long add
 	if (pmd_none(*pmd))
 		return NULL;
 
-	if (pmd_leaf(*pmd) || !pmd_present(*pmd))
-		return (pte_t *)pmd;
+	if (pmd_leaf(*pmd) || !pmd_present(*pmd)) {
+		__unsafe { return (pte_t *)pmd; }
+	}
 
 	*level = PG_LEVEL_4K;
 	*nx |= pmd_flags(*pmd) & _PAGE_NX;
@@ -1051,14 +1054,20 @@ phys_addr_t slow_virt_to_phys(void *__virt_addr)
 	 * make 32-PAE kernel work correctly.
 	 */
 	switch (level) {
-	case PG_LEVEL_1G:
-		phys_addr = (phys_addr_t)pud_pfn(*(pud_t *)pte) << PAGE_SHIFT;
+	case PG_LEVEL_1G: {
+		pud_t pud;
+		memcpy(&pud, pte, sizeof(pud));
+		phys_addr = (phys_addr_t)pud_pfn(pud) << PAGE_SHIFT;
 		offset = virt_addr & ~PUD_MASK;
 		break;
-	case PG_LEVEL_2M:
-		phys_addr = (phys_addr_t)pmd_pfn(*(pmd_t *)pte) << PAGE_SHIFT;
+	}
+	case PG_LEVEL_2M: {
+		pmd_t pmd;
+		memcpy(&pmd, pte, sizeof(pmd));
+		phys_addr = (phys_addr_t)pmd_pfn(pmd) << PAGE_SHIFT;
 		offset = virt_addr & ~PMD_MASK;
 		break;
+	}
 	default:
 		phys_addr = (phys_addr_t)pte_pfn(*pte) << PAGE_SHIFT;
 		offset = virt_addr & ~PAGE_MASK;
@@ -1090,7 +1099,7 @@ static void __set_pmd_pte(pte_t *kpte, unsigned long address, pte_t pte)
 			p4d = p4d_offset(pgd, address);
 			pud = pud_offset(p4d, address);
 			pmd = pmd_offset(pud, address);
-			set_pte_atomic((pte_t *)pmd, pte);
+			__unsafe { set_pte_atomic((pte_t *)pmd, pte); }
 		}
 	}
 }
@@ -1130,16 +1139,22 @@ static int __should_split_large_page(pte_t *kpte, unsigned long address,
 		return 1;
 
 	switch (level) {
-	case PG_LEVEL_2M:
-		old_prot = pmd_pgprot(*(pmd_t *)kpte);
-		old_pfn = pmd_pfn(*(pmd_t *)kpte);
+	case PG_LEVEL_2M: {
+		pmd_t pmd;
+		memcpy(&pmd, kpte, sizeof(pmd));
+		old_prot = pmd_pgprot(pmd);
+		old_pfn = pmd_pfn(pmd);
 		cpa_inc_2m_checked();
 		break;
-	case PG_LEVEL_1G:
-		old_prot = pud_pgprot(*(pud_t *)kpte);
-		old_pfn = pud_pfn(*(pud_t *)kpte);
+	}
+	case PG_LEVEL_1G: {
+		pud_t pud;
+		memcpy(&pud, kpte, sizeof(pud));
+		old_prot = pud_pgprot(pud);
+		old_pfn = pud_pfn(pud);
 		cpa_inc_1g_checked();
 		break;
+	}
 	default:
 		return -EINVAL;
 	}
@@ -1329,21 +1344,26 @@ __split_large_page(struct cpa_data *cpa, pte_t *kpte, unsigned long address,
 	paravirt_alloc_pte(&init_mm, page_to_pfn(base));
 
 	switch (level) {
-	case PG_LEVEL_2M:
-		ref_prot = pmd_pgprot(*(pmd_t *)kpte);
+	case PG_LEVEL_2M: {
+		pmd_t pmd;
+		memcpy(&pmd, kpte, sizeof(pmd));
+		ref_prot = pmd_pgprot(pmd);
 		/*
 		 * Clear PSE (aka _PAGE_PAT) and move
 		 * PAT bit to correct position.
 		 */
 		ref_prot = pgprot_large_2_4k(ref_prot);
-		ref_pfn = pmd_pfn(*(pmd_t *)kpte);
+		ref_pfn = pmd_pfn(pmd);
 		lpaddr = address & PMD_MASK;
 		lpinc = PAGE_SIZE;
 		break;
+	}
 
-	case PG_LEVEL_1G:
-		ref_prot = pud_pgprot(*(pud_t *)kpte);
-		ref_pfn = pud_pfn(*(pud_t *)kpte);
+	case PG_LEVEL_1G: {
+		pud_t pud;
+		memcpy(&pud, kpte, sizeof(pud));
+		ref_prot = pud_pgprot(pud);
+		ref_pfn = pud_pfn(pud);
 		pfninc = PMD_SIZE >> PAGE_SHIFT;
 		lpaddr = address & PUD_MASK;
 		lpinc = PMD_SIZE;
@@ -1355,6 +1375,7 @@ __split_large_page(struct cpa_data *cpa, pte_t *kpte, unsigned long address,
 		if (!(pgprot_val(ref_prot) & _PAGE_PRESENT))
 			pgprot_val(ref_prot) &= ~_PAGE_PSE;
 		break;
+	}
 
 	default:
 		return 1;

@@ -1394,6 +1394,13 @@ ssize_t vfs_splice_to_actor(struct file *in, loff_t pos, size_t count,
 }
 EXPORT_SYMBOL(vfs_splice_to_actor);
 
+__unsafe static __always_inline ssize_t
+__safec_do_splice_from_sd(struct pipe_inode_info *pipe, struct splice_desc *sd)
+{
+	return do_splice_from(pipe, sd->u.file, sd->opos,
+			      sd->total_len, sd->flags);
+}
+
 static int direct_splice_actor(struct pipe_inode_info *pipe,
 			       struct splice_desc *sd)
 {
@@ -1401,19 +1408,15 @@ static int direct_splice_actor(struct pipe_inode_info *pipe,
 	long ret;
 
 	__safec_file_start_write(file);
-	ret = do_splice_from(pipe, file, __safec_splice_desc_get_opos(sd),
-			     sd->total_len, sd->flags);
-	__safec_file_end_write(file);
+	ret = __safec_do_splice_from_sd(pipe, sd);
+	__safec_file_end_write(__safec_splice_desc_get_file(sd));
 	return ret;
 }
 
 static int splice_file_range_actor(struct pipe_inode_info *pipe,
 					struct splice_desc *sd)
 {
-	struct file *file = __safec_splice_desc_get_file(sd);
-
-	return do_splice_from(pipe, file, __safec_splice_desc_get_opos(sd),
-			      sd->total_len, sd->flags);
+	return __safec_do_splice_from_sd(pipe, sd);
 }
 
 static void direct_file_splice_eof(struct splice_desc *sd)
@@ -1754,6 +1757,11 @@ static ssize_t vmsplice_to_user(struct file *file, struct iov_iter *iter,
 	pipe_clear_nowait(file);
 
 	if (sd.total_len) {
+#ifdef __SAFE_C__
+		pipe = get_pipe_info(file, true);
+		if (!pipe)
+			return -EBADF;
+#endif
 		pipe_lock(pipe);
 		ret = __splice_from_pipe(pipe, &sd, pipe_to_user);
 		pipe_unlock(pipe);
@@ -1782,6 +1790,11 @@ static ssize_t vmsplice_to_pipe(struct file *file, struct iov_iter *iter,
 
 	pipe_clear_nowait(file);
 
+#ifdef __SAFE_C__
+	pipe = get_pipe_info(file, true);
+	if (!pipe)
+		return -EBADF;
+#endif
 	pipe_lock(pipe);
 	ret = wait_for_space(pipe, flags);
 	if (!ret)

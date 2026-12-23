@@ -403,9 +403,9 @@ ctl_setattr_copy(struct inode *inode, struct iattr *attr)
 }
 
 __unsafe static __always_inline void
-ctl_generic_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+ctl_generic_fillattr(u32 request_mask, const struct inode *inode, struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
 }
 
 __unsafe static __always_inline struct inode *
@@ -1986,6 +1986,24 @@ out:
 }
 
 #ifdef __SAFE_C__
+__unsafe static __always_inline struct dentry *__safec_nullable
+proc_sys_make_and_splice(struct dentry *child,
+			 struct ctl_table_header *head, size_t entry_idx)
+{
+	struct inode *inode = proc_sys_make_inode(child->d_sb, head, entry_idx);
+	struct dentry *res = d_splice_alias_ops(inode, child,
+						&proc_sys_dentry_operations);
+
+	ctl_d_lookup_done(child);
+	if (unlikely(res)) {
+		dput(child);
+		if (IS_ERR(res))
+			return NULL;
+		return res;
+	}
+	return child;
+}
+
 static bool proc_sys_fill_cache(struct file *file,
 				struct dir_context *ctx,
 				struct ctl_table_header *head,
@@ -2016,19 +2034,25 @@ static bool proc_sys_fill_cache(struct file *file,
 		if (IS_ERR(child))
 			return false;
 		if (ctl_d_in_lookup(child)) {
+#ifdef __SAFE_C__
+			child = proc_sys_make_and_splice(child, head, entry_idx);
+			if (!child)
+				return false;
+#else
 			struct dentry *res;
-			inode = proc_sys_make_inode(ctl_dentry_sb(dir), head, entry_idx);
+			inode = proc_sys_make_inode(dir->d_sb, head, entry_idx);
 			res = d_splice_alias_ops(inode, child,
 						 &proc_sys_dentry_operations);
 			ctl_d_lookup_done(child);
 			if (unlikely(res)) {
-				dput(child);
-
-				if (IS_ERR(res))
+				if (IS_ERR(res)) {
+					dput(child);
 					return false;
-
+				}
+				dput(child);
 				child = res;
 			}
+#endif
 		}
 	}
 	inode = ctl_d_inode(child);
@@ -2148,11 +2172,11 @@ static bool proc_sys_fill_cache(struct file *file,
 						 &proc_sys_dentry_operations);
 			d_lookup_done(child);
 			if (unlikely(res)) {
-				dput(child);
-
-				if (IS_ERR(res))
+				if (IS_ERR(res)) {
+					dput(child);
 					return false;
-
+				}
+				dput(child);
 				child = res;
 			}
 		}
@@ -2301,7 +2325,7 @@ static int proc_sys_setattr(const struct mnt_idmap *idmap,
 	if (error)
 		return error;
 
-	ctl_setattr_copy(inode, attr);
+	ctl_setattr_copy(ctl_d_inode(dentry), attr);
 #else
 	error = setattr_prepare(&nop_mnt_idmap, dentry, attr);
 	if (error)

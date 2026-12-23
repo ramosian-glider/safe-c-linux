@@ -176,14 +176,10 @@ __unsafe static inline bool memcmp_gs(const void *s1, addr_t s2, size_t len)
 }
 
 /* Heap -- available for dynamic lists. */
-#ifdef __SAFE_C__
-__unsafe extern char _end[1];
-#else
 __unsafe extern char _end[];
-#endif
 extern char *HEAP;
 extern char *heap_end;
-#define RESET_HEAP() ((void *)( HEAP = _end ))
+#define RESET_HEAP() ((void *)( HEAP = (char *)&_end ))
 __unsafe static inline char *__get_heap(size_t s, size_t a, size_t n)
 {
 	char *tmp;

@@ -855,7 +855,7 @@ static inline void perf_restore_debug_store(void)			{ }
 struct perf_pmu_events_attr {
 	struct device_attribute		attr;
 	u64				id;
-	const char			*_Static event_str;
+	const char			*_Static __safec_nullable event_str;
 };
 
 struct perf_pmu_events_ht_attr {

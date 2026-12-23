@@ -795,17 +795,15 @@ __unsafe static __always_inline bool cred_attach_ucounts(struct cred *new)
  *
  * Returns the new credentials or NULL if out of memory.
  */
-struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *daemon)
+__unsafe static __always_inline struct cred *__safec_nullable
+safec_prepare_kernel_cred_impl(struct task_struct *daemon)
 {
 	const struct cred *old;
 	struct cred *__single __safec_nullable new;
 
-	if (WARN_ON_ONCE(!daemon))
-		return NULL;
-
 	old = get_task_cred(daemon);
 
-	new = cred_alloc_slab_for_task(daemon, GFP_KERNEL, false);
+	new = cred_alloc_slab(GFP_KERNEL, false);
 	if (!new) {
 		cred_put(old);
 		return NULL;
@@ -839,6 +837,14 @@ error:
 	cred_put(new);
 	cred_put(old);
 	return NULL;
+}
+
+struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *daemon)
+{
+	if (WARN_ON_ONCE(!daemon))
+		return NULL;
+
+	return safec_prepare_kernel_cred_impl(daemon);
 }
 EXPORT_SYMBOL(prepare_kernel_cred);
 

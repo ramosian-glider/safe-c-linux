@@ -13,7 +13,7 @@
 
 #include "local.h"
 
-__unsafe static __init void __safec_probe_apic_drivers(void)
+__unsafe static __always_inline void __safec_probe_apic_drivers(void)
 {
 #ifdef __SAFE_C__
 	unsigned long start = (unsigned long)__apicdrivers;
@@ -44,7 +44,7 @@ __unsafe static __init void __safec_probe_apic_drivers(void)
 #endif
 }
 
-__unsafe static __init int __safec_oem_check_apic_drivers(char *oem_id,
+__unsafe static __always_inline int __safec_oem_check_apic_drivers(char *oem_id,
 							  char *oem_table_id)
 {
 #ifdef __SAFE_C__

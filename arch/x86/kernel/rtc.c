@@ -131,7 +131,12 @@ __unsafe static struct platform_device rtc_device = {
 	.num_resources	= ARRAY_SIZE(rtc_resources),
 };
 
-__unsafe static __init int add_rtc_cmos(void)
+__unsafe static __always_inline void __safec_register_rtc_device(void)
+{
+	platform_device_register(&rtc_device);
+}
+
+static __init int add_rtc_cmos(void)
 {
 	if (cmos_rtc_platform_device_present)
 		return 0;
@@ -139,7 +144,7 @@ __unsafe static __init int add_rtc_cmos(void)
 	if (!x86_platform.legacy.rtc)
 		return -ENODEV;
 
-	platform_device_register(&rtc_device);
+	__safec_register_rtc_device();
 	dev_info(&rtc_device.dev, "registered fallback platform RTC device\n");
 
 	return 0;

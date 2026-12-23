@@ -382,6 +382,16 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 	seq_put_decimal_ull(m, "\nPid:\t", pid_nr_ns(pid, ns));
 	seq_put_decimal_ull(m, "\nPPid:\t", ppid);
 	seq_put_decimal_ull(m, "\nTracerPid:\t", tpid);
+#ifdef __SAFE_C__
+	seq_put_decimal_ull(m, "\nUid:\t", from_kuid_munged(arr_seq_user_ns(m), cred->uid));
+	seq_put_decimal_ull(m, "\t", from_kuid_munged(arr_seq_user_ns(m), cred->euid));
+	seq_put_decimal_ull(m, "\t", from_kuid_munged(arr_seq_user_ns(m), cred->suid));
+	seq_put_decimal_ull(m, "\t", from_kuid_munged(arr_seq_user_ns(m), cred->fsuid));
+	seq_put_decimal_ull(m, "\nGid:\t", from_kgid_munged(arr_seq_user_ns(m), cred->gid));
+	seq_put_decimal_ull(m, "\t", from_kgid_munged(arr_seq_user_ns(m), cred->egid));
+	seq_put_decimal_ull(m, "\t", from_kgid_munged(arr_seq_user_ns(m), cred->sgid));
+	seq_put_decimal_ull(m, "\t", from_kgid_munged(arr_seq_user_ns(m), cred->fsgid));
+#else
 	seq_put_decimal_ull(m, "\nUid:\t", from_kuid_munged(user_ns, cred->uid));
 	seq_put_decimal_ull(m, "\t", from_kuid_munged(user_ns, cred->euid));
 	seq_put_decimal_ull(m, "\t", from_kuid_munged(user_ns, cred->suid));
@@ -390,6 +400,7 @@ static inline void task_state(struct seq_file *m, struct pid_namespace *ns,
 	seq_put_decimal_ull(m, "\t", from_kgid_munged(user_ns, cred->egid));
 	seq_put_decimal_ull(m, "\t", from_kgid_munged(user_ns, cred->sgid));
 	seq_put_decimal_ull(m, "\t", from_kgid_munged(user_ns, cred->fsgid));
+#endif
 	seq_put_decimal_ull(m, "\nFDSize:\t", max_fds);
 
 	seq_puts(m, "\nGroups:\t");

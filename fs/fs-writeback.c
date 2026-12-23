@@ -281,9 +281,10 @@ wb_call_sync_lazytime(struct inode *inode)
 }
 
 __unsafe static __always_inline void
-wb_call_dirty_inode(struct super_block *sb, struct inode *inode, int flags,
-		    bool was_dirty_time)
+wb_call_dirty_inode(struct inode *inode, int flags, bool was_dirty_time)
 {
+	struct super_block *sb = inode->i_sb;
+
 	if (sb->s_op->dirty_inode)
 		sb->s_op->dirty_inode(inode, flags & (I_DIRTY_INODE | I_DIRTY_TIME));
 	else if (was_dirty_time && inode->i_op->sync_lazytime)
@@ -458,11 +459,11 @@ wb_list_first_rcu(struct backing_dev_info *bdi)
 }
 
 __unsafe static __always_inline struct bdi_writeback *__safec_nullable
-wb_list_next_rcu(struct bdi_writeback *wb, const struct backing_dev_info *bdi)
+wb_list_next_rcu(struct bdi_writeback *wb)
 {
 	struct list_head *__single next = rcu_dereference(list_next_rcu(&wb->bdi_node));
 
-	if (next == &bdi->wb_list)
+	if (next == &wb->bdi->wb_list)
 		return NULL;
 	return list_entry(next, struct bdi_writeback, bdi_node);
 }
@@ -1724,6 +1725,12 @@ static void inode_cgwb_move_to_attached(struct inode *inode,
 	wb_cgwb_detach_list(inode, wb);
 }
 
+__unsafe static __always_inline void
+wb_inode_cgwb_move_to_attached_self(struct inode *inode)
+{
+	inode_cgwb_move_to_attached(inode, inode_to_wb(inode));
+}
+
 static struct bdi_writeback *
 locked_inode_to_wb_and_lock_list(struct inode *inode)
 	__releases(&inode->i_lock)
@@ -1901,11 +1908,35 @@ static void redirty_tail_locked(struct inode *inode, struct bdi_writeback *wb)
 	wb_move_inode_dirty(inode, wb);
 }
 
+__unsafe static __always_inline void
+wb_redirty_tail_locked_self(struct inode *inode)
+{
+	redirty_tail_locked(inode, inode_to_wb(inode));
+}
+
+__unsafe static __always_inline bool
+wb_move_inode_dirty_time_self(struct inode *inode)
+{
+	return wb_move_inode_dirty_time(inode, inode_to_wb(inode));
+}
+
+__unsafe static __always_inline bool
+wb_move_inode_dirty_self(struct inode *inode)
+{
+	return wb_move_inode_dirty(inode, inode_to_wb(inode));
+}
+
 static void redirty_tail(struct inode *inode, struct bdi_writeback *wb)
 {
 	spin_lock(&inode->i_lock);
 	redirty_tail_locked(inode, wb);
 	spin_unlock(&inode->i_lock);
+}
+
+__unsafe static __always_inline void
+wb_redirty_tail_last(struct bdi_writeback *wb)
+{
+	redirty_tail(wb_last_inode(&wb->b_io), wb);
 }
 
 /*
@@ -2198,7 +2229,7 @@ __writeback_single_inode(struct inode *inode, struct writeback_control *wbc)
 
 	trace_writeback_single_inode_start(inode, wbc, nr_to_write);
 
-	ret = do_writepages(mapping, wbc);
+	ret = do_writepages(wb_inode_mapping(inode), wbc);
 
 	/*
 	 * Make sure to wait on the data before writing out the metadata.
@@ -2208,7 +2239,7 @@ __writeback_single_inode(struct inode *inode, struct writeback_control *wbc)
 	 * inode metadata is written back correctly.
 	 */
 	if (wbc->sync_mode == WB_SYNC_ALL && !wbc->for_sync) {
-		int err = filemap_fdatawait(mapping);
+		int err = filemap_fdatawait(wb_inode_mapping(inode));
 		if (ret == 0)
 			ret = err;
 	}
@@ -2247,7 +2278,7 @@ __writeback_single_inode(struct inode *inode, struct writeback_control *wbc)
 	 */
 	smp_mb();
 
-	if (wb_addr_mapping_tagged(mapping, PAGECACHE_TAG_DIRTY))
+	if (wb_addr_mapping_tagged(wb_inode_mapping(inode), PAGECACHE_TAG_DIRTY))
 		wb_inode_state_set(inode, I_DIRTY_PAGES);
 	else if (unlikely(wb_inode_state_read(inode) & I_PINNING_NETFS_WB)) {
 		if (!(wb_inode_state_read(inode) & I_DIRTY_PAGES)) {
@@ -2353,18 +2384,18 @@ static int writeback_single_inode(struct inode *inode,
 		 * flusher threads are responsible for the writeback lists.
 		 */
 		if (!(wb_inode_state_read(inode) & I_DIRTY_ALL))
-			inode_cgwb_move_to_attached(inode, wb);
+			wb_inode_cgwb_move_to_attached_self(inode);
 		else if (!(wb_inode_state_read(inode) & I_SYNC_QUEUED)) {
 			if ((wb_inode_state_read(inode) & I_DIRTY))
-				redirty_tail_locked(inode, wb);
+				wb_redirty_tail_locked_self(inode);
 			else if (wb_inode_state_read(inode) & I_DIRTY_TIME) {
 				inode->dirtied_when = jiffies;
-				wb_move_inode_dirty_time(inode, wb);
+				wb_move_inode_dirty_time_self(inode);
 			}
 		}
 	}
 
-	spin_unlock(&wb->list_lock);
+	spin_unlock(&inode_to_wb(inode)->list_lock);
 	inode_sync_complete(inode);
 out:
 	spin_unlock(&inode->i_lock);
@@ -2408,6 +2439,53 @@ static long writeback_chunk_size(struct super_block *sb,
  * unlock and relock that for each inode it ends up doing
  * IO for.
  */
+__unsafe static __always_inline void
+wb_redirty_tail_last_and_unlock(struct bdi_writeback *wb)
+{
+	struct inode *inode = wb_last_inode(&wb->b_io);
+
+	redirty_tail_locked(inode, wb);
+	spin_unlock(&inode->i_lock);
+}
+
+__unsafe static __always_inline void
+wb_requeue_io_last_and_unlock(struct bdi_writeback *wb)
+{
+	struct inode *inode = wb_last_inode(&wb->b_io);
+
+	requeue_io(inode, wb);
+	spin_unlock(&inode->i_lock);
+	trace_writeback_sb_inodes_requeue(inode);
+}
+
+__unsafe static __always_inline long
+wb_chunk_size_last(struct bdi_writeback *wb, struct wb_writeback_work *work)
+{
+	return writeback_chunk_size(wb_inode_sb(wb_last_inode(&wb->b_io)),
+				    wb, work);
+}
+
+__unsafe static __always_inline bool
+wb_requeue_last_inode(struct bdi_writeback *wb, struct writeback_control *wbc,
+		      unsigned long dirtied_before)
+{
+	struct inode *inode = wb_last_inode(&wb->b_io);
+	struct bdi_writeback *tmp_wb = inode_to_wb_and_lock_list(inode);
+	bool clean;
+
+	spin_lock(&inode->i_lock);
+	clean = !(wb_inode_state_read(inode) & I_DIRTY_ALL);
+	requeue_inode(inode, tmp_wb, wbc, dirtied_before);
+	inode_sync_complete(inode);
+	spin_unlock(&inode->i_lock);
+
+	if (unlikely(tmp_wb != wb)) {
+		spin_unlock(&tmp_wb->list_lock);
+		spin_lock(&wb->list_lock);
+	}
+	return clean;
+}
+
 static long writeback_sb_inodes(struct super_block *sb,
 				struct bdi_writeback *wb,
 				struct wb_writeback_work *work)
@@ -2445,7 +2523,7 @@ static long writeback_sb_inodes(struct super_block *sb,
 				 * superblock, move all inodes not belonging
 				 * to it back onto the dirty list.
 				 */
-				redirty_tail(inode, wb);
+				wb_redirty_tail_last(wb);
 				continue;
 			}
 
@@ -2464,8 +2542,7 @@ static long writeback_sb_inodes(struct super_block *sb,
 		 */
 		spin_lock(&inode->i_lock);
 		if (wb_inode_state_read(inode) & (I_NEW | I_FREEING | I_WILL_FREE)) {
-			redirty_tail_locked(inode, wb);
-			spin_unlock(&inode->i_lock);
+			wb_redirty_tail_last_and_unlock(wb);
 			continue;
 		}
 		if ((wb_inode_state_read(inode) & I_SYNC) && wbc.sync_mode != WB_SYNC_ALL) {
@@ -2478,9 +2555,7 @@ static long writeback_sb_inodes(struct super_block *sb,
 			 * We'll have another go at writing back this inode
 			 * when we completed a full scan of b_io.
 			 */
-			requeue_io(inode, wb);
-			spin_unlock(&inode->i_lock);
-			trace_writeback_sb_inodes_requeue(inode);
+			wb_requeue_io_last_and_unlock(wb);
 			continue;
 		}
 		spin_unlock(&wb->list_lock);
@@ -2500,7 +2575,7 @@ static long writeback_sb_inodes(struct super_block *sb,
 		wb_inode_state_set(inode, I_SYNC);
 		wbc_attach_and_unlock_inode(&wbc, inode);
 
-		write_chunk = writeback_chunk_size(inode_sb, wb, work);
+		write_chunk = wb_chunk_size_last(wb, work);
 		wbc.nr_to_write = write_chunk;
 		wbc.pages_skipped = 0;
 
@@ -2508,7 +2583,7 @@ static long writeback_sb_inodes(struct super_block *sb,
 		 * We use I_SYNC to pin the inode in memory. While it is set
 		 * evict_inode() will wait so the inode cannot be freed.
 		 */
-		__writeback_single_inode(inode, &wbc);
+		__writeback_single_inode(wb_last_inode(&wb->b_io), &wbc);
 
 		/* Report progress to inform the hung task detector of the progress. */
 		wb_notify_progress(work, timeout);
@@ -2536,18 +2611,8 @@ static long writeback_sb_inodes(struct super_block *sb,
 		 * Requeue @inode if still dirty.  Be careful as @inode may
 		 * have been switched to another wb in the meantime.
 		 */
-		tmp_wb = inode_to_wb_and_lock_list(inode);
-		spin_lock(&inode->i_lock);
-		if (!(wb_inode_state_read(inode) & I_DIRTY_ALL))
+		if (wb_requeue_last_inode(wb, &wbc, dirtied_before))
 			total_wrote++;
-		requeue_inode(inode, tmp_wb, &wbc, dirtied_before);
-		inode_sync_complete(inode);
-		spin_unlock(&inode->i_lock);
-
-		if (unlikely(tmp_wb != wb)) {
-			spin_unlock(&tmp_wb->list_lock);
-			spin_lock(&wb->list_lock);
-		}
 
 		/*
 		 * bail out to wb_writeback() often enough to check
@@ -2561,6 +2626,17 @@ static long writeback_sb_inodes(struct super_block *sb,
 		}
 	}
 	return total_wrote;
+}
+
+__unsafe static __always_inline long
+wb_writeback_last_sb_inodes_unlock(struct bdi_writeback *wb,
+				   struct wb_writeback_work *work)
+{
+	struct super_block *sb = wb_inode_sb(wb_last_inode(&wb->b_io));
+	long wrote = writeback_sb_inodes(sb, wb, work);
+
+	up_read(&sb->s_umount);
+	return wrote;
 }
 
 static long __writeback_inodes_wb(struct bdi_writeback *wb,
@@ -2579,11 +2655,10 @@ static long __writeback_inodes_wb(struct bdi_writeback *wb,
 			 * s_umount being grabbed by someone else. Don't use
 			 * requeue_io() to avoid busy retrying the inode/sb.
 			 */
-			redirty_tail(inode, wb);
+			wb_redirty_tail_last(wb);
 			continue;
 		}
-		wrote += writeback_sb_inodes(sb, wb, work);
-		up_read(&sb->s_umount);
+		wrote += wb_writeback_last_sb_inodes_unlock(wb, work);
 
 		/* refer to the same tests at the end of writeback_sb_inodes */
 		if (wrote) {
@@ -2960,7 +3035,7 @@ static void __wakeup_flusher_threads_bdi(struct backing_dev_info *bdi,
 	if (!bdi_has_dirty_io(bdi))
 		return;
 
-	for (wb = wb_list_first_rcu(bdi); wb; wb = wb_list_next_rcu(wb, bdi))
+	for (wb = wb_list_first_rcu(bdi); wb; wb = wb_list_next_rcu(wb))
 		wb_start_writeback(wb, reason);
 }
 
@@ -3004,8 +3079,12 @@ void filemap_dontcache_kick_writeback(struct address_space *mapping)
 	unlocked_inode_to_wb_end(inode, &cookie);
 
 	if (need_wakeup) {
-		wb_wakeup(wb);
-		wb_ref_put(wb);
+		wb = unlocked_inode_to_wb_begin(inode, &cookie);
+		if (wb) {
+			wb_wakeup(wb);
+			wb_ref_put(wb);
+		}
+		unlocked_inode_to_wb_end(inode, &cookie);
 	}
 }
 EXPORT_SYMBOL_GPL(filemap_dontcache_kick_writeback);
@@ -3128,6 +3207,7 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 	struct super_block *sb = wb_inode_sb(inode);
 	int dirtytime = 0;
 	struct bdi_writeback *__safec_nullable wb = NULL;
+	bool wb_locked = false;
 
 	trace_writeback_mark_inode_dirty(inode, flags);
 
@@ -3157,7 +3237,11 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		 * for just I_DIRTY_PAGES or I_DIRTY_TIME.
 		 */
 		trace_writeback_dirty_inode_start(inode, flags);
-		wb_call_dirty_inode(sb, inode, flags, was_dirty_time);
+#ifdef __SAFE_C__
+		wb_call_dirty_inode(inode, flags, was_dirty_time);
+#else
+		wb_call_dirty_inode(inode, flags, was_dirty_time);
+#endif
 		trace_writeback_dirty_inode(inode, flags);
 
 		/* I_DIRTY_INODE supersedes I_DIRTY_TIME. */
@@ -3197,6 +3281,7 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		 */
 		if (!was_dirty) {
 			wb = locked_inode_to_wb_and_lock_list(inode);
+			wb_locked = true;
 			spin_lock(&inode->i_lock);
 		}
 
@@ -3224,17 +3309,19 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		 * If the inode was already on b_dirty/b_io/b_more_io, don't
 		 * reposition it (that would break b_dirty time-ordering).
 		 */
-		if (!was_dirty && wb) {
+		if (!was_dirty) {
 			bool wakeup_bdi = false;
+
+			wb = inode_to_wb(inode);
 
 			inode->dirtied_when = jiffies;
 			if (dirtytime)
 				inode->dirtied_time_when = jiffies;
 
 			if (wb_inode_state_read(inode) & I_DIRTY)
-				wakeup_bdi = wb_move_inode_dirty(inode, wb);
+				wakeup_bdi = wb_move_inode_dirty_self(inode);
 			else
-				wakeup_bdi = wb_move_inode_dirty_time(inode, wb);
+				wakeup_bdi = wb_move_inode_dirty_time_self(inode);
 
 			/*
 			 * If this is the first dirty inode for this bdi,
@@ -3243,10 +3330,10 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 			 * later.
 			 */
 			if (wakeup_bdi &&
-			    (wb_bdi(wb)->capabilities & BDI_CAP_WRITEBACK))
-				wb_wakeup_delayed(wb);
+			    (wb_bdi(inode_to_wb(inode))->capabilities & BDI_CAP_WRITEBACK))
+				wb_wakeup_delayed(inode_to_wb(inode));
 
-			spin_unlock(&wb->list_lock);
+			spin_unlock(&inode_to_wb(inode)->list_lock);
 			spin_unlock(&inode->i_lock);
 			trace_writeback_dirty_inode_enqueue(inode);
 
@@ -3254,8 +3341,8 @@ void __mark_inode_dirty(struct inode *inode, int flags)
 		}
 	}
 out_unlock:
-	if (wb)
-		spin_unlock(&wb->list_lock);
+	if (wb_locked)
+		spin_unlock(&inode_to_wb(inode)->list_lock);
 	spin_unlock(&inode->i_lock);
 }
 EXPORT_SYMBOL(__mark_inode_dirty);
@@ -3332,7 +3419,7 @@ static void wait_sb_inodes(struct super_block *sb)
 		 * applications can catch the writeback error using fsync(2).
 		 * See filemap_fdatawait_keep_errors() for details.
 		 */
-		filemap_fdatawait_keep_errors(mapping);
+		filemap_fdatawait_keep_errors(wb_inode_mapping(inode));
 
 		cond_resched();
 
@@ -3347,10 +3434,11 @@ static void wait_sb_inodes(struct super_block *sb)
 }
 
 __unsafe static __always_inline void
-wb_split_and_wait_sb(struct backing_dev_info *bdi, struct super_block *sb,
+wb_split_and_wait_sb(struct super_block *sb,
 		     unsigned long nr, enum wb_reason reason,
 		     bool skip_if_busy, bool for_sync)
 {
+	struct backing_dev_info *bdi = wb_sb_bdi(sb);
 	DEFINE_WB_COMPLETION(done, bdi);
 	struct wb_writeback_work work = {
 		.sb			= sb,
@@ -3377,7 +3465,7 @@ static void __writeback_inodes_sb_nr(struct super_block *sb, unsigned long nr,
 	WARN_ON(!rwsem_is_locked(&sb->s_umount));
 	bdi = wb_sb_bdi(sb);
 
-	wb_split_and_wait_sb(bdi, sb, nr, reason, skip_if_busy, false);
+	wb_split_and_wait_sb(sb, nr, reason, skip_if_busy, false);
 }
 
 /**
@@ -3464,8 +3552,8 @@ void sync_inodes_sb(struct super_block *sb)
 
 	/* protect against inode wb switch, see inode_switch_wbs_work_fn() */
 	bdi_down_write_wb_switch_rwsem(bdi);
-	wb_split_and_wait_sb(bdi, sb, LONG_MAX, WB_REASON_SYNC, false, true);
-	bdi_up_write_wb_switch_rwsem(bdi);
+	wb_split_and_wait_sb(sb, LONG_MAX, WB_REASON_SYNC, false, true);
+	bdi_up_write_wb_switch_rwsem(wb_sb_bdi(sb));
 
 	wait_sb_inodes(sb);
 }

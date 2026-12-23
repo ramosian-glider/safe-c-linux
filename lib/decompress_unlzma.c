@@ -41,7 +41,7 @@
 #define	MIN(a, b) (((a) < (b)) ? (a) : (b))
 #endif
 
-__unsafe static void INIT _lzma_error(void (*error)(char *x), const char *msg)
+__unsafe static __always_inline void _lzma_error(void (*error)(char *x), const char *msg)
 {
 	error(__unsafe_forge_single(char *, msg));
 }
@@ -103,7 +103,7 @@ static long INIT nofill(void *buffer, unsigned long len)
 }
 
 /* Called twice: once at startup and once in rc_normalize() */
-__unsafe static void INIT rc_read(struct rc *rc)
+__unsafe static __always_inline void rc_read(struct rc *rc)
 {
 	rc->buffer_size = rc->fill(__unsafe_forge_single(char *, rc->buffer),
 				   LZMA_IOBUF_SIZE);
@@ -366,7 +366,7 @@ static inline uint8_t INIT peek_old_byte(struct writer *wr,
 
 }
 
-__unsafe static inline int INIT __safec_lzma_write_byte(struct writer *wr, uint8_t byte)
+__unsafe static __always_inline int __safec_lzma_write_byte(struct writer *wr, uint8_t byte)
 {
 	wr->buffer[wr->buffer_pos++] = wr->previous_byte = byte;
 	if (wr->flush && wr->buffer_pos == wr->header->dict_size) {

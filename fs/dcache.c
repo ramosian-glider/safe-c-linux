@@ -308,7 +308,7 @@ __dc_read_d_name(const struct dentry *dentry)
 }
 
 __unsafe static __always_inline struct inode *
-__dc_dentry_inode(struct dentry *dentry)
+__dc_dentry_inode(const struct dentry *dentry)
 {
 	return d_inode(dentry);
 }
@@ -689,13 +689,15 @@ __dc_warn_lookup_loop(const struct dentry *dentry, const struct inode *inode)
 }
 
 __unsafe static __always_inline void
-__dc_copy_tmpfile_name(struct dentry *dentry, char *dname,
-		       const struct qstr *name)
+__dc_copy_tmpfile_name(struct dentry *dentry, const struct qstr *name)
 {
+	char *dname = dentry->d_shortname.string;
+
 	dentry->__d_name.len = name->len;
 	memcpy(__unsafe_forge_bidi_indexable(void *, dname, name->len),
 	       __unsafe_forge_bidi_indexable(const void *, name->name, name->len),
 	       name->len);
+	dname[name->len] = '\0';
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
@@ -996,12 +998,10 @@ __dc_init_ext_dname(struct dentry *dentry, const struct qstr *name)
 	return true;
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 __dc_init_inline_dname(struct dentry *dentry, const struct qstr *name)
 {
-	__unsafe {
-		__dc_init_dname(dentry, dentry->d_shortname.string, name);
-	}
+	__dc_init_dname(dentry, dentry->d_shortname.string, name);
 }
 
 static inline struct external_name *external_name(struct dentry *dentry)
@@ -1197,7 +1197,7 @@ __dc_unlink_alias_notify(struct dentry *dentry, struct inode *inode)
 	return inode_notify_dead(inode);
 }
 
-static void dentry_unlink_inode(struct dentry * dentry)
+__unsafe static void dentry_unlink_inode(struct dentry * dentry)
 	__releases(dentry->d_lock)
 	__releases(dentry->d_inode->i_lock)
 {
@@ -1543,11 +1543,38 @@ static bool lock_for_kill(struct dentry *dentry)
  * we call dentry_free(), which schedules actual freeing of memory.
  * Othewise freeing is left to the owner of the shrink list in question.
  */
-static struct dentry *__safec_nullable dentry_kill(struct dentry *dentry)
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_dentry_kill_finish(struct dentry *dentry)
 {
 	struct dentry *__safec_nullable parent = NULL;
 	bool can_free = true;
 
+	/* now that it's negative, ->d_parent is stable */
+	if (!__dc_is_root(dentry)) {
+		struct dentry *p = __dc_d_parent(dentry);
+
+		spin_lock(&p->d_lock);
+		parent = p;
+	}
+	spin_lock_nested(&dentry->d_lock, DENTRY_D_LOCK_NESTED);
+	dentry_unlist(dentry);
+	if (dentry->d_flags & DCACHE_SHRINK_LIST)
+		can_free = false;
+	spin_unlock(&dentry->d_lock);
+	if (likely(can_free))
+		dentry_free(dentry);
+	if (parent) {
+		if (--parent->d_lockref.count) {
+			spin_unlock(&parent->d_lock);
+			return NULL;
+		}
+		return parent;
+	}
+	return NULL;
+}
+
+static struct dentry *__safec_nullable dentry_kill(struct dentry *dentry)
+{
 	if (unlikely(!lock_for_kill(dentry)))
 		return NULL;
 
@@ -1576,42 +1603,12 @@ static struct dentry *__safec_nullable dentry_kill(struct dentry *dentry)
 	else
 		spin_unlock(&dentry->d_lock);
 	__dc_nr_dentry_dec();
+	op = __dc_d_op(dentry);
 	if (op && op->d_release)
 		op->d_release(dentry);
 
 	cond_resched_tasks_rcu_qs();
-	/* now that it's negative, ->d_parent is stable */
-	if (!__dc_is_root(dentry)) {
-		struct dentry *p = __dc_d_parent(dentry);
-
-		spin_lock(&p->d_lock);
-		parent = p;
-	}
-	spin_lock_nested(&dentry->d_lock, DENTRY_D_LOCK_NESTED);
-	dentry_unlist(dentry);
-	if (dentry->d_flags & DCACHE_SHRINK_LIST)
-		can_free = false;
-	spin_unlock(&dentry->d_lock);
-	if (likely(can_free))
-		dentry_free(dentry);
-#ifdef __SAFE_C__
-	if (parent) {
-		struct dentry *p = parent;
-
-		if (--p->d_lockref.count) {
-			spin_unlock(&p->d_lock);
-			return NULL;
-		}
-		return p;
-	}
-	return NULL;
-#else
-	if (parent && --parent->d_lockref.count) {
-		spin_unlock(&parent->d_lock);
-		return NULL;
-	}
-	return parent;
-#endif
+	return __dc_dentry_kill_finish(dentry);
 }
 
 /*
@@ -2371,7 +2368,7 @@ enum d_walk_ret {
  *
  * The @enter() callbacks are called with d_lock held.
  */
-static void d_walk(struct dentry *parent, void *data,
+__unsafe static void d_walk(struct dentry *parent, void *data,
 		   enum d_walk_ret (*enter)(void *, struct dentry *))
 {
 	struct dentry *this_parent, *dentry;
@@ -2977,9 +2974,9 @@ EXPORT_SYMBOL(d_invalidate);
  */
  
 __unsafe static __always_inline const struct dentry_operations *__safec_nullable
-__dc_init_d_op(struct dentry *dentry, const struct super_block *sb)
+__dc_init_d_op(struct dentry *dentry)
 {
-	dentry->d_op = sb->__s_d_op;
+	dentry->d_op = dentry->d_sb->__s_d_op;
 	return dentry->d_op;
 }
 
@@ -3049,7 +3046,7 @@ static struct dentry *__safec_nullable __d_alloc(struct super_block *sb,
 			 &sb->s_type->d_lookup_key, 0);
 #endif
 
-	op = __dc_init_d_op(dentry, sb);
+	op = __dc_init_d_op(dentry);
 	if (op && op->d_init) {
 		err = op->d_init(dentry);
 		if (err) {
@@ -3156,18 +3153,32 @@ static struct dentry *__d_alloc(struct super_block *sb, const struct qstr *name)
  * available. On a success the dentry is returned. The name passed in is
  * copied and the copy passed in may be reused after this call.
  */
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_d_alloc_child(struct dentry *parent, const struct qstr *name)
+{
+	struct dentry *__safec_nullable dentry = __d_alloc(__dc_d_sb(parent), name);
+
+	if (!dentry)
+		return 0;
+	spin_lock(&parent->d_lock);
+	__dc_add_child(parent, dentry);
+	spin_unlock(&parent->d_lock);
+	return dentry;
+}
+
 struct dentry *d_alloc(struct dentry * parent, const struct qstr *name)
 {
 #ifdef __SAFE_C__
-	struct dentry *__safec_nullable dentry = __d_alloc(__dc_d_sb(parent), name);
+	struct dentry *__safec_nullable dentry = __dc_d_alloc_child(parent, name);
+
 	if (!dentry) {
-		__unsafe { return 0; }
+		__unsafe { return NULL; }
 	}
+	return dentry;
 #else
 	struct dentry *dentry = __d_alloc(parent->d_sb, name);
 	if (!dentry)
 		return NULL;
-#endif
 	spin_lock(&parent->d_lock);
 	/*
 	 * don't need child lock because it is not subject
@@ -3177,6 +3188,7 @@ struct dentry *d_alloc(struct dentry * parent, const struct qstr *name)
 	spin_unlock(&parent->d_lock);
 
 	return dentry;
+#endif
 }
 EXPORT_SYMBOL(d_alloc);
 
@@ -3207,9 +3219,9 @@ EXPORT_SYMBOL(d_alloc);
  *
  * Returns: an in-lookup dentry, or -ENOMEM.
  */
-struct dentry *d_duplicate(struct dentry *dentry)
+__unsafe static __always_inline struct dentry *
+__dc_d_duplicate_impl(struct dentry *dentry)
 {
-#ifdef __SAFE_C__
 	unsigned int hash = __safec_d_name(dentry)->hash;
 	struct dentry *parent = __dc_d_parent(dentry);
 	struct dentry *__safec_nullable new = __d_alloc(__dc_d_sb(parent),
@@ -3217,15 +3229,6 @@ struct dentry *d_duplicate(struct dentry *dentry)
 
 	if (unlikely(!new))
 		return __dc_dentry_err(-ENOMEM);
-#else
-	unsigned int hash = dentry->d_name.hash;
-	struct dentry *parent = dentry->d_parent;
-	struct dentry *new = __d_alloc(parent->d_sb, &dentry->d_name);
-
-	if (unlikely(!new))
-		return ERR_PTR(-ENOMEM);
-#endif
-
 	new->d_flags |= DCACHE_PAR_LOOKUP;
 	lock_map_acquire_try(&new->dep_map);
 	spin_lock(&parent->d_lock);
@@ -3237,6 +3240,31 @@ struct dentry *d_duplicate(struct dentry *dentry)
 	__dc_in_lookup_add(parent, hash, new);
 	return new;
 }
+
+struct dentry *d_duplicate(struct dentry *dentry)
+{
+#ifdef __SAFE_C__
+	return __dc_d_duplicate_impl(dentry);
+#else
+	unsigned int hash = dentry->d_name.hash;
+	struct dentry *parent = dentry->d_parent;
+	struct dentry *new = __d_alloc(parent->d_sb, &dentry->d_name);
+
+	if (unlikely(!new))
+		return ERR_PTR(-ENOMEM);
+
+	new->d_flags |= DCACHE_PAR_LOOKUP;
+	lock_map_acquire_try(&new->dep_map);
+	spin_lock(&parent->d_lock);
+	__dc_add_child(parent, new);
+	if (parent->d_flags & DCACHE_DISCONNECTED)
+		new->d_flags |= DCACHE_DISCONNECTED;
+	spin_unlock(&parent->d_lock);
+
+	__dc_in_lookup_add(parent, hash, new);
+	return new;
+#endif
+}
 EXPORT_SYMBOL(d_duplicate);
 
 struct dentry *d_alloc_anon(struct super_block *sb)
@@ -3245,7 +3273,8 @@ struct dentry *d_alloc_anon(struct super_block *sb)
 }
 EXPORT_SYMBOL(d_alloc_anon);
 
-struct dentry *d_alloc_cursor(struct dentry * parent)
+__unsafe static __always_inline struct dentry *
+__dc_d_alloc_cursor_impl(struct dentry *parent)
 {
 	struct dentry *dentry = d_alloc_anon(__dc_d_sb(parent));
 	if (dentry) {
@@ -3253,6 +3282,11 @@ struct dentry *d_alloc_cursor(struct dentry * parent)
 		dentry->d_parent = __dc_dget(parent);
 	}
 	return dentry;
+}
+
+struct dentry *d_alloc_cursor(struct dentry * parent)
+{
+	return __dc_d_alloc_cursor_impl(parent);
 }
 
 /**
@@ -3459,7 +3493,8 @@ void d_instantiate_new(struct dentry *entry, struct inode *inode)
 }
 EXPORT_SYMBOL(d_instantiate_new);
 
-struct dentry *d_make_root(struct inode *__safec_nullable root_inode)
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_d_make_root_impl(struct inode *__safec_nullable root_inode)
 {
 	struct dentry *__safec_nullable res = NULL;
 
@@ -3470,52 +3505,39 @@ struct dentry *d_make_root(struct inode *__safec_nullable root_inode)
 		else
 			iput(root_inode);
 	}
-	__unsafe { return res; }
+	return res;
+}
+
+struct dentry *d_make_root(struct inode *__safec_nullable root_inode)
+{
+	struct dentry *__safec_nullable res = __dc_d_make_root_impl(root_inode);
+
+	if (!res) {
+		__unsafe { return NULL; }
+	}
+	return res;
 }
 EXPORT_SYMBOL(d_make_root);
 
-static struct dentry *__d_obtain_alias(struct inode *inode, bool disconnected)
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_d_obtain_new_and_attach(struct inode *inode, bool disconnected,
+			     bool *consumed)
 {
-	struct super_block *sb;
-#ifdef __SAFE_C__
-	struct inode *__safec_nullable put_inode = inode;
-	struct dentry *__safec_nullable __single new;
-	struct dentry *__single res;
+	struct super_block *sb = __dc_inode_sb(inode);
+	struct dentry *__safec_nullable new = d_alloc_anon(sb);
+	struct dentry *__safec_nullable res;
 
-	if (!inode)
-		return __dc_dentry_err(-ESTALE);
-	if (IS_ERR(inode))
-		return __dc_inode_err_cast(inode);
-#else
-	struct dentry *new, *res;
-
-	if (!inode)
-		return ERR_PTR(-ESTALE);
-	if (IS_ERR(inode))
-		return ERR_CAST(inode);
-#endif
-
-	sb = __dc_inode_sb(inode);
-
-	res = d_find_any_alias(inode); /* existing alias? */
-	if (res)
-		goto out;
-
-	new = d_alloc_anon(sb);
-	if (!new) {
-		res = __dc_dentry_err(-ENOMEM);
-		goto out;
-	}
-
+	*consumed = false;
+	if (!new)
+		return NULL;
 	security_d_instantiate(new, inode);
 	spin_lock(&inode->i_lock);
-	res = __d_find_any_alias(inode); /* recheck under lock */
-	if (likely(!res)) { /* still no alias, attach a disconnected dentry */
+	res = __d_find_any_alias(inode);
+	if (likely(!res)) {
 		unsigned add_flags = d_flags_for_inode(inode);
 
 		if (disconnected)
 			add_flags |= DCACHE_DISCONNECTED;
-
 		spin_lock(&new->d_lock);
 		__d_set_inode_and_type(new, inode, add_flags);
 		__dc_add_alias(new, inode);
@@ -3526,25 +3548,79 @@ static struct dentry *__d_obtain_alias(struct inode *inode, bool disconnected)
 		}
 		spin_unlock(&new->d_lock);
 		spin_unlock(&inode->i_lock);
-#ifdef __SAFE_C__
-		put_inode = NULL; /* consumed by new->d_inode */
-#else
-		inode = NULL; /* consumed by new->d_inode */
-#endif
-		res = new;
-	} else {
-		spin_unlock(&inode->i_lock);
-		dput(new);
+		*consumed = true;
+		return new;
+	}
+	spin_unlock(&inode->i_lock);
+	dput(new);
+	return res;
+}
+
+__unsafe static __always_inline struct dentry *
+__dc_d_obtain_alias_impl(struct inode *inode, bool disconnected)
+{
+	struct inode *__safec_nullable put_inode = inode;
+	struct dentry *__single res;
+
+	if (!inode)
+		return __dc_dentry_err(-ESTALE);
+	if (IS_ERR(inode))
+		return __dc_inode_err_cast(inode);
+
+	res = d_find_any_alias(inode); /* existing alias? */
+	if (res)
+		goto out;
+
+	{
+		bool consumed = false;
+
+		res = __dc_d_obtain_new_and_attach(inode, disconnected, &consumed);
+		if (!res) {
+			res = __dc_dentry_err(-ENOMEM);
+			goto out;
+		}
+		if (consumed)
+			put_inode = NULL;
 	}
 
  out:
-#ifdef __SAFE_C__
 	if (put_inode)
 		iput(put_inode);
-#else
-	iput(inode);
-#endif
 	return res;
+}
+
+static struct dentry *__d_obtain_alias(struct inode *inode, bool disconnected)
+{
+#ifdef __SAFE_C__
+	return __dc_d_obtain_alias_impl(inode, disconnected);
+#else
+	struct dentry *res;
+
+	if (!inode)
+		return ERR_PTR(-ESTALE);
+	if (IS_ERR(inode))
+		return ERR_CAST(inode);
+
+	res = d_find_any_alias(inode); /* existing alias? */
+	if (res)
+		goto out;
+
+	{
+		bool consumed = false;
+
+		res = __dc_d_obtain_new_and_attach(inode, disconnected, &consumed);
+		if (!res) {
+			res = ERR_PTR(-ENOMEM);
+			goto out;
+		}
+		if (consumed)
+			inode = NULL;
+	}
+
+ out:
+	iput(inode);
+	return res;
+#endif
 }
 
 /**
@@ -3932,6 +4008,7 @@ void d_delete(struct dentry * dentry)
 		dentry_unlink_inode(dentry);
 	} else {
 		__d_drop(dentry);
+		inode = __dc_dentry_inode(dentry);
 		spin_unlock(&dentry->d_lock);
 		spin_unlock(&inode->i_lock);
 	}
@@ -3962,8 +4039,14 @@ static inline unsigned start_dir_add(struct inode *dir)
 {
 	preempt_disable_nested();
 	for (;;) {
-		unsigned n = READ_ONCE(dir->i_dir_seq);
-		if (!(n & 1) && try_cmpxchg(&dir->i_dir_seq, &n, n + 1))
+		unsigned n;
+		bool locked;
+
+		__unsafe {
+			n = READ_ONCE(dir->i_dir_seq);
+			locked = !(n & 1) && try_cmpxchg(&dir->i_dir_seq, &n, n + 1);
+		}
+		if (locked)
 			return n;
 		cpu_relax();
 	}
@@ -3971,7 +4054,7 @@ static inline unsigned start_dir_add(struct inode *dir)
 
 static inline void end_dir_add(struct inode *dir, unsigned int n)
 {
-	smp_store_release(&dir->i_dir_seq, n + 2);
+	__unsafe { smp_store_release(&dir->i_dir_seq, n + 2); }
 	preempt_enable_nested();
 }
 
@@ -4033,13 +4116,29 @@ __dc_in_lookup_enter(struct dentry *parent, const struct qstr *name,
 	return NULL;
 }
 
-static inline
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_d_alloc_parallel_new(struct dentry *parent, const struct qstr *name)
+{
+	struct dentry *__safec_nullable __single new = __d_alloc(__dc_d_sb(parent), name);
+
+	if (unlikely(!new))
+		return NULL;
+	new->d_flags |= DCACHE_PAR_LOOKUP;
+	spin_lock(&parent->d_lock);
+	__dc_add_child(parent, new);
+	if (parent->d_flags & DCACHE_DISCONNECTED)
+		new->d_flags |= DCACHE_DISCONNECTED;
+	spin_unlock(&parent->d_lock);
+	return new;
+}
+
+__unsafe static inline
 struct dentry *__d_alloc_parallel(struct dentry *parent,
 				  const struct qstr *name,
 				  enum alloc_para how)
 {
 	unsigned int hash = name->hash;
-	struct dentry *__safec_nullable __single new = __d_alloc(__dc_d_sb(parent), name);
+	struct dentry *__safec_nullable __single new = __dc_d_alloc_parallel_new(parent, name);
 	struct dentry *dentry;
 	unsigned seq, r_seq, d_seq;
 	bool seq_changed;
@@ -4047,15 +4146,8 @@ struct dentry *__d_alloc_parallel(struct dentry *parent,
 	if (unlikely(!new))
 		return __dc_dentry_err(-ENOMEM);
 
-	new->d_flags |= DCACHE_PAR_LOOKUP;
-	spin_lock(&parent->d_lock);
-	__dc_add_child(parent, new);
-	if (parent->d_flags & DCACHE_DISCONNECTED)
-		new->d_flags |= DCACHE_DISCONNECTED;
-	spin_unlock(&parent->d_lock);
-
 retry:
-	seq = smp_load_acquire(&__dc_dentry_inode(parent)->i_dir_seq);
+	__unsafe { seq = smp_load_acquire(&__dc_dentry_inode(parent)->i_dir_seq); }
 	r_seq = read_seqbegin(&rename_lock);
 	rcu_read_lock();
 	dentry = __d_lookup_rcu(parent, name, &d_seq);
@@ -4236,10 +4328,12 @@ static inline void __d_add(struct dentry *dentry, struct inode *__safec_nullable
 			   const struct dentry_operations *__safec_nullable ops)
 {
 	struct inode *dir = NULL;
+	bool was_in_lookup = false;
 	unsigned n = 0;
 	spin_lock(&dentry->d_lock);
 	if (unlikely(__dc_d_in_lookup(dentry))) {
 		dir = __dc_dentry_inode(__dc_d_parent(dentry));
+		was_in_lookup = true;
 		n = start_dir_add(dir);
 		__d_lookup_unhash(dentry);
 	}
@@ -4249,8 +4343,8 @@ static inline void __d_add(struct dentry *dentry, struct inode *__safec_nullable
 		__d_instantiate(dentry, inode);
 	if (__dc_d_unhashed(dentry))
 		__d_rehash(dentry);
-	if (dir) {
-		end_dir_add(dir, n);
+	if (was_in_lookup) {
+		end_dir_add(__dc_dentry_inode(__dc_d_parent(dentry)), n);
 		__d_wake_in_lookup_waiters(dentry);
 	}
 	spin_unlock(&dentry->d_lock);
@@ -4333,7 +4427,7 @@ static void swap_names(struct dentry *dentry, struct dentry *target)
 	__unsafe { swap(dentry->__d_name.hash_len, target->__d_name.hash_len); }
 }
 
-static void copy_name(struct dentry *dentry, struct dentry *target)
+__unsafe static void copy_name(struct dentry *dentry, struct dentry *target)
 {
 	struct external_name *__single __safec_nullable old_name = NULL;
 	if (unlikely(dname_external(dentry)))
@@ -4360,7 +4454,7 @@ static void copy_name(struct dentry *dentry, struct dentry *target)
  * i_rwsem of the source and target directories (exclusively), and the sb->
  * s_vfs_rename_mutex if they differ. See lock_rename().
  */
-static void __d_move(struct dentry *dentry, struct dentry *target,
+__unsafe static void __d_move(struct dentry *dentry, struct dentry *target,
 		     bool exchange)
 {
 	struct dentry *old_parent, *p;
@@ -4506,7 +4600,7 @@ struct dentry *d_ancestor(struct dentry *p1, struct dentry *p2)
  * Note: If ever the locking in lock_rename() changes, then please
  * remember to update this too...
  */
-static int __d_unalias(struct dentry *dentry, struct dentry *alias)
+__unsafe static int __d_unalias(struct dentry *dentry, struct dentry *alias)
 {
 	const struct dentry_operations *__safec_nullable op;
 	struct mutex *m1 = NULL;
@@ -4529,6 +4623,7 @@ out_unalias:
 	if (op && op->d_unalias_trylock && !op->d_unalias_trylock(alias))
 		goto out_err;
 	__d_move(alias, dentry, false);
+	op = __dc_d_op(alias);
 	if (op && op->d_unalias_unlock)
 		op->d_unalias_unlock(alias);
 	ret = 0;
@@ -4538,6 +4633,61 @@ out_err:
 	if (m1)
 		mutex_unlock(m1);
 	return ret;
+}
+
+__unsafe static __always_inline int
+__dc_splice_unalias(struct dentry *dentry, struct dentry *res)
+{
+	struct dentry *old_parent = __dc_dget(__dc_d_parent(res));
+	int err = __d_unalias(dentry, res);
+
+	write_sequnlock(&rename_lock);
+	dput(old_parent);
+	return err;
+}
+
+__unsafe static __always_inline struct dentry *
+__dc_iput_and_ret_dentry(struct inode *inode, struct dentry *res)
+{
+	iput(inode);
+	return res;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+__dc_d_splice_alias_dir(struct inode *inode, struct dentry *dentry)
+{
+	struct dentry *__safec_nullable __single new = __d_find_dir_alias(inode);
+
+	if (unlikely(new)) {
+		struct dentry *res = new;
+
+		spin_unlock(&inode->i_lock);
+		write_seqlock(&rename_lock);
+		if (unlikely(d_ancestor(res, dentry))) {
+			write_sequnlock(&rename_lock);
+			dput(res);
+			res = __dc_dentry_err(-ELOOP);
+			__dc_warn_lookup_loop(dentry, inode);
+		} else if (!__dc_is_root(res)) {
+			int err = __dc_splice_unalias(dentry, res);
+
+			if (err) {
+				dput(res);
+				res = __dc_dentry_err(err);
+			}
+		} else {
+			if (unlikely(!hlist_unhashed(&res->d_sib))) {
+				spin_lock(&res->d_lock);
+				unlink_secondary_root(res);
+				spin_unlock(&res->d_lock);
+			}
+			__d_move(res, dentry, false);
+			write_sequnlock(&rename_lock);
+		}
+		iput(inode);
+		return res;
+	}
+	return NULL;
 }
 
 struct dentry *d_splice_alias_ops(struct inode *__safec_nullable inode, struct dentry *dentry,
@@ -4554,39 +4704,11 @@ struct dentry *d_splice_alias_ops(struct inode *__safec_nullable inode, struct d
 	security_d_instantiate(dentry, inode);
 	spin_lock(&inode->i_lock);
 	if (S_ISDIR(inode->i_mode)) {
-		struct dentry *__safec_nullable __single new = __d_find_dir_alias(inode);
-		if (unlikely(new)) {
-			struct dentry *res = new;
-			/* The reference to new ensures it remains an alias */
-			spin_unlock(&inode->i_lock);
-			write_seqlock(&rename_lock);
-			if (unlikely(d_ancestor(res, dentry))) {
-				write_sequnlock(&rename_lock);
-				dput(res);
-				res = __dc_dentry_err(-ELOOP);
-				__dc_warn_lookup_loop(dentry, inode);
-			} else if (!__dc_is_root(res)) {
-				struct dentry *old_parent = __dc_dget(__dc_d_parent(res));
-				int err = __d_unalias(dentry, res);
-				write_sequnlock(&rename_lock);
-				if (err) {
-					dput(res);
-					res = __dc_dentry_err(err);
-				}
-				dput(old_parent);
-			} else {
-				if (unlikely(!hlist_unhashed(&res->d_sib))) {
-					// secondary root getting spliced
-					spin_lock(&res->d_lock);
-					unlink_secondary_root(res);
-					spin_unlock(&res->d_lock);
-				}
-				__d_move(res, dentry, false);
-				write_sequnlock(&rename_lock);
-			}
-			iput(inode);
-			return res;
-		}
+		struct dentry *__safec_nullable __single dir_res =
+			__dc_d_splice_alias_dir(inode, dentry);
+
+		if (unlikely(dir_res))
+			return dir_res;
 	}
 out:
 	__d_add(dentry, inode, ops);
@@ -4707,8 +4829,7 @@ int d_mark_tmpfile_name(struct file *file, const struct qstr *name)
 	dname = dentry->d_shortname.string;
 	spin_lock(&__dc_d_parent(dentry)->d_lock);
 	spin_lock_nested(&dentry->d_lock, DENTRY_D_LOCK_NESTED);
-	__dc_copy_tmpfile_name(dentry, dname, name);
-	dname[name->len] = '\0';
+	__dc_copy_tmpfile_name(dentry, name);
 	spin_unlock(&dentry->d_lock);
 	spin_unlock(&__dc_d_parent(dentry)->d_lock);
 	return 0;
@@ -4723,6 +4844,9 @@ void d_tmpfile(struct file *file, struct inode *inode)
 		__dc_bug();
 	inode_dec_link_count(inode);
 	d_mark_tmpfile(file, inode);
+	dentry = __dc_file_dentry(file);
+	if (!dentry)
+		__dc_bug();
 	d_instantiate(dentry, inode);
 }
 EXPORT_SYMBOL(d_tmpfile);
@@ -4771,7 +4895,7 @@ static int __init set_dhash_entries(char *str)
 }
 __setup("dhash_entries=", set_dhash_entries);
 
-__unsafe static void __init __dc_alloc_dentry_hash(unsigned long flags)
+__unsafe static __always_inline void __dc_alloc_dentry_hash(unsigned long flags)
 {
 	dentry_hashtable = alloc_large_system_hash("Dentry cache",
 						   sizeof(struct hlist_bl_head),

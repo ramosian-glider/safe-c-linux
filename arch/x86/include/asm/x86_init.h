@@ -56,7 +56,7 @@ struct x86_init_irqs {
 	void (*intr_init)(void);
 	void (*intr_mode_select)(void);
 	void (*intr_mode_init)(void);
-	struct irq_domain *(*create_pci_msi_domain)(void);
+	struct irq_domain *(*__safec_nullable create_pci_msi_domain)(void);
 };
 
 /**
@@ -110,9 +110,9 @@ struct x86_init_iommu {
  */
 struct x86_init_pci {
 	int (*__safec_nullable arch_init)(void);
-	int (*init)(void);
-	void (*init_irq)(void);
-	void (*fixup_irqs)(void);
+	int (*__safec_nullable init)(void);
+	void (*__safec_nullable init_irq)(void);
+	void (*__safec_nullable fixup_irqs)(void);
 };
 
 /**

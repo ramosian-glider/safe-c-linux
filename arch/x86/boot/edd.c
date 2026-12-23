@@ -40,11 +40,7 @@ static u32 read_mbr_sig(u8 devno, struct edd_info *ei, u32 *mbrsig)
 	int sector_size;
 	char *mbrbuf_ptr, *mbrbuf_end;
 	u32 buf_base, mbr_base;
-#ifdef __SAFE_C__
-	extern char _end[1];
-#else
 	extern char _end[];
-#endif
 	u16 mbr_magic;
 
 	sector_size = ei->params.bytes_per_sector;
@@ -54,10 +50,10 @@ static u32 read_mbr_sig(u8 devno, struct edd_info *ei, u32 *mbrsig)
 	/* Produce a naturally aligned buffer on the heap */
 #ifdef __SAFE_C__
 	__unsafe {
-		buf_base = (ds() << 4) + (u32)(unsigned long)_end;
+		buf_base = (ds() << 4) + (u32)(unsigned long)&_end;
 		mbr_base = (buf_base+sector_size-1) & ~(sector_size-1);
 		mbrbuf_ptr = __unsafe_forge_bidi_indexable(char *,
-			(unsigned long)_end + (mbr_base - buf_base), sector_size);
+			(unsigned long)&_end + (mbr_base - buf_base), sector_size);
 		mbrbuf_end = mbrbuf_ptr + sector_size;
 	}
 #else

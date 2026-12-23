@@ -713,13 +713,24 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
  *
  * This function is similar to (but not equivalent to) up().
  */
+__unsafe static __always_inline unsigned long __safec_mutex_ret_ip(void)
+{
+	return _RET_IP_;
+}
+
+__unsafe static __always_inline void __safec_mutex_unlock_slow(struct mutex *lock,
+							       unsigned long ip)
+{
+	__mutex_unlock_slowpath(lock, ip);
+}
+
 __unsafe void __sched mutex_unlock(struct mutex *lock)
 {
 #ifndef CONFIG_DEBUG_LOCK_ALLOC
 	if (__mutex_unlock_fast(lock))
 		return;
 #endif
-	__mutex_unlock_slowpath(lock, _RET_IP_);
+	__safec_mutex_unlock_slow(lock, __safec_mutex_ret_ip());
 }
 EXPORT_SYMBOL(mutex_unlock);
 
@@ -1290,11 +1301,43 @@ void __sched mutex_lock_io(struct mutex *lock)
 }
 EXPORT_SYMBOL_GPL(mutex_lock_io);
 
+__unsafe static __always_inline void
+__safec_mutex_lock_slow_impl(struct mutex *lock, unsigned long ip)
+{
+	__mutex_lock(lock, TASK_UNINTERRUPTIBLE, 0, NULL, ip);
+}
+
+__unsafe static __always_inline int
+__safec_mutex_lock_killable_impl(struct mutex *lock, unsigned long ip)
+{
+	return __mutex_lock(lock, TASK_KILLABLE, 0, NULL, ip);
+}
+
+__unsafe static __always_inline int
+__safec_mutex_lock_interruptible_impl(struct mutex *lock, unsigned long ip)
+{
+	return __mutex_lock(lock, TASK_INTERRUPTIBLE, 0, NULL, ip);
+}
+
+__unsafe static __always_inline int
+__safec_ww_mutex_lock_impl(struct ww_mutex *lock, unsigned long ip,
+			   struct ww_acquire_ctx *__safec_nullable ctx)
+{
+	return __ww_mutex_lock(&lock->base, TASK_UNINTERRUPTIBLE, 0, ip, ctx);
+}
+
+__unsafe static __always_inline int
+__safec_ww_mutex_lock_interruptible_impl(struct ww_mutex *lock, unsigned long ip,
+					 struct ww_acquire_ctx *__safec_nullable ctx)
+{
+	return __ww_mutex_lock(&lock->base, TASK_INTERRUPTIBLE, 0, ip, ctx);
+}
+
 __unsafe static noinline void __sched
 __mutex_lock_slowpath(struct mutex *lock)
 	__acquires(lock)
 {
-	__mutex_lock(lock, TASK_UNINTERRUPTIBLE, 0, NULL, _RET_IP_);
+	__safec_mutex_lock_slow_impl(lock, __safec_mutex_ret_ip());
 	__acquire(lock);
 }
 
@@ -1302,22 +1345,21 @@ __unsafe static noinline int __sched
 __mutex_lock_killable_slowpath(struct mutex *lock)
 	__cond_acquires(0, lock)
 {
-	return __mutex_lock(lock, TASK_KILLABLE, 0, NULL, _RET_IP_);
+	return __safec_mutex_lock_killable_impl(lock, __safec_mutex_ret_ip());
 }
 
 __unsafe static noinline int __sched
 __mutex_lock_interruptible_slowpath(struct mutex *lock)
 	__cond_acquires(0, lock)
 {
-	return __mutex_lock(lock, TASK_INTERRUPTIBLE, 0, NULL, _RET_IP_);
+	return __safec_mutex_lock_interruptible_impl(lock, __safec_mutex_ret_ip());
 }
 
 __unsafe static noinline int __sched
 __ww_mutex_lock_slowpath(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
-	return __ww_mutex_lock(&lock->base, TASK_UNINTERRUPTIBLE, 0,
-			       _RET_IP_, ctx);
+	return __safec_ww_mutex_lock_impl(lock, __safec_mutex_ret_ip(), ctx);
 }
 
 __unsafe static noinline int __sched
@@ -1325,8 +1367,7 @@ __ww_mutex_lock_interruptible_slowpath(struct ww_mutex *lock,
 					    struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
-	return __ww_mutex_lock(&lock->base, TASK_INTERRUPTIBLE, 0,
-			       _RET_IP_, ctx);
+	return __safec_ww_mutex_lock_interruptible_impl(lock, __safec_mutex_ret_ip(), ctx);
 }
 
 #endif

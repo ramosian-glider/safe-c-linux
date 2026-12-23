@@ -75,8 +75,8 @@ RESERVE_BRK(dmi_alloc, 65536);
 #endif
 
 
-unsigned long _brk_start = (unsigned long)__brk_base;
-unsigned long _brk_end   = (unsigned long)__brk_base;
+unsigned long _brk_start = (unsigned long)&__brk_base;
+unsigned long _brk_end   = (unsigned long)&__brk_base;
 
 struct boot_params boot_params;
 
@@ -265,7 +265,7 @@ setup_alloc_brk(size_t size, size_t align)
 	BUG_ON(align & mask);
 
 	_brk_end = (_brk_end + mask) & ~mask;
-	BUG_ON(_brk_end + size > (unsigned long)__brk_limit);
+	BUG_ON(_brk_end + size > (unsigned long)&__brk_limit);
 
 	ret = __unsafe_forge_bidi_indexable(void *, _brk_end, size);
 	_brk_end += size;
@@ -324,7 +324,7 @@ static u64 __init get_ramdisk_size(void)
 	return ramdisk_size;
 }
 
-__unsafe static __always_inline int __init
+__unsafe static __always_inline int
 setup_copy_initrd(unsigned long start, u64 ramdisk_image, u64 ramdisk_size)
 {
 	return copy_from_early_mem(__unsafe_forge_single(void *, start),
@@ -469,7 +469,7 @@ int __init ima_get_kexec_buffer(void **addr, size_t *size)
 }
 #endif
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 setup_add_kho_mapped(u64 addr, u64 size)
 {
 	struct kho_data *__single __safec_nullable kho;
@@ -487,7 +487,7 @@ setup_add_kho_mapped(u64 addr, u64 size)
 	early_memunmap(kho, size);
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 setup_read_setup_data(u64 pa_data, u32 *data_len, u32 *data_type, u64 *pa_next)
 {
 	struct setup_data *__single data;
@@ -500,7 +500,7 @@ setup_read_setup_data(u64 pa_data, u32 *data_len, u32 *data_type, u64 *pa_next)
 	early_memunmap(data, sizeof(*data));
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 setup_process_rng_seed(u64 pa_data, u32 data_len)
 {
 	struct setup_data *__single data;
@@ -614,7 +614,7 @@ static void __init parse_boot_params(void)
 		root_mountflags &= ~MS_RDONLY;
 }
 
-__unsafe static __always_inline bool __init
+__unsafe static __always_inline bool
 setup_reserve_setup_data_entry(u64 pa_data, u64 *pa_next)
 {
 	struct setup_indirect indirect_val;
@@ -822,7 +822,7 @@ static void __init trim_snb_memory(void)
 	}
 }
 
-__unsafe static __always_inline void __init setup_e820_update_table(void)
+__unsafe static __always_inline void setup_e820_update_table(void)
 {
 	e820__update_table(e820_table);
 }
@@ -881,7 +881,7 @@ static void __init early_reserve_memory(void)
 	 */
 	__unsafe {
 		memblock_reserve_kern(__pa_symbol(_text),
-				      (unsigned long)__end_of_kernel_reserve -
+				      (unsigned long)&__end_of_kernel_reserve -
 				      (unsigned long)_text);
 	}
 
@@ -949,7 +949,7 @@ static void __init x86_report_nx(void)
 	}
 }
 
-__unsafe static __always_inline void __init setup_init_mm(void)
+__unsafe static __always_inline void setup_init_mm(void)
 {
 	setup_initial_init_mm(__unsafe_forge_single(void *, _text),
 			      __unsafe_forge_single(void *, _etext),
@@ -1121,7 +1121,7 @@ void __init setup_arch(char *_Unchecked *cmdline_p)
 	if (ppro_with_ram_bug()) {
 		pr_info("Applying PPro RAM bug workaround: punching 256 kB hole at 1.75 GB physical.\n");
 		e820__range_update(0x70000000ULL, SZ_256K, E820_TYPE_RAM, E820_TYPE_RESERVED);
-		e820__update_table(e820_table);
+		setup_e820_update_table();
 	}
 #else
 	early_gart_iommu_check();

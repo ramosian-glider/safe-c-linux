@@ -114,7 +114,7 @@ static void __dump_folio(const struct folio *folio, const struct page *page,
 		int pincount = 0;
 
 		if (folio_has_pincount(folio))
-			pincount = atomic_read(&folio->_pincount);
+			__unsafe { pincount = atomic_read(&folio->_pincount); }
 
 		pr_warn("head: order:%u mapcount:%d entire_mapcount:%d nr_pages_mapped:%d pincount:%d\n",
 				folio_order(folio),

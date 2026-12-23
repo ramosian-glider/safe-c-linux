@@ -1865,10 +1865,16 @@ vs_buf_t ip_addr_string(vs_buf_t buf, vs_buf_t end, vs_cptr_t ptr,
 #endif
 
 		switch (sa->raw.sa_family) {
-		case AF_INET:
-			return ip4_addr_string_sa(buf, end, &sa->v4, spec, fmt);
-		case AF_INET6:
-			return ip6_addr_string_sa(buf, end, &sa->v6, spec, fmt);
+		case AF_INET: {
+			struct sockaddr_in v4 = sa->v4;
+
+			return ip4_addr_string_sa(buf, end, &v4, spec, fmt);
+		}
+		case AF_INET6: {
+			struct sockaddr_in6 v6 = sa->v6;
+
+			return ip6_addr_string_sa(buf, end, &v6, spec, fmt);
+		}
 		default:
 			return error_string(buf, end, "(einval)", spec);
 		}}

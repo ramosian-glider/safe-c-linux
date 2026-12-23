@@ -43,9 +43,9 @@ struct safec_pm_power_off_box {
 	void (*_Unchecked __safec_nullable ptr)(void);
 };
 __unsafe struct safec_pm_power_off_box __safec_pm_power_off_box;
-__asm__(".globl pm_power_off\n\t.set pm_power_off, __safec_pm_power_off_box");
+__unsafe __asm__(".globl pm_power_off\n\t.set pm_power_off, __safec_pm_power_off_box");
 __ADDRESSABLE(__safec_pm_power_off_box)
-asm(__stringify(___EXPORT_SYMBOL(pm_power_off, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(pm_power_off, "", "")));
 #else
 void (*__safec_nullable pm_power_off)(void);
 EXPORT_SYMBOL(pm_power_off);

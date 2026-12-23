@@ -357,9 +357,10 @@ __pw_mapping_writepages(struct address_space *mapping,
 }
 
 __unsafe static __always_inline bool
-__pw_mapping_dirty_folio(struct address_space *mapping, struct folio *folio,
-			 bool *handled)
+__pw_mapping_dirty_folio(struct folio *folio, bool *handled)
 {
+	struct address_space *mapping = __mm_folio_mapping(folio);
+
 	if (mapping->a_ops->dirty_folio) {
 		*handled = true;
 		return mapping->a_ops->dirty_folio(mapping, folio);
@@ -915,8 +916,6 @@ static void wb_domain_writeout_add(struct wb_domain *dom,
 }
 
 #if defined(__SAFE_C__) && defined(CONFIG_CGROUP_WRITEBACK)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void
 __pw_wb_cg_writeout_add(struct bdi_writeback *wb, unsigned int frac, long nr)
 {
@@ -928,7 +927,6 @@ __pw_wb_cg_writeout_add(struct bdi_writeback *wb, unsigned int frac, long nr)
 		wb_domain_writeout_add(cgdom, compl, frac, nr);
 	}
 }
-#pragma clang diagnostic pop
 #endif
 
 /*
@@ -1009,14 +1007,11 @@ static void writeout_period(struct timer_list *t)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void __pw_wb_domain_zero(struct wb_domain *dom)
 {
 	memset(__unsafe_forge_bidi_indexable(void *, dom, sizeof(*dom)), 0,
 	       sizeof(*dom));
 }
-#pragma clang diagnostic pop
 #endif
 
 int wb_domain_init(struct wb_domain *dom, gfp_t gfp)
@@ -1277,11 +1272,13 @@ static void domain_dirty_avail(struct dirty_throttle_control *dtc,
 	} else {
 		unsigned long filepages = 0, headroom = 0, writeback = 0;
 #ifdef __SAFE_C__
-		struct bdi_writeback *wb;
+		unsigned long dirty = 0;
 
-		__unsafe { wb = __pw_dtc_wb(dtc); }
-		mem_cgroup_wb_stats(wb, &filepages, &headroom, &dtc->dirty,
-				    &writeback);
+		__unsafe {
+			mem_cgroup_wb_stats(__pw_dtc_wb(dtc), &filepages,
+					    &headroom, &dirty, &writeback);
+		}
+		dtc->dirty = dirty;
 #else
 		mem_cgroup_wb_stats(dtc->wb, &filepages, &headroom, &dtc->dirty,
 				    &writeback);
@@ -1316,6 +1313,18 @@ static void domain_dirty_avail(struct dirty_throttle_control *dtc,
  * "dirty" in the context of dirty balancing includes all PG_dirty and
  * PG_writeback pages.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pw_fprop_fraction_dtc(struct dirty_throttle_control *dtc,
+			unsigned long *numerator, unsigned long *denominator)
+{
+	struct wb_domain *dom = dtc_dom(dtc);
+
+	fprop_fraction_percpu(&dom->completions, __pw_dtc_wb_completions(dtc),
+			      numerator, denominator);
+}
+#endif
+
 static unsigned long __wb_calc_thresh(struct dirty_throttle_control *dtc,
 				      unsigned long thresh)
 {
@@ -1334,12 +1343,8 @@ static unsigned long __wb_calc_thresh(struct dirty_throttle_control *dtc,
 	unsigned long wb_min_ratio, wb_max_ratio;
 
 #ifdef __SAFE_C__
-	__unsafe {
-		wb = __pw_dtc_wb(dtc);
-		compl = __pw_dtc_wb_completions(dtc);
-	}
-	fprop_fraction_percpu(&dom->completions, compl,
-			      &numerator, &denominator);
+	__pw_fprop_fraction_dtc(dtc, &numerator, &denominator);
+	__unsafe { wb = __pw_dtc_wb(dtc); }
 #else
 	/*
 	 * Calculate this wb's share of the thresh ratio.
@@ -1801,6 +1806,18 @@ update:
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pw_update_dirty_limit_stamp(struct dirty_throttle_control *dtc,
+			      unsigned long now)
+{
+	struct wb_domain *dom = dtc_dom(dtc);
+
+	update_dirty_limit(dtc);
+	dom->dirty_limit_tstamp = now;
+}
+#endif
+
 static void domain_update_dirty_limit(struct dirty_throttle_control *dtc,
 				      unsigned long now)
 {
@@ -1814,8 +1831,13 @@ static void domain_update_dirty_limit(struct dirty_throttle_control *dtc,
 
 	spin_lock(&dom->lock);
 	if (time_after_eq(now, dom->dirty_limit_tstamp + BANDWIDTH_INTERVAL)) {
+#ifdef __SAFE_C__
+		__pw_update_dirty_limit_stamp(dtc, now);
+		dom = dtc_dom(dtc);
+#else
 		update_dirty_limit(dtc);
 		dom->dirty_limit_tstamp = now;
+#endif
 	}
 	spin_unlock(&dom->lock);
 }
@@ -2044,6 +2066,9 @@ static void __wb_update_bandwidth(struct dirty_throttle_control *gdtc,
 			wb_update_dirty_ratelimit(mdtc, dirtied, elapsed);
 		}
 	}
+#ifdef __SAFE_C__
+	__unsafe { wb = __pw_dtc_wb(gdtc); }
+#endif
 	wb_update_write_bandwidth(wb, elapsed, written);
 
 	wb->dirtied_stamp = dirtied;
@@ -2221,6 +2246,9 @@ static inline void wb_dirty_limits(struct dirty_throttle_control *dtc)
 	dtc->wb_thresh = __wb_calc_thresh(dtc, dtc->thresh);
 	dtc->wb_bg_thresh = dtc->thresh ?
 		div_u64((u64)dtc->wb_thresh * dtc->bg_thresh, dtc->thresh) : 0;
+#ifdef __SAFE_C__
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+#endif
 
 	/*
 	 * In order to avoid the stacked BDI deadlock we need
@@ -2358,7 +2386,7 @@ static int balance_dirty_pages(struct bdi_writeback *wb,
 #ifdef __SAFE_C__
 	struct dirty_throttle_control gdtc_stor = {};
 	struct dirty_throttle_control mdtc_stor = {};
-	struct dirty_throttle_control * const gdtc = &gdtc_stor;
+	struct dirty_throttle_control *gdtc;
 	struct dirty_throttle_control *mdtc;
 	unsigned long sdtc_pos_ratio;
 	unsigned long sdtc_wb_dirty;
@@ -2380,6 +2408,7 @@ static int balance_dirty_pages(struct bdi_writeback *wb,
 		__pw_init_mdtc(&mdtc_stor, wb, &gdtc_stor);
 		strictlimit = __pw_wb_is_strictlimit(wb);
 	}
+	gdtc = &gdtc_stor;
 	if (mdtc_valid(&mdtc_stor))
 		mdtc = &mdtc_stor;
 	else
@@ -2781,9 +2810,9 @@ int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
 		return ret;
 
 	if (inode_cgwb_enabled(inode))
-		wb = wb_get_create_current(bdi, GFP_KERNEL);
+		wb = wb_get_create_current(inode_to_bdi(inode), GFP_KERNEL);
 	if (!wb)
-		wb = &bdi->wb;
+		wb = &inode_to_bdi(inode)->wb;
 
 	__unsafe { ratelimit = __pw_current_nr_dirtied_pause(); }
 	if (wb->dirty_exceeded)
@@ -2808,9 +2837,9 @@ int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
 		return ret;
 
 	if (inode_cgwb_enabled(inode))
-		wb = wb_get_create_current(bdi, GFP_KERNEL);
+		wb = wb_get_create_current(inode_to_bdi(inode), GFP_KERNEL);
 	if (!wb)
-		wb = &bdi->wb;
+		wb = &inode_to_bdi(inode)->wb;
 
 	ratelimit = current->nr_dirtied_pause;
 	if (wb->dirty_exceeded)
@@ -2886,6 +2915,9 @@ static void wb_bg_dirty_limits(struct dirty_throttle_control *dtc)
 #endif
 
 	dtc->wb_bg_thresh = __wb_calc_thresh(dtc, dtc->bg_thresh);
+#ifdef __SAFE_C__
+	__unsafe { wb = __pw_dtc_wb(dtc); }
+#endif
 	if (dtc->wb_bg_thresh < 2 * wb_stat_error())
 		dtc->wb_dirty = wb_stat_sum(wb, WB_RECLAIMABLE);
 	else
@@ -3216,6 +3248,33 @@ static pgoff_t wbc_end(struct writeback_control *wbc)
 	return wbc->range_end >> PAGE_SHIFT;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct folio *__safec_nullable
+__pw_lock_prepare_next_wb_folio(struct address_space *mapping,
+				struct writeback_control *wbc, bool *retry)
+{
+	struct folio *__safec_nullable folio = __pw_fbatch_next(&wbc->fbatch);
+
+	*retry = false;
+	if (!folio)
+		return NULL;
+	folio_lock(folio);
+	if (unlikely(!folio_prepare_writeback(mapping, wbc, folio))) {
+		folio_unlock(folio);
+		*retry = true;
+		return NULL;
+	}
+	__pw_trace_wbc_writepage(wbc, mapping);
+	return __pw_folio_anchor_mapping(mapping, folio);
+}
+
+__unsafe static __always_inline bool
+__pw_noop_dirty_folio(struct folio *folio)
+{
+	return noop_dirty_folio(__mm_folio_mapping(folio), folio);
+}
+#endif
+
 static struct folio *__safec_nullable
 writeback_get_folio(struct address_space *mapping,
 		    struct writeback_control *wbc)
@@ -3224,15 +3283,31 @@ writeback_get_folio(struct address_space *mapping,
 
 retry:
 #ifdef __SAFE_C__
-	__unsafe { folio = __pw_fbatch_next(&wbc->fbatch); }
-	if (!folio) {
-		__unsafe { __pw_fbatch_release(&wbc->fbatch); }
-		cond_resched();
-		filemap_get_folios_tag(mapping, &wbc->index, wbc_end(wbc),
-				wbc_to_tag(wbc), &wbc->fbatch);
-		__unsafe { folio = __pw_fbatch_next(&wbc->fbatch); }
-		if (!folio)
-			return NULL;
+	{
+		bool do_retry = false;
+
+		folio = __pw_lock_prepare_next_wb_folio(mapping, wbc, &do_retry);
+		if (do_retry)
+			goto retry;
+		if (!folio) {
+			unsigned long wbc_end_idx;
+
+			__unsafe { __pw_fbatch_release(&wbc->fbatch); }
+			cond_resched();
+			wbc_end_idx = wbc_end(wbc);
+			{
+				xa_mark_t tag = wbc_to_tag(wbc);
+
+				filemap_get_folios_tag(mapping, &wbc->index, wbc_end_idx,
+						       tag, &wbc->fbatch);
+			}
+			folio = __pw_lock_prepare_next_wb_folio(mapping, wbc, &do_retry);
+			if (do_retry)
+				goto retry;
+			if (!folio)
+				return NULL;
+		}
+		return folio;
 	}
 #else
 	folio = folio_batch_next(&wbc->fbatch);
@@ -3253,15 +3328,8 @@ retry:
 		goto retry;
 	}
 
-#ifdef __SAFE_C__
-	__unsafe {
-		__pw_trace_wbc_writepage(wbc, mapping);
-		return __pw_folio_anchor_mapping(mapping, folio);
-	}
-#else
 	trace_wbc_writepage(wbc, inode_to_bdi(mapping->host));
 	return folio;
-#endif
 }
 
 /**
@@ -3431,6 +3499,9 @@ int do_writepages(struct address_space *mapping, struct writeback_control *wbc)
 	 * but if there's constant writeback being submitted, this makes sure
 	 * writeback bandwidth is updated once in a while.
 	 */
+#ifdef __SAFE_C__
+	__unsafe { wb = inode_to_wb_wbc(__pw_mapping_host(mapping), wbc); }
+#endif
 	if (time_is_before_jiffies(READ_ONCE(wb->bw_time_stamp) +
 				   BANDWIDTH_INTERVAL))
 		wb_update_bandwidth(wb);
@@ -3470,6 +3541,9 @@ static void folio_account_dirtied(struct folio *folio,
 		struct bdi_writeback *wb;
 		long nr = folio_nr_pages(folio);
 
+#ifdef __SAFE_C__
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#endif
 		inode_attach_wb(inode, folio);
 		wb = inode_to_wb(inode);
 
@@ -3600,6 +3674,17 @@ EXPORT_SYMBOL(filemap_dirty_folio);
  * Return: True if we redirtied the folio.  False if someone else dirtied
  * it first.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__pw_folio_dirty_mapped(struct folio *folio)
+{
+	struct address_space *mapping = __mm_folio_mapping(folio);
+
+	return mapping ? filemap_dirty_folio(mapping, folio) :
+			 noop_dirty_folio(mapping, folio);
+}
+#endif
+
 bool folio_redirty_for_writepage(struct writeback_control *wbc,
 		struct folio *folio)
 {
@@ -3608,8 +3693,13 @@ bool folio_redirty_for_writepage(struct writeback_control *wbc,
 	bool ret;
 
 	wbc->pages_skipped += nr;
+#ifdef __SAFE_C__
+	ret = __pw_folio_dirty_mapped(folio);
+	mapping = __mm_folio_mapping(folio);
+#else
 	ret = mapping ? filemap_dirty_folio(mapping, folio) :
 			noop_dirty_folio(mapping, folio);
+#endif
 	if (mapping && mapping_can_writeback(mapping)) {
 #ifdef __SAFE_C__
 		struct inode *inode;
@@ -3627,9 +3717,9 @@ bool folio_redirty_for_writepage(struct writeback_control *wbc,
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 		current->nr_dirtied -= nr;
 #endif
-		node_stat_mod_folio(folio, NR_DIRTIED, -nr);
 		wb_stat_mod(wb, WB_DIRTIED, -nr);
 		unlocked_inode_to_wb_end(inode, &cookie);
+		node_stat_mod_folio(folio, NR_DIRTIED, -nr);
 	}
 	return ret;
 }
@@ -3676,7 +3766,7 @@ bool folio_mark_dirty(struct folio *folio)
 			bool handled;
 			bool res;
 
-			__unsafe { res = __pw_mapping_dirty_folio(mapping, folio, &handled); }
+			__unsafe { res = __pw_mapping_dirty_folio(folio, &handled); }
 			if (handled)
 				return res;
 		}
@@ -3686,7 +3776,11 @@ bool folio_mark_dirty(struct folio *folio)
 #endif
 	}
 
-	return noop_dirty_folio(mapping, folio);
+#ifdef __SAFE_C__
+	return __pw_noop_dirty_folio(folio);
+#else
+	return noop_dirty_folio(__mm_folio_mapping(folio), folio);
+#endif
 }
 EXPORT_SYMBOL(folio_mark_dirty);
 
@@ -3724,6 +3818,17 @@ EXPORT_SYMBOL(folio_mark_dirty_lock);
  * page without actually doing it through the VM. Can you say "ext3 is
  * horribly ugly"? Thought you could.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pw_account_cleaned(struct folio *folio, struct wb_lock_cookie *cookie)
+{
+	struct address_space *mapping = __mm_folio_mapping(folio);
+	struct inode *inode = __pw_mapping_host(mapping);
+
+	folio_account_cleaned(folio, unlocked_inode_to_wb_begin(inode, cookie));
+}
+#endif
+
 void __folio_cancel_dirty(struct folio *folio)
 {
 	struct address_space *mapping = folio_mapping(folio);
@@ -3738,12 +3843,20 @@ void __folio_cancel_dirty(struct folio *folio)
 		struct wb_lock_cookie cookie = {};
 
 #ifdef __SAFE_C__
+		mapping = __mm_folio_mapping(folio);
 		__unsafe { inode = __pw_mapping_host(mapping); }
 #endif
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 
+#ifdef __SAFE_C__
 		if (folio_test_clear_dirty(folio))
-			folio_account_cleaned(folio, wb);
+			__pw_account_cleaned(folio, &cookie);
+		mapping = __mm_folio_mapping(folio);
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#else
+		if (folio_test_clear_dirty(folio))
+			folio_account_cleaned(folio, unlocked_inode_to_wb_begin(inode, &cookie));
+#endif
 
 		unlocked_inode_to_wb_end(inode, &cookie);
 	} else {
@@ -3818,18 +3931,28 @@ bool folio_clear_dirty_for_io(struct folio *folio)
 		 * exclusion.
 		 */
 #ifdef __SAFE_C__
+		mapping = __mm_folio_mapping(folio);
 		__unsafe { inode = __pw_mapping_host(mapping); }
 #endif
 		wb = unlocked_inode_to_wb_begin(inode, &cookie);
 		if (folio_test_clear_dirty(folio)) {
 			long nr = folio_nr_pages(folio);
 			lruvec_stat_mod_folio(folio, NR_FILE_DIRTY, -nr);
+#ifdef __SAFE_C__
+			mapping = __mm_folio_mapping(folio);
+			__unsafe { inode = __pw_mapping_host(mapping); }
+			wb = unlocked_inode_to_wb_begin(inode, &cookie);
+#endif
 			if (folio_test_dropbehind(folio))
 				wb_stat_mod(wb, WB_DONTCACHE_DIRTY, -nr);
-			zone_stat_mod_folio(folio, NR_ZONE_WRITE_PENDING, -nr);
 			wb_stat_mod(wb, WB_RECLAIMABLE, -nr);
+			zone_stat_mod_folio(folio, NR_ZONE_WRITE_PENDING, -nr);
 			ret = true;
 		}
+#ifdef __SAFE_C__
+		mapping = __mm_folio_mapping(folio);
+		__unsafe { inode = __pw_mapping_host(mapping); }
+#endif
 		unlocked_inode_to_wb_end(inode, &cookie);
 		return ret;
 	}
@@ -3863,6 +3986,38 @@ static void wb_inode_writeback_end(struct bdi_writeback *wb)
 	spin_unlock_irqrestore(&wb->work_lock, flags);
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__pw_end_writeback_mapped(struct folio *folio, long nr)
+{
+	struct address_space *mapping = __mm_folio_mapping(folio);
+	struct inode *inode;
+	struct inode *__safec_nullable host;
+	struct bdi_writeback *wb;
+	unsigned long flags;
+	bool ret;
+	bool tagged;
+
+	xa_lock_irqsave(&mapping->i_pages, flags);
+	ret = folio_xor_flags_has_waiters(folio, 1 << PG_writeback);
+	__xa_clear_mark(&mapping->i_pages, __mm_folio_index(folio),
+			PAGECACHE_TAG_WRITEBACK);
+	inode = __pw_mapping_host(mapping);
+	wb = inode_to_wb(inode);
+	wb_stat_mod(wb, WB_WRITEBACK, -nr);
+	__wb_writeout_add(wb, nr);
+	tagged = __pw_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
+	if (!tagged) {
+		wb_inode_writeback_end(wb);
+		host = __pw_mapping_host_nullable(mapping);
+		if (host)
+			sb_clear_inode_writeback(host);
+	}
+	xa_unlock_irqrestore(&mapping->i_pages, flags);
+	return ret;
+}
+#endif
+
 bool __folio_end_writeback(struct folio *folio)
 {
 	long nr = folio_nr_pages(folio);
@@ -3880,34 +4035,25 @@ bool __folio_end_writeback(struct folio *folio)
 		struct bdi_writeback *wb;
 		unsigned long flags;
 
+#ifdef __SAFE_C__
+		ret = __pw_end_writeback_mapped(folio, nr);
+#else
 		xa_lock_irqsave(&mapping->i_pages, flags);
 		ret = folio_xor_flags_has_waiters(folio, 1 << PG_writeback);
 		__xa_clear_mark(&mapping->i_pages, __mm_folio_index(folio),
 					PAGECACHE_TAG_WRITEBACK);
 
-#ifdef __SAFE_C__
-		__unsafe { inode = __pw_mapping_host(mapping); }
-#endif
 		wb = inode_to_wb(inode);
 		wb_stat_mod(wb, WB_WRITEBACK, -nr);
 		__wb_writeout_add(wb, nr);
-#ifdef __SAFE_C__
-		__unsafe { tagged = __pw_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK); }
-		if (!tagged) {
-			wb_inode_writeback_end(wb);
-			__unsafe { host = __pw_mapping_host_nullable(mapping); }
-			if (host)
-				sb_clear_inode_writeback(host);
-		}
-#else
 		if (!mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK)) {
 			wb_inode_writeback_end(wb);
 			if (mapping->host)
 				sb_clear_inode_writeback(mapping->host);
 		}
-#endif
 
 		xa_unlock_irqrestore(&mapping->i_pages, flags);
+#endif
 	} else {
 		ret = folio_xor_flags_has_waiters(folio, 1 << PG_writeback);
 	}
@@ -3951,6 +4097,7 @@ void __folio_start_writeback(struct folio *folio, bool keep_write)
 		folio_test_set_writeback(folio);
 
 #ifdef __SAFE_C__
+		mapping = __mm_folio_mapping(folio);
 		__unsafe {
 			on_wblist = __pw_mapping_tagged(mapping, PAGECACHE_TAG_WRITEBACK);
 			inode = __pw_mapping_host(mapping);
@@ -4012,10 +4159,20 @@ EXPORT_SYMBOL(__folio_start_writeback);
  * If the folio is not locked, writeback may start again after writeback
  * has finished.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pw_trace_wait_writeback(struct folio *folio)
+{
+	trace_folio_wait_writeback(folio, folio_mapping(folio));
+}
+#else
+#define __pw_trace_wait_writeback(f) trace_folio_wait_writeback((f), folio_mapping(f))
+#endif
+
 void folio_wait_writeback(struct folio *folio)
 {
 	while (folio_test_writeback(folio)) {
-		trace_folio_wait_writeback(folio, folio_mapping(folio));
+		__pw_trace_wait_writeback(folio);
 		folio_wait_bit(folio, PG_writeback);
 	}
 }
@@ -4037,7 +4194,7 @@ EXPORT_SYMBOL_GPL(folio_wait_writeback);
 int folio_wait_writeback_killable(struct folio *folio)
 {
 	while (folio_test_writeback(folio)) {
-		trace_folio_wait_writeback(folio, folio_mapping(folio));
+		__pw_trace_wait_writeback(folio);
 		if (folio_wait_bit_killable(folio, PG_writeback))
 			return -EINTR;
 	}

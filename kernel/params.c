@@ -1228,9 +1228,9 @@ EXPORT_SYMBOL(kernel_param_unlock);
  * create file in sysfs.  Returns an error on out of memory.  Always cleans up
  * if there's an error.
  */
-__unsafe static __init_or_module int add_sysfs_param(struct module_kobject *mk,
-					    const struct kernel_param *kp,
-					    const char *name)
+__unsafe static int __safec_add_sysfs_param(struct module_kobject *mk,
+					   const struct kernel_param *kp,
+					   const char *name)
 {
 #ifdef __SAFE_C__
 	void *__single raw_mp;
@@ -1352,6 +1352,13 @@ __unsafe static __init_or_module int add_sysfs_param(struct module_kobject *mk,
 #endif
 }
 
+__unsafe static __init_or_module int add_sysfs_param(struct module_kobject *mk,
+						     const struct kernel_param *kp,
+						     const char *name)
+{
+	return __safec_add_sysfs_param(mk, kp, name);
+}
+
 #ifdef CONFIG_MODULES
 static void free_module_param_attrs(struct module_kobject *mk)
 {
@@ -1423,7 +1430,7 @@ struct safec_module_kset_box {
 	struct kset *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_module_kset_box __safec_module_kset_box;
-__asm__(".globl module_kset\n\t.set module_kset, __safec_module_kset_box");
+__unsafe __asm__(".globl module_kset\n\t.set module_kset, __safec_module_kset_box");
 #define module_kset (__safec_module_kset_box.ptr)
 #else
 struct kset *__safec_nullable module_kset;
@@ -1436,7 +1443,7 @@ params_to_module_kobject(struct kobject *kobj)
 	return to_module_kobject(kobj);
 }
 
-__unsafe static inline struct module_kobject *__safec_nullable
+__unsafe static inline struct module_kobject *_Owned __safec_nullable
 params_alloc_module_kobject(void)
 {
 	return kzalloc(sizeof(struct module_kobject), GFP_KERNEL);
@@ -1446,8 +1453,8 @@ params_alloc_module_kobject(void)
 #define params_alloc_module_kobject() kzalloc_obj(struct module_kobject)
 #endif
 
-__unsafe struct module_kobject * __init_or_module
-lookup_or_create_module_kobject(const char *name)
+__unsafe static struct module_kobject *
+__safec_lookup_or_create_module_kobject(const char *name)
 {
 	struct module_kobject *mk;
 	struct kobject *kobj;
@@ -1483,7 +1490,13 @@ lookup_or_create_module_kobject(const char *name)
 	return mk;
 }
 
-__unsafe static void __init kernel_add_sysfs_param(const char *name,
+__unsafe struct module_kobject * __init_or_module
+lookup_or_create_module_kobject(const char *name)
+{
+	return __safec_lookup_or_create_module_kobject(name);
+}
+
+__unsafe static void __safec_kernel_add_sysfs_param(const char *name,
 					  const struct kernel_param *kparam,
 					  unsigned int name_skip)
 {
@@ -1491,7 +1504,7 @@ __unsafe static void __init kernel_add_sysfs_param(const char *name,
 	struct module_param_attrs *__safec_nullable mp;
 	int err;
 
-	mk = lookup_or_create_module_kobject(name);
+	mk = __safec_lookup_or_create_module_kobject(name);
 	if (!mk)
 		return;
 
@@ -1502,11 +1515,11 @@ __unsafe static void __init kernel_add_sysfs_param(const char *name,
 
 	/* These should not fail at boot. */
 #ifdef __SAFE_C__
-	err = add_sysfs_param(mk, kparam,
+	err = __safec_add_sysfs_param(mk, kparam,
 			      __unsafe_forge_null_terminated(const char *,
 							     (unsigned long)kparam->name + name_skip));
 #else
-	err = add_sysfs_param(mk, kparam, kparam->name + name_skip);
+	err = __safec_add_sysfs_param(mk, kparam, kparam->name + name_skip);
 #endif
 	BUG_ON(err);
 	mp = mk->mp;
@@ -1515,6 +1528,13 @@ __unsafe static void __init kernel_add_sysfs_param(const char *name,
 	BUG_ON(err);
 	kobject_uevent(&mk->kobj, KOBJ_ADD);
 	kobject_put(&mk->kobj);
+}
+
+__unsafe static void __init kernel_add_sysfs_param(const char *name,
+						   const struct kernel_param *kparam,
+						   unsigned int name_skip)
+{
+	__safec_kernel_add_sysfs_param(name, kparam, name_skip);
 }
 
 /*
@@ -1527,15 +1547,15 @@ __unsafe static void __init kernel_add_sysfs_param(const char *name,
  * extract the "module" name for all built-in kernel_param-eters,
  * and for all who have the same, call kernel_add_sysfs_param.
  */
-__unsafe static void __init param_sysfs_builtin(void)
+__unsafe static void __safec_param_sysfs_builtin(void)
 {
 	const struct kernel_param *kp;
 	unsigned int name_len;
 	char modname[MODULE_NAME_LEN];
 
 #ifdef __SAFE_C__
-	for (kp = __unsafe_forge_single(const struct kernel_param *, __start___param);
-	     (unsigned long)kp < (unsigned long)__stop___param;
+	for (kp = __unsafe_forge_single(const struct kernel_param *, &__start___param);
+	     (unsigned long)kp < (unsigned long)&__stop___param;
 	     kp = __unsafe_forge_single(const struct kernel_param *,
 					(unsigned long)kp + sizeof(*kp))) {
 		const char *__null_terminated dot;
@@ -1576,6 +1596,11 @@ __unsafe static void __init param_sysfs_builtin(void)
 #endif
 }
 
+__unsafe static void __init param_sysfs_builtin(void)
+{
+	__safec_param_sysfs_builtin();
+}
+
 __unsafe ssize_t __modver_version_show(const struct module_attribute *mattr,
 			      struct module_kobject *mk, char *buf)
 {
@@ -1585,23 +1610,18 @@ __unsafe ssize_t __modver_version_show(const struct module_attribute *mattr,
 	return scnprintf(buf, PAGE_SIZE, "%s\n", vattr->version);
 }
 
-#ifdef __SAFE_C__
-__unsafe extern const struct module_version_attribute __start___modver[1];
-__unsafe extern const struct module_version_attribute __stop___modver[1];
-#else
-extern const struct module_version_attribute __start___modver[];
-extern const struct module_version_attribute __stop___modver[];
-#endif
+__unsafe extern const struct module_version_attribute __start___modver[];
+__unsafe extern const struct module_version_attribute __stop___modver[];
 
-__unsafe static void __init version_sysfs_builtin(void)
+__unsafe static void __safec_version_sysfs_builtin(void)
 {
 	const struct module_version_attribute *vattr;
 	struct module_kobject *mk;
 	int err;
 
 #ifdef __SAFE_C__
-	for (vattr = __unsafe_forge_single(const struct module_version_attribute *, __start___modver);
-	     (unsigned long)vattr < (unsigned long)__stop___modver;
+	for (vattr = __unsafe_forge_single(const struct module_version_attribute *, &__start___modver);
+	     (unsigned long)vattr < (unsigned long)&__stop___modver;
 	     vattr = __unsafe_forge_single(const struct module_version_attribute *,
 					   (unsigned long)vattr + sizeof(*vattr))) {
 		mk = lookup_or_create_module_kobject(vattr->module_name);
@@ -1623,6 +1643,11 @@ __unsafe static void __init version_sysfs_builtin(void)
 		}
 	}
 #endif
+}
+
+__unsafe static void __init version_sysfs_builtin(void)
+{
+	__safec_version_sysfs_builtin();
 }
 
 /* module-related sysfs stuff */

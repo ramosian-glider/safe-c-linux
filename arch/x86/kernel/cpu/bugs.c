@@ -137,9 +137,9 @@ __unsafe static __always_inline __noreturn void bugs_bug(void)
 
 #ifdef CONFIG_SYSFS
 __unsafe static __always_inline ssize_t
-bugs_emit_line(char *buf, const char *__null_terminated s)
+bugs_emit_line(char *buf, const char *__null_terminated __safec_nullable s)
 {
-	return sysfs_emit(buf, "%s\n", s);
+	return s ? sysfs_emit(buf, "%s\n", s) : 0;
 }
 
 __unsafe static __always_inline ssize_t
@@ -149,16 +149,16 @@ bugs_emit_raw(char *buf, const char *__null_terminated s)
 }
 
 __unsafe static __always_inline ssize_t
-bugs_emit_smt(char *buf, const char *__null_terminated s,
+bugs_emit_smt(char *buf, const char *__null_terminated __safec_nullable s,
 	      const char *__null_terminated smt)
 {
-	return sysfs_emit(buf, "%s; SMT %s\n", s, smt);
+	return s ? sysfs_emit(buf, "%s; SMT %s\n", s, smt) : 0;
 }
 
 __unsafe static __always_inline ssize_t
-bugs_emit_smt_unknown(char *buf, const char *__null_terminated s)
+bugs_emit_smt_unknown(char *buf, const char *__null_terminated __safec_nullable s)
 {
-	return sysfs_emit(buf, "%s; SMT Host state unknown\n", s);
+	return s ? sysfs_emit(buf, "%s; SMT Host state unknown\n", s) : 0;
 }
 
 #if IS_ENABLED(CONFIG_KVM_INTEL)
@@ -433,7 +433,7 @@ __unsafe static enum mds_mitigations mds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_MDS) ? MDS_MITIGATION_AUTO : MDS_MITIGATION_OFF;
 __unsafe static bool mds_nosmt __ro_after_init = false;
 
-static const char * const mds_strings[] = {
+static const char *__safec_nullable const mds_strings[] = {
 	[MDS_MITIGATION_OFF]	= "Vulnerable",
 	[MDS_MITIGATION_FULL]	= "Mitigation: Clear CPU buffers",
 	[MDS_MITIGATION_VMWERV]	= "Vulnerable: Clear CPU buffers attempted, no microcode",
@@ -513,7 +513,8 @@ static void __init mds_update_mitigation(void)
 			mds_mitigation = MDS_MITIGATION_VMWERV;
 	}
 
-	pr_info("%s\n", mds_strings[mds_mitigation]);
+	if (mds_strings[mds_mitigation])
+		pr_info("%s\n", mds_strings[mds_mitigation]);
 }
 
 static void __init mds_apply_mitigation(void)
@@ -557,7 +558,7 @@ early_param("mds", mds_cmdline);
 
 __unsafe static bool taa_nosmt __ro_after_init;
 
-static const char * const taa_strings[] = {
+static const char *__safec_nullable const taa_strings[] = {
 	[TAA_MITIGATION_OFF]		= "Vulnerable",
 	[TAA_MITIGATION_UCODE_NEEDED]	= "Vulnerable: Clear CPU buffers attempted, no microcode",
 	[TAA_MITIGATION_VERW]		= "Mitigation: Clear CPU buffers",
@@ -621,7 +622,8 @@ static void __init taa_update_mitigation(void)
 			taa_mitigation = TAA_MITIGATION_UCODE_NEEDED;
 	}
 
-	pr_info("%s\n", taa_strings[taa_mitigation]);
+	if (taa_strings[taa_mitigation])
+		pr_info("%s\n", taa_strings[taa_mitigation]);
 }
 
 static void __init taa_apply_mitigation(void)
@@ -672,7 +674,7 @@ early_param("tsx_async_abort", tsx_async_abort_parse_cmdline);
 
 __unsafe static bool mmio_nosmt __ro_after_init = false;
 
-static const char * const mmio_strings[] = {
+static const char *__safec_nullable const mmio_strings[] = {
 	[MMIO_MITIGATION_OFF]		= "Vulnerable",
 	[MMIO_MITIGATION_UCODE_NEEDED]	= "Vulnerable: Clear CPU buffers attempted, no microcode",
 	[MMIO_MITIGATION_VERW]		= "Mitigation: Clear CPU buffers",
@@ -727,7 +729,8 @@ static void __init mmio_update_mitigation(void)
 			mmio_mitigation = MMIO_MITIGATION_UCODE_NEEDED;
 	}
 
-	pr_info("%s\n", mmio_strings[mmio_mitigation]);
+	if (mmio_strings[mmio_mitigation])
+		pr_info("%s\n", mmio_strings[mmio_mitigation]);
 }
 
 static void __init mmio_apply_mitigation(void)
@@ -785,7 +788,7 @@ early_param("mmio_stale_data", mmio_stale_data_parse_cmdline);
 #undef pr_fmt
 #define pr_fmt(fmt)	"Register File Data Sampling: " fmt
 
-static const char * const rfds_strings[] = {
+static const char *__safec_nullable const rfds_strings[] = {
 	[RFDS_MITIGATION_OFF]			= "Vulnerable",
 	[RFDS_MITIGATION_VERW]			= "Mitigation: Clear Register File",
 	[RFDS_MITIGATION_UCODE_NEEDED]		= "Vulnerable: No microcode",
@@ -830,7 +833,8 @@ static void __init rfds_update_mitigation(void)
 			rfds_mitigation = RFDS_MITIGATION_UCODE_NEEDED;
 	}
 
-	pr_info("%s\n", rfds_strings[rfds_mitigation]);
+	if (rfds_strings[rfds_mitigation])
+		pr_info("%s\n", rfds_strings[rfds_mitigation]);
 }
 
 static void __init rfds_apply_mitigation(void)
@@ -875,7 +879,7 @@ enum srbds_mitigations {
 __unsafe static enum srbds_mitigations srbds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SRBDS) ? SRBDS_MITIGATION_AUTO : SRBDS_MITIGATION_OFF;
 
-static const char * const srbds_strings[] = {
+static const char *__safec_nullable const srbds_strings[] = {
 	[SRBDS_MITIGATION_OFF]		= "Vulnerable",
 	[SRBDS_MITIGATION_UCODE_NEEDED]	= "Vulnerable: No microcode",
 	[SRBDS_MITIGATION_FULL]		= "Mitigation: Microcode",
@@ -953,7 +957,8 @@ static void __init srbds_select_mitigation(void)
 	else if (srbds_off)
 		srbds_mitigation = SRBDS_MITIGATION_OFF;
 
-	pr_info("%s\n", srbds_strings[srbds_mitigation]);
+	if (srbds_strings[srbds_mitigation])
+		pr_info("%s\n", srbds_strings[srbds_mitigation]);
 }
 
 static void __init srbds_apply_mitigation(void)
@@ -1025,7 +1030,7 @@ enum gds_mitigations {
 __unsafe static enum gds_mitigations gds_mitigation __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_GDS) ? GDS_MITIGATION_AUTO : GDS_MITIGATION_OFF;
 
-static const char * const gds_strings[] = {
+static const char *__safec_nullable const gds_strings[] = {
 	[GDS_MITIGATION_OFF]		= "Vulnerable",
 	[GDS_MITIGATION_UCODE_NEEDED]	= "Vulnerable: No microcode",
 	[GDS_MITIGATION_FORCE]		= "Mitigation: AVX disabled, no microcode",
@@ -1143,7 +1148,8 @@ static void __init gds_apply_mitigation(void)
 		pr_warn("Microcode update needed! Disabling AVX as mitigation.\n");
 	}
 
-	pr_info("%s\n", gds_strings[gds_mitigation]);
+	if (gds_strings[gds_mitigation])
+		pr_info("%s\n", gds_strings[gds_mitigation]);
 }
 
 static int __init gds_parse_cmdline(char *__safec_nullable str)
@@ -1303,7 +1309,7 @@ enum retbleed_mitigation {
 	RETBLEED_MITIGATION_STUFF,
 };
 
-static const char * const retbleed_strings[] = {
+static const char *__safec_nullable const retbleed_strings[] = {
 	[RETBLEED_MITIGATION_NONE]	= "Vulnerable",
 	[RETBLEED_MITIGATION_UNRET]	= "Mitigation: untrained return thunk",
 	[RETBLEED_MITIGATION_IBPB]	= "Mitigation: IBPB",
@@ -1483,7 +1489,8 @@ static void __init retbleed_update_mitigation(void)
 		}
 	}
 
-	pr_info("%s\n", retbleed_strings[retbleed_mitigation]);
+	if (retbleed_strings[retbleed_mitigation])
+		pr_info("%s\n", retbleed_strings[retbleed_mitigation]);
 }
 
 static void __init retbleed_apply_mitigation(void)
@@ -1548,7 +1555,7 @@ static void __init retbleed_apply_mitigation(void)
 #undef pr_fmt
 #define pr_fmt(fmt)     "ITS: " fmt
 
-static const char * const its_strings[] = {
+static const char *__safec_nullable const its_strings[] = {
 	[ITS_MITIGATION_OFF]			= "Vulnerable",
 	[ITS_MITIGATION_VMEXIT_ONLY]		= "Mitigation: Vulnerable, KVM: Not affected",
 	[ITS_MITIGATION_ALIGNED_THUNKS]		= "Mitigation: Aligned branch/return thunks",
@@ -1657,7 +1664,8 @@ static void __init its_update_mitigation(void)
 	    !cdt_possible(spectre_v2_enabled))
 		its_mitigation = ITS_MITIGATION_ALIGNED_THUNKS;
 
-	pr_info("%s\n", its_strings[its_mitigation]);
+	if (its_strings[its_mitigation])
+		pr_info("%s\n", its_strings[its_mitigation]);
 }
 
 static void __init its_apply_mitigation(void)
@@ -1694,7 +1702,7 @@ enum tsa_mitigations {
 	TSA_MITIGATION_FULL,
 };
 
-static const char * const tsa_strings[] = {
+static const char *__safec_nullable const tsa_strings[] = {
 	[TSA_MITIGATION_NONE]		= "Vulnerable",
 	[TSA_MITIGATION_UCODE_NEEDED]	= "Vulnerable: No microcode",
 	[TSA_MITIGATION_USER_KERNEL]	= "Mitigation: Clear CPU buffers: user/kernel boundary",
@@ -1766,7 +1774,8 @@ static void __init tsa_select_mitigation(void)
 	 * doesn't fit all cases here and it is not needed because this
 	 * is the only VERW-based mitigation on AMD.
 	 */
-	pr_info("%s\n", tsa_strings[tsa_mitigation]);
+	if (tsa_strings[tsa_mitigation])
+		pr_info("%s\n", tsa_strings[tsa_mitigation]);
 }
 
 static void __init tsa_apply_mitigation(void)
@@ -2593,7 +2602,7 @@ static void update_mds_branch_idle(void)
 __unsafe static enum ssb_mitigation ssb_mode __ro_after_init =
 	IS_ENABLED(CONFIG_MITIGATION_SSB) ? SPEC_STORE_BYPASS_AUTO : SPEC_STORE_BYPASS_NONE;
 
-static const char * const ssb_strings[] = {
+static const char *__safec_nullable const ssb_strings[] = {
 	[SPEC_STORE_BYPASS_NONE]	= "Vulnerable",
 	[SPEC_STORE_BYPASS_DISABLE]	= "Mitigation: Speculative Store Bypass disabled",
 	[SPEC_STORE_BYPASS_PRCTL]	= "Mitigation: Speculative Store Bypass disabled via prctl",
@@ -2656,7 +2665,8 @@ static void __init ssb_select_mitigation(void)
 	if (!boot_cpu_has(X86_FEATURE_SSBD))
 		ssb_mode = SPEC_STORE_BYPASS_NONE;
 
-	pr_info("%s\n", ssb_strings[ssb_mode]);
+	if (ssb_strings[ssb_mode])
+		pr_info("%s\n", ssb_strings[ssb_mode]);
 }
 
 static void __init ssb_apply_mitigation(void)
@@ -3076,7 +3086,7 @@ early_param("l1tf", l1tf_cmdline);
 #undef pr_fmt
 #define pr_fmt(fmt)	"Speculative Return Stack Overflow: " fmt
 
-static const char * const srso_strings[] = {
+static const char *__safec_nullable const srso_strings[] = {
 	[SRSO_MITIGATION_NONE]			= "Vulnerable",
 	[SRSO_MITIGATION_UCODE_NEEDED]		= "Vulnerable: No microcode",
 	[SRSO_MITIGATION_SAFE_RET_UCODE_NEEDED]	= "Vulnerable: Safe RET, no microcode",
@@ -3216,7 +3226,8 @@ static void __init srso_update_mitigation(void)
 	    spectre_v2_user_ibpb != SPECTRE_V2_USER_NONE)
 		srso_mitigation = SRSO_MITIGATION_USER_IBPB;
 
-	pr_info("%s\n", srso_strings[srso_mitigation]);
+	if (srso_strings[srso_mitigation])
+		pr_info("%s\n", srso_strings[srso_mitigation]);
 }
 
 static void __init srso_apply_mitigation(void)
@@ -3286,7 +3297,7 @@ enum vmscape_mitigations {
 	VMSCAPE_MITIGATION_IBPB_ON_VMEXIT,
 };
 
-static const char * const vmscape_strings[] = {
+static const char *__safec_nullable const vmscape_strings[] = {
 	[VMSCAPE_MITIGATION_NONE]		= "Vulnerable",
 	/* [VMSCAPE_MITIGATION_AUTO] */
 	[VMSCAPE_MITIGATION_IBPB_EXIT_TO_USER]	= "Mitigation: IBPB before exit to userspace",
@@ -3343,7 +3354,8 @@ static void __init vmscape_update_mitigation(void)
 	    srso_mitigation == SRSO_MITIGATION_IBPB_ON_VMEXIT)
 		vmscape_mitigation = VMSCAPE_MITIGATION_IBPB_ON_VMEXIT;
 
-	pr_info("%s\n", vmscape_strings[vmscape_mitigation]);
+	if (vmscape_strings[vmscape_mitigation])
+		pr_info("%s\n", vmscape_strings[vmscape_mitigation]);
 }
 
 static void __init vmscape_apply_mitigation(void)

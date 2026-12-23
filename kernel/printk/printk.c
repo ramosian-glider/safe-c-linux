@@ -411,10 +411,27 @@ EXPORT_SYMBOL(console_list_unlock);
  * Context: Any context.
  * Return: A cookie to pass to console_srcu_read_unlock().
  */
-int console_srcu_read_lock(void)
+__unsafe static __always_inline int __safec_console_srcu_read_lock(void)
 	__acquires(&console_srcu)
 {
 	return srcu_read_lock_nmisafe(&console_srcu);
+}
+
+__unsafe static __always_inline void __safec_console_srcu_read_unlock(int cookie)
+	__releases(&console_srcu)
+{
+	srcu_read_unlock_nmisafe(&console_srcu, cookie);
+}
+
+__unsafe static __always_inline void __safec_console_synchronize_srcu(void)
+{
+	synchronize_srcu(&console_srcu);
+}
+
+int console_srcu_read_lock(void)
+	__acquires(&console_srcu)
+{
+	return __safec_console_srcu_read_lock();
 }
 EXPORT_SYMBOL(console_srcu_read_lock);
 
@@ -428,7 +445,7 @@ EXPORT_SYMBOL(console_srcu_read_lock);
 void console_srcu_read_unlock(int cookie)
 	__releases(&console_srcu)
 {
-	srcu_read_unlock_nmisafe(&console_srcu, cookie);
+	__safec_console_srcu_read_unlock(cookie);
 }
 EXPORT_SYMBOL(console_srcu_read_unlock);
 
@@ -720,7 +737,7 @@ struct safec_prb_box {
 __unsafe struct safec_prb_box __safec_prb_box = {
 	.ptr = &printk_rb_static,
 };
-__asm__(".globl prb\n\t.set prb, __safec_prb_box");
+__unsafe __asm__(".globl prb\n\t.set prb, __safec_prb_box");
 __ADDRESSABLE(__safec_prb_box)
 #define prb (__safec_prb_box.ptr)
 #else
@@ -1293,6 +1310,7 @@ static __poll_t devkmsg_poll(struct file *file, poll_table *wait)
 	__poll_t ret = 0;
 
 	poll_wait(file, &log_wait, wait);
+	user = __safec_file_devkmsg(file);
 
 	if (pk_prb_read_valid_info(atomic64_read(&user->seq), &info, NULL)) {
 		/* return error when data has vanished underneath us */
@@ -1503,8 +1521,8 @@ static void __init set_percpu_data_ready(void)
 	__printk_percpu_data_ready = true;
 }
 
-__unsafe static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
-					      struct printk_record *r)
+__unsafe static unsigned int __safec_add_to_rb(struct printk_ringbuffer *rb,
+					       struct printk_record *r)
 {
 	struct prb_reserved_entry e;
 	struct printk_record dest_r;
@@ -1533,6 +1551,12 @@ __unsafe static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
 	prb_final_commit(&e);
 
 	return prb_record_text_space(&e);
+}
+
+__unsafe static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
+					      struct printk_record *r)
+{
+	return __safec_add_to_rb(rb, r);
 }
 
 __unsafe static char setup_text_buf[PRINTKRB_RECORD_MAX] __initdata;
@@ -3043,7 +3067,7 @@ struct safec_early_console_box {
 	struct console *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_early_console_box __safec_early_console_box;
-__asm__(".globl early_console\n\t.set early_console, __safec_early_console_box");
+__unsafe __asm__(".globl early_console\n\t.set early_console, __safec_early_console_box");
 __ADDRESSABLE(__safec_early_console_box)
 #define early_console (__safec_early_console_box.ptr)
 #else
@@ -3375,7 +3399,7 @@ void console_suspend_all(void)
 	 * is guaranteed that all printing has stopped when this function
 	 * completes.
 	 */
-	synchronize_srcu(&console_srcu);
+	__safec_console_synchronize_srcu();
 }
 
 void console_resume_all(void)
@@ -3402,7 +3426,7 @@ void console_resume_all(void)
 		 * contexts must be able to see they are no longer suspended so
 		 * that they are guaranteed to wake up and resume printing.
 		 */
-		synchronize_srcu(&console_srcu);
+		__safec_console_synchronize_srcu();
 	}
 
 	printk_get_console_flush_type(&ft);
@@ -4192,7 +4216,7 @@ void console_suspend(struct console *console)
 	 * the caller can suspend the port without risk of another context
 	 * using the port.
 	 */
-	synchronize_srcu(&console_srcu);
+	__safec_console_synchronize_srcu();
 }
 EXPORT_SYMBOL(console_suspend);
 
@@ -4211,7 +4235,7 @@ void console_resume(struct console *console)
 	 * printing context must be able to see it is enabled so that
 	 * it is guaranteed to wake up and resume printing.
 	 */
-	synchronize_srcu(&console_srcu);
+	__safec_console_synchronize_srcu();
 
 	printk_get_console_flush_type(&ft);
 	if (is_nbcon && ft.nbcon_offload)
@@ -4934,7 +4958,7 @@ static int unregister_console_locked(struct console *console)
 	 * must not be able to see this console in the list so that any
 	 * exit/cleanup routines can be performed safely.
 	 */
-	synchronize_srcu(&console_srcu);
+	__safec_console_synchronize_srcu();
 
 	/*
 	 * With this console gone, the global flags tracking registered
@@ -5016,7 +5040,7 @@ void console_force_preferred_locked(struct console *con)
 	 * can be added to the beginning of the console list and its forward
 	 * list pointer can be re-initialized.
 	 */
-	synchronize_srcu(&console_srcu);
+	__safec_console_synchronize_srcu();
 
 	con->flags |= CON_CONSDEV;
 	WARN_ON(!con->device);
@@ -5034,9 +5058,10 @@ __unsafe static __always_inline void pk_run_con_initcalls(void)
 	initcall_t call;
 	int ret;
 
-	count = __con_initcall_end - __con_initcall_start;
+	count = ((uintptr_t)&__con_initcall_end -
+		 (uintptr_t)&__con_initcall_start) / sizeof(*ce);
 	ce = __unsafe_forge_bidi_indexable(initcall_entry_t *,
-					   __con_initcall_start,
+					   &__con_initcall_start,
 					   count * sizeof(*ce));
 	trace_initcall_level("console");
 	for (i = 0; i < count; i++) {

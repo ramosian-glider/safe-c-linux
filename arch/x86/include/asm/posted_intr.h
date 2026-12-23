@@ -104,17 +104,26 @@ static __always_inline bool pi_harvest_pir(unsigned long *pir,
 
 static inline bool pi_test_and_set_on(struct pi_desc *pi_desc)
 {
-	return test_and_set_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control);
+	bool ret;
+
+	__unsafe { ret = test_and_set_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control); }
+	return ret;
 }
 
 static inline bool pi_test_and_clear_on(struct pi_desc *pi_desc)
 {
-	return test_and_clear_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control);
+	bool ret;
+
+	__unsafe { ret = test_and_clear_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control); }
+	return ret;
 }
 
 static inline bool pi_test_and_clear_sn(struct pi_desc *pi_desc)
 {
-	return test_and_clear_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control);
+	bool ret;
+
+	__unsafe { ret = test_and_clear_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control); }
+	return ret;
 }
 
 static inline bool pi_test_and_set_pir(int vector, struct pi_desc *pi_desc)
@@ -129,32 +138,38 @@ static inline bool pi_is_pir_empty(struct pi_desc *pi_desc)
 
 static inline void pi_set_sn(struct pi_desc *pi_desc)
 {
-	set_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control);
+	__unsafe { set_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control); }
 }
 
 static inline void pi_set_on(struct pi_desc *pi_desc)
 {
-	set_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control);
+	__unsafe { set_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control); }
 }
 
 static inline void pi_clear_on(struct pi_desc *pi_desc)
 {
-	clear_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control);
+	__unsafe { clear_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control); }
 }
 
 static inline void pi_clear_sn(struct pi_desc *pi_desc)
 {
-	clear_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control);
+	__unsafe { clear_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control); }
 }
 
 static inline bool pi_test_on(struct pi_desc *pi_desc)
 {
-	return test_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control);
+	bool ret;
+
+	__unsafe { ret = test_bit(POSTED_INTR_ON, (unsigned long *)&pi_desc->control); }
+	return ret;
 }
 
 static inline bool pi_test_sn(struct pi_desc *pi_desc)
 {
-	return test_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control);
+	bool ret;
+
+	__unsafe { ret = test_bit(POSTED_INTR_SN, (unsigned long *)&pi_desc->control); }
+	return ret;
 }
 
 static inline bool pi_test_pir(int vector, struct pi_desc *pi_desc)

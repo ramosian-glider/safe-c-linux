@@ -127,6 +127,30 @@ int vfs_get_fsid(struct dentry *dentry, __kernel_fsid_t *fsid)
 }
 EXPORT_SYMBOL(vfs_get_fsid);
 
+__unsafe static __always_inline int
+calculate_f_flags_const(const struct vfsmount *mnt)
+{
+	return calculate_f_flags((struct vfsmount *)mnt);
+}
+
+__unsafe static __always_inline int
+__safec_statfs_by_dentry(const struct dentry *dentry, struct kstatfs *buf)
+{
+	return statfs_by_dentry((struct dentry *)dentry, buf);
+}
+
+__unsafe static __always_inline struct filename *_Owned
+__safec_statfs_getname(const char __user *pathname)
+{
+	return getname(pathname);
+}
+
+__unsafe static __always_inline void
+__safec_statfs_putname(struct filename *_Owned name)
+{
+	putname(name);
+}
+
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 #ifdef __SAFE_C__
@@ -140,9 +164,17 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 
 	if (!dentry || !mnt)
 		return -EINVAL;
+#ifdef __SAFE_C__
+	error = __safec_statfs_by_dentry(dentry, buf);
+#else
 	error = statfs_by_dentry(dentry, buf);
+#endif
 	if (!error)
+#ifdef __SAFE_C__
+		buf->f_flags = calculate_f_flags_const(mnt);
+#else
 		buf->f_flags = calculate_f_flags(mnt);
+#endif
 	return error;
 }
 EXPORT_SYMBOL(vfs_statfs);
@@ -153,7 +185,7 @@ int user_statfs(const char __user *pathname, struct kstatfs *st)
 	int error;
 	unsigned int lookup_flags = LOOKUP_FOLLOW|LOOKUP_AUTOMOUNT;
 #ifdef __SAFE_C__
-	struct filename *name = getname(pathname);
+	struct filename *_Owned name = __safec_statfs_getname(pathname);
 retry:
 	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
 	if (!error) {
@@ -164,7 +196,7 @@ retry:
 			goto retry;
 		}
 	}
-	putname(name);
+	__safec_statfs_putname(name);
 	return error;
 #else
 	CLASS(filename, name)(pathname);

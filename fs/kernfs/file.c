@@ -338,10 +338,38 @@ static void kernfs_seq_stop_active(struct seq_file *sf, void *v)
 
 	if (ops->seq_stop)
 		ops->seq_stop(sf, v);
-	kernfs_put_active_of(of);
+	kernfs_put_active_of(kf_sf_of(sf));
 }
 
-static void *kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
+__unsafe static __always_inline void *__safec_nullable
+kf_seq_start_call(struct seq_file *sf, loff_t *ppos)
+{
+	const struct kernfs_ops *ops = kernfs_ops(kf_of_kn(kf_sf_of(sf)));
+	void *__single next = ops->seq_start(sf, ppos);
+
+	if (kf_is_enodev_ptr(next))
+		kernfs_seq_stop_active(sf, next);
+	return next;
+}
+
+__unsafe static __always_inline void *__safec_nullable
+kf_seq_next_call(struct seq_file *sf, void *v, loff_t *ppos)
+{
+	const struct kernfs_ops *ops = kernfs_ops(kf_of_kn(kf_sf_of(sf)));
+	void *__single next = ops->seq_next(sf, v, ppos);
+
+	if (kf_is_enodev_ptr(next))
+		kernfs_seq_stop_active(sf, next);
+	return next;
+}
+
+__unsafe static __always_inline struct kernfs_open_file *
+kf_iocb_of(const struct kiocb *iocb)
+{
+	return kernfs_of(iocb->ki_filp);
+}
+
+static void *__safec_nullable kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
 {
 	struct kernfs_open_file *__single of = kf_sf_of(sf);
 	const struct kernfs_ops *ops;
@@ -355,13 +383,8 @@ static void *kernfs_seq_start(struct seq_file *sf, loff_t *ppos)
 		return kf_err_void(-ENODEV);
 
 	ops = kernfs_ops(kf_of_kn(of));
-	if (ops->seq_start) {
-		void *__single next = ops->seq_start(sf, ppos);
-		/* see the comment above kernfs_seq_stop_active() */
-		if (kf_is_enodev_ptr(next))
-			kernfs_seq_stop_active(sf, next);
-		return next;
-	}
+	if (ops->seq_start)
+		return kf_seq_start_call(sf, ppos);
 	return single_start(sf, ppos);
 }
 
@@ -371,11 +394,7 @@ static void *__safec_nullable kernfs_seq_next(struct seq_file *sf, void *v, loff
 	const struct kernfs_ops *ops = kernfs_ops(kf_of_kn(of));
 
 	if (ops->seq_next) {
-		void *__single next = ops->seq_next(sf, v, ppos);
-		/* see the comment above kernfs_seq_stop_active() */
-		if (kf_is_enodev_ptr(next))
-			kernfs_seq_stop_active(sf, next);
-		return next;
+		return kf_seq_next_call(sf, v, ppos);
 	} else {
 		/*
 		 * The same behavior and code as single_open(), always
@@ -392,7 +411,7 @@ static void kernfs_seq_stop(struct seq_file *sf, void *v)
 
 	if (!kf_is_enodev_ptr(v))
 		kernfs_seq_stop_active(sf, v);
-	mutex_unlock(&of->mutex);
+	mutex_unlock(&kf_sf_of(sf)->mutex);
 }
 
 static int kernfs_seq_show(struct seq_file *sf, void *v)
@@ -487,8 +506,8 @@ static ssize_t kernfs_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 	else
 		len = -EINVAL;
 
-	kernfs_put_active_of(of);
-	mutex_unlock(&of->mutex);
+	kernfs_put_active_of(kf_iocb_of(iocb));
+	mutex_unlock(&kf_iocb_of(iocb)->mutex);
 
 	if (len < 0)
 		goto out_free;
@@ -501,7 +520,7 @@ static ssize_t kernfs_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 	iocb->ki_pos += len;
 
  out_free:
-	kf_free_io_buf(of, buf, used_prealloc);
+	kf_free_io_buf(kf_iocb_of(iocb), buf, used_prealloc);
 	return len;
 }
 
@@ -564,14 +583,14 @@ static ssize_t kernfs_fop_write_iter(struct kiocb *iocb, struct iov_iter *iter)
 	else
 		len = -EINVAL;
 
-	kernfs_put_active_of(of);
-	mutex_unlock(&of->mutex);
+	kernfs_put_active_of(kf_iocb_of(iocb));
+	mutex_unlock(&kf_iocb_of(iocb)->mutex);
 
 	if (len > 0)
 		iocb->ki_pos += len;
 
 out_free:
-	kf_free_io_buf(of, buf, used_prealloc);
+	kf_free_io_buf(kf_iocb_of(iocb), buf, used_prealloc);
 	return len;
 }
 
@@ -922,8 +941,8 @@ kf_free_of(struct kernfs_open_file *_Owned __safec_nullable of)
 }
 
 __unsafe static __always_inline int
-kf_setup_of_open(struct kernfs_open_file *of, struct inode *inode,
-		 struct file *file, const struct kernfs_ops *ops)
+kf_setup_of_open(struct kernfs_open_file *of, struct file *file,
+		 const struct kernfs_ops *ops)
 {
 	int error;
 
@@ -1036,7 +1055,7 @@ static int kernfs_fop_open(struct inode *inode, struct file *file)
 	if (ops->prealloc && ops->seq_show)
 		goto err_free;
 
-	error = kf_setup_of_open(of, inode, file, ops);
+	error = kf_setup_of_open(of, file, ops);
 	if (error)
 		goto err_free;
 
@@ -1069,7 +1088,7 @@ err_seq_release:
 err_free:
 	kf_free_of(of);
 err_out:
-	kernfs_put_active(kn);
+	kernfs_put_active(kf_inode_private(inode));
 	return error;
 }
 
@@ -1107,6 +1126,15 @@ kf_destroy_of(struct kernfs_open_file *of)
 	kfree(of);
 }
 
+__unsafe static __always_inline void
+kf_release_of(struct inode *inode, struct file *filp)
+{
+	struct kernfs_open_file *of = kernfs_of(filp);
+
+	seq_release(inode, filp);
+	kf_destroy_of(of);
+}
+
 static int kernfs_fop_release(struct inode *inode, struct file *filp)
 {
 	struct kernfs_node *__single kn = kf_inode_private(inode);
@@ -1119,8 +1147,7 @@ static int kernfs_fop_release(struct inode *inode, struct file *filp)
 	}
 
 	kernfs_unlink_open_file(kn, of, false);
-	seq_release(inode, filp);
-	kf_destroy_of(of);
+	kf_release_of(inode, filp);
 
 	return 0;
 }
@@ -1235,8 +1262,10 @@ static __poll_t kernfs_fop_poll(struct file *filp, poll_table *wait)
 
 	of = kernfs_of(filp);
 	__unsafe {
-		if (kn->attr.ops->poll)
-			ret = kn->attr.ops->poll(of, wait);
+		struct kernfs_node *__single of_kn = kf_of_kn(of);
+
+		if (of_kn->attr.ops->poll)
+			ret = of_kn->attr.ops->poll(of, wait);
 		else
 			ret = kernfs_generic_poll(of, wait);
 	}
@@ -1267,8 +1296,8 @@ static loff_t kernfs_fop_llseek(struct file *file, loff_t offset, int whence)
 	else
 		ret = generic_file_llseek(file, offset, whence);
 
-	kernfs_put_active_of(of);
-	mutex_unlock(&of->mutex);
+	kernfs_put_active_of(kernfs_of(file));
+	mutex_unlock(&kernfs_of(file)->mutex);
 	return ret;
 }
 

@@ -441,6 +441,22 @@ static const struct vm_operations_struct mmap_mem_ops = {
 #endif
 };
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__cm_prot_allowed(struct vm_area_desc *desc, size_t size)
+{
+	return phys_mem_access_prot_allowed(cm_desc_file(desc), desc->pgoff,
+					    size, &desc->page_prot);
+}
+
+__unsafe static __always_inline void
+__cm_set_page_prot(struct vm_area_desc *desc, size_t size)
+{
+	desc->page_prot = phys_mem_access_prot(cm_desc_file(desc), desc->pgoff,
+					       size, desc->page_prot);
+}
+#endif
+
 static int mmap_mem_prepare(struct vm_area_desc *desc)
 {
 	struct file *file = cm_desc_file(desc);
@@ -464,6 +480,12 @@ static int mmap_mem_prepare(struct vm_area_desc *desc)
 	if (!range_is_allowed(desc->pgoff, size))
 		return -EPERM;
 
+#ifdef __SAFE_C__
+	if (!__cm_prot_allowed(desc, size))
+		return -EINVAL;
+	__cm_set_page_prot(desc, size);
+#else
+	file = cm_desc_file(desc);
 	if (!phys_mem_access_prot_allowed(file, desc->pgoff, size,
 					  &desc->page_prot))
 		return -EINVAL;
@@ -471,6 +493,7 @@ static int mmap_mem_prepare(struct vm_area_desc *desc)
 	desc->page_prot = phys_mem_access_prot(file, desc->pgoff,
 					       size,
 					       desc->page_prot);
+#endif
 
 	cm_desc_set_vm_ops(desc, &mmap_mem_ops);
 

@@ -140,11 +140,14 @@ __unsafe static inline bool is_acr_event_group(struct perf_event *event)
 static inline bool is_acr_self_reload_event(struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
+	int idx = hwc->idx;
+	bool ret;
 
-	if (hwc->idx < 0 || !is_acr_event_group(event))
+	if (idx < 0 || !is_acr_event_group(event))
 		return false;
 
-	return test_bit(hwc->idx, (unsigned long *)&hwc->config1);
+	__unsafe { ret = test_bit(idx, (unsigned long *)&event->hw.config1); }
+	return ret;
 }
 
 static inline bool __event_needs_xmm(struct perf_event *event, u64 sample_type)
@@ -2162,7 +2165,7 @@ __unsafe extern struct event_constraint intel_atom_pebs_event_constraints[5];
 
 __unsafe extern struct event_constraint intel_slm_pebs_event_constraints[2];
 
-__unsafe extern struct event_constraint intel_glm_pebs_event_constraints[1];
+__unsafe extern struct event_constraint intel_glm_pebs_event_constraints[2];
 
 __unsafe extern struct event_constraint intel_glp_pebs_event_constraints[];
 

@@ -600,8 +600,13 @@ static bool restore_from_ia32_fxstate_tsk(struct task_struct *tsk,
 		if (copy_sigframe_from_user_to_xstate(tsk, buf_fx))
 			return false;
 	} else {
-		if (__copy_from_user(&fpregs->fxsave, buf_fx,
-				     sizeof(fpregs->fxsave)))
+		int err;
+
+		__unsafe {
+			err = __copy_from_user(&fpregs->fxsave, buf_fx,
+					       sizeof(fpregs->fxsave));
+		}
+		if (err)
 			return false;
 
 		if (IS_ENABLED(CONFIG_X86_64)) {
@@ -619,7 +624,7 @@ static bool restore_from_ia32_fxstate_tsk(struct task_struct *tsk,
 	}
 
 	/* Fold the legacy FP storage */
-	convert_to_fxsr(&fpregs->fxsave, &env);
+	__unsafe { convert_to_fxsr(&fpregs->fxsave, &env); }
 
 	fpregs_lock();
 	if (use_xsave()) {
@@ -638,7 +643,7 @@ static bool restore_from_ia32_fxstate_tsk(struct task_struct *tsk,
 		success = !os_xrstor_safe(fpu->fpstate,
 					  fpu_kernel_cfg.max_features);
 	} else {
-		success = !fxrstor_safe(&fpregs->fxsave);
+		__unsafe { success = !fxrstor_safe(&fpregs->fxsave); }
 	}
 
 	if (likely(success))

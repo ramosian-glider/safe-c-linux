@@ -69,8 +69,12 @@ __safec_siphash_le64_ptr(const void *data)
 static inline u64 ___siphash_aligned(const __le64 *data, size_t len,
 				     const siphash_key_t *key)
 {
-	if (__builtin_constant_p(len) && len == 4)
-		return siphash_1u32(le32_to_cpup((const __le32 *)data), key);
+	if (__builtin_constant_p(len) && len == 4) {
+		__le32 v;
+
+		__builtin_memcpy(&v, data, sizeof(v));
+		return siphash_1u32(le32_to_cpu(v), key);
+	}
 	if (__builtin_constant_p(len) && len == 8)
 		return siphash_1u64(le64_to_cpu(data[0]), key);
 #ifdef __SAFE_C__

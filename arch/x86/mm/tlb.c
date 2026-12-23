@@ -840,15 +840,12 @@ static void broadcast_tlb_flush(struct flush_tlb_info *info)
  * See SWITCH_TO_USER_CR3.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void
 __safec_tlb_mark_user_pcid_flush(u16 asid)
 {
 	__set_bit(kern_pcid(asid),
 		  (unsigned long *)this_cpu_ptr(&cpu_tlbstate.user_pcid_flush_mask));
 }
-#pragma clang diagnostic pop
 #endif
 
 static inline void tlb_mark_user_pcid_flush(u16 asid)
@@ -861,10 +858,6 @@ static inline void tlb_mark_user_pcid_flush(u16 asid)
 #endif
 }
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static __always_inline struct flush_tlb_info *tlb_info_from_arg(void *data)
 {
 	return data;
@@ -874,9 +867,6 @@ __unsafe static __always_inline void *tlb_info_to_arg(const struct flush_tlb_inf
 {
 	return (void *)info;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static inline void invalidate_user_asid(u16 asid)
 {
@@ -1367,12 +1357,9 @@ reload_tlb:
 	if (ns.need_flush) {
 		VM_WARN_ON_ONCE(is_global_asid(ns.asid));
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 		__safec_tlbstate_set_ctx_id(ns.asid, next->context.ctx_id);
 		__safec_tlbstate_set_tlb_gen(ns.asid, next_tlb_gen);
 		__unsafe { load_new_mm_cr3(next->pgd, ns.asid, new_lam, true); }
-#pragma clang diagnostic pop
 #else
 		this_cpu_write(cpu_tlbstate.ctxs[ns.asid].ctx_id, next->context.ctx_id);
 		this_cpu_write(cpu_tlbstate.ctxs[ns.asid].tlb_gen, next_tlb_gen);
@@ -1383,10 +1370,7 @@ reload_tlb:
 	} else {
 		/* The new ASID is already up to date. */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 		__unsafe { load_new_mm_cr3(next->pgd, ns.asid, new_lam, false); }
-#pragma clang diagnostic pop
 #else
 		load_new_mm_cr3(next->pgd, ns.asid, new_lam, false);
 #endif
@@ -1434,8 +1418,6 @@ reload_tlb:
  *       overriding the kernel memory protection.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct mm_struct *
 __safec_swap_temporary_mm(struct mm_struct *temp_mm)
 {
@@ -1456,7 +1438,6 @@ __safec_restore_temporary_mm(struct mm_struct *prev_mm)
 			  mm_cpumask(this_cpu_read(cpu_tlbstate.loaded_mm)));
 	switch_mm_irqs_off(NULL, prev_mm, current);
 }
-#pragma clang diagnostic pop
 #endif
 
 struct mm_struct *use_temporary_mm(struct mm_struct *temp_mm)
@@ -1540,8 +1521,6 @@ void unuse_temporary_mm(struct mm_struct *prev_mm)
  *   flush.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void
 __safec_tlbstate_init_loaded_mm(u64 tlb_gen)
 {
@@ -1579,7 +1558,6 @@ __safec_tlbstate_init_loaded_mm(u64 tlb_gen)
 	for (i = 1; i < TLB_NR_DYN_ASIDS; i++)
 		this_cpu_write(cpu_tlbstate.ctxs[i].ctx_id, 0);
 }
-#pragma clang diagnostic pop
 #endif
 
 void initialize_tlbstate_and_flush(void)
@@ -1625,8 +1603,6 @@ void initialize_tlbstate_and_flush(void)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline bool
 __safec_flush_reload_global_asid(u32 loaded_mm_asid)
 {
@@ -1648,7 +1624,6 @@ __unsafe static __always_inline u64 __safec_loaded_mm_tlb_gen(void)
 {
 	return atomic64_read(&this_cpu_read(cpu_tlbstate.loaded_mm)->context.tlb_gen);
 }
-#pragma clang diagnostic pop
 #endif
 
 /*
@@ -2162,15 +2137,12 @@ void flush_tlb_kernel_range(unsigned long start, unsigned long end)
  * and needs to restore it.  It needs to be used very carefully.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline unsigned long __safec_build_loaded_cr3(void)
 {
 	return build_cr3(this_cpu_read(cpu_tlbstate.loaded_mm)->pgd,
 			 this_cpu_read(cpu_tlbstate.loaded_mm_asid),
 			 tlbstate_lam_cr3_mask());
 }
-#pragma clang diagnostic pop
 #endif
 
 unsigned long __get_current_cr3_fast(void)
@@ -2395,8 +2367,6 @@ void arch_tlbbatch_flush(struct arch_tlbflush_unmap_batch *batch)
  * different mm.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline bool __safec_nmi_uaccess_okay(void)
 {
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
@@ -2411,7 +2381,6 @@ __unsafe static __always_inline bool __safec_nmi_uaccess_okay(void)
 
 	return true;
 }
-#pragma clang diagnostic pop
 #endif
 
 bool nmi_uaccess_okay(void)
@@ -2477,15 +2446,12 @@ static const struct file_operations fops_tlbflush = {
 };
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 __safec_create_tlb_debugfs(void)
 {
 	debugfs_create_file("tlb_single_page_flush_ceiling", S_IRUSR | S_IWUSR,
 			    arch_debugfs_dir, NULL, &fops_tlbflush);
 }
-#pragma clang diagnostic pop
 #endif
 
 static int __init create_tlb_single_page_flush_ceiling(void)

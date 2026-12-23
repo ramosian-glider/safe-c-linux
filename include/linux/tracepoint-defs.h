@@ -15,7 +15,7 @@ struct static_call_key;
 
 struct trace_print_flags {
 	unsigned long		mask;
-	const char		*_Unchecked name;
+	const char		*_Unchecked __safec_nullable name;
 };
 
 struct trace_print_flags_u64 {

@@ -18,7 +18,7 @@
 #include "psmouse.h"
 #include "trackpoint.h"
 
-static const char * const trackpoint_variants[] = {
+static const char *__safec_nullable const trackpoint_variants[] = {
 	[TP_VARIANT_IBM]		= "IBM",
 	[TP_VARIANT_ALPS]		= "ALPS",
 	[TP_VARIANT_ELAN]		= "Elan",
@@ -322,7 +322,7 @@ static umode_t trackpoint_is_attr_visible(struct kobject *kobj,
 }
 
 static const struct {
-	const struct attribute *_Unchecked attrs[15];
+	const struct attribute *_Unchecked __safec_nullable attrs[15];
 } trackpoint_attrs_box = {
 	.attrs = {
 		&psmouse_attr_sensitivity.dattr.attr,

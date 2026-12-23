@@ -233,16 +233,23 @@ out:
 }
 EXPORT_SYMBOL_GPL(kernel_read_file);
 
-ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
-				   void *_Unchecked __safec_nullable *buf,
-				   size_t buf_size, size_t *file_size,
-				   enum kernel_read_file_id id)
+__unsafe static __always_inline ssize_t
+__safec_krf_from_file(struct file *file, loff_t offset,
+		      void *_Unchecked __safec_nullable *buf,
+		      size_t buf_size, size_t *file_size,
+		      enum kernel_read_file_id id)
+{
+	return kernel_read_file(file, offset, buf, buf_size, file_size, id);
+}
+
+__unsafe static __always_inline ssize_t
+__safec_krf_open_and_read(const char *path, loff_t offset,
+			  void *_Unchecked __safec_nullable *buf,
+			  size_t buf_size, size_t *file_size,
+			  enum kernel_read_file_id id)
 {
 	struct file *file;
 	ssize_t ret;
-
-	if (!path || !*path)
-		return -EINVAL;
 
 	file = filp_open(path, O_RDONLY, 0);
 	if (IS_ERR(file))
@@ -251,6 +258,18 @@ ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
 	ret = kernel_read_file(file, offset, buf, buf_size, file_size, id);
 	fput(file);
 	return ret;
+}
+
+ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
+				   void *_Unchecked __safec_nullable *buf,
+				   size_t buf_size, size_t *file_size,
+				   enum kernel_read_file_id id)
+{
+	if (!path || !*path)
+		return -EINVAL;
+
+	return __safec_krf_open_and_read(path, offset, buf, buf_size, file_size,
+					 id);
 }
 EXPORT_SYMBOL_GPL(kernel_read_file_from_path);
 
@@ -274,7 +293,7 @@ ssize_t kernel_read_file_from_path_initns(const char *path, loff_t offset,
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
-	ret = kernel_read_file(file, offset, buf, buf_size, file_size, id);
+	ret = __safec_krf_from_file(file, offset, buf, buf_size, file_size, id);
 	fput(file);
 	return ret;
 }

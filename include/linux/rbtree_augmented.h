@@ -70,10 +70,6 @@ rb_insert_augmented_cached(struct rb_node *node,
  * The augmented data of @node must already describe @node alone; it is
  * merged into every ancestor on the way down through augment->merge().
  */
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static __always_inline struct rb_node *__safec_nullable
 rb_add_augmented_cached(struct rb_node *node, struct rb_root_cached *tree,
 			bool (*less)(struct rb_node *, const struct rb_node *),
@@ -99,9 +95,6 @@ rb_add_augmented_cached(struct rb_node *node, struct rb_root_cached *tree,
 
 	return leftmost ? node : NULL;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 #define RB_FOR_EACH_1(what, RBNAME, RBSTRUCT, RBFIELD, x)		\
 	what(1, RBNAME, RBSTRUCT, RBFIELD, x)

@@ -1127,12 +1127,17 @@ static bool __init hpet_is_pc10_damaged(void)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __init void __safec_hpet_setup_legacy_channels(void)
+__unsafe static __always_inline void __safec_hpet_setup_legacy_channels(void)
 {
 	hpet_legacy_clockevent_register(&hpet_base.channels[0]);
 	hpet_base.channels[0].mode = HPET_MODE_LEGACY;
 	if (IS_ENABLED(CONFIG_HPET_EMULATE_RTC))
 		hpet_base.channels[1].mode = HPET_MODE_LEGACY;
+}
+
+__unsafe static __always_inline void __safec_hpet_register_cs(u32 freq)
+{
+	clocksource_register_hz(&clocksource_hpet, freq);
 }
 
 __unsafe static inline void __safec_free_hpet_channels(void)
@@ -1251,7 +1256,11 @@ int __init hpet_enable(void)
 	if (!hpet_counting())
 		goto out_nohpet;
 
+#ifdef __SAFE_C__
+	__safec_hpet_register_cs((u32)hpet_freq);
+#else
 	clocksource_register_hz(&clocksource_hpet, (u32)hpet_freq);
+#endif
 
 	if (id & HPET_ID_LEGSUP) {
 #ifdef __SAFE_C__

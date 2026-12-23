@@ -277,9 +277,7 @@ void idt_entry_from_kvm(unsigned int vector)
 #endif
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static void __init idt_map_in_cea(void)
+__unsafe static __always_inline void idt_map_in_cea(void)
 {
 	/*
 	 * Set the IDT descriptor to a fixed read-only location in the cpu
@@ -305,7 +303,6 @@ __safec_spurious_entry(int i)
 	return __unsafe_forge_single(void *,
 		spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
 }
-#pragma clang diagnostic pop
 #else
 static void __init idt_map_in_cea(void)
 {

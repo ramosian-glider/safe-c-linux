@@ -30,7 +30,7 @@ __unsafe const struct safec_sys_call_table_box __safec_sys_call_table_box = {
 #include <asm/syscalls_64.h>
 	},
 };
-__asm__(".globl sys_call_table\n\t.set sys_call_table, __safec_sys_call_table_box");
+__unsafe __asm__(".globl sys_call_table\n\t.set sys_call_table, __safec_sys_call_table_box");
 #else
 const sys_call_ptr_t sys_call_table[] = {
 #include <asm/syscalls_64.h>

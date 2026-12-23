@@ -148,9 +148,11 @@ proc_ns_dentry_sb(const struct dentry *dentry)
 }
 
 __unsafe static __always_inline int
-proc_ns_show_devname(struct seq_file *m, struct super_block *sb,
-		     struct dentry *dentry, struct mount *r)
+proc_ns_show_devname(struct seq_file *m, struct mount *r)
 {
+	struct dentry *dentry = r->mnt.mnt_root;
+	struct super_block *sb = dentry->d_sb;
+
 	if (sb->s_op->show_devname)
 		return sb->s_op->show_devname(m, dentry);
 	mangle(m, r->mnt_devname);
@@ -187,9 +189,10 @@ proc_ns_show_stats(struct seq_file *m, struct super_block *sb,
 }
 
 __unsafe static __always_inline void
-proc_ns_print_mountinfo_ids(struct seq_file *m, struct mount *r,
-			    struct super_block *sb)
+proc_ns_print_mountinfo_ids(struct seq_file *m, struct mount *r)
 {
+	struct super_block *sb = r->mnt.mnt_sb;
+
 	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
 		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
 }
@@ -291,6 +294,22 @@ static void show_type(struct seq_file *m, struct super_block *sb)
 	}
 }
 
+__unsafe static __always_inline int
+proc_ns_show_options_mnt(struct seq_file *m, struct vfsmount *mnt)
+{
+	struct dentry *dentry = proc_ns_mnt_root(mnt);
+
+	return proc_ns_show_options(m, proc_ns_dentry_sb(dentry), dentry);
+}
+
+__unsafe static __always_inline int
+proc_ns_show_stats_mnt(struct seq_file *m, struct vfsmount *mnt)
+{
+	struct dentry *dentry = proc_ns_mnt_root(mnt);
+
+	return proc_ns_show_stats(m, proc_ns_dentry_sb(dentry), dentry);
+}
+
 static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 {
 	struct mount *r = proc_ns_real_mount(mnt);
@@ -298,7 +317,7 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 	struct super_block *sb = proc_ns_dentry_sb(dentry);
 	int err;
 
-	err = proc_ns_show_devname(m, sb, dentry, r);
+	err = proc_ns_show_devname(m, proc_ns_real_mount(mnt));
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
@@ -307,13 +326,13 @@ static int show_vfsmnt(struct seq_file *m, struct vfsmount *mnt)
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
-	show_type(m, sb);
+	show_type(m, proc_ns_dentry_sb(proc_ns_mnt_root(mnt)));
 	seq_puts(m, __mnt_is_readonly(mnt) ? " ro" : " rw");
-	err = show_sb_opts(m, sb);
+	err = show_sb_opts(m, proc_ns_dentry_sb(proc_ns_mnt_root(mnt)));
 	if (err)
 		goto out;
 	show_vfsmnt_opts(m, mnt);
-	err = proc_ns_show_options(m, sb, dentry);
+	err = proc_ns_show_options_mnt(m, mnt);
 	seq_puts(m, " 0 0\n");
 out:
 	return err;
@@ -326,8 +345,8 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	struct super_block *sb = proc_ns_mnt_sb(mnt);
 	int err;
 
-	proc_ns_print_mountinfo_ids(m, r, sb);
-	err = show_path(m, dentry);
+	proc_ns_print_mountinfo_ids(m, r);
+	err = show_path(m, proc_ns_mnt_root(mnt));
 	if (err)
 		goto out;
 	seq_putc(m, ' ');
@@ -341,22 +360,22 @@ static int show_mountinfo(struct seq_file *m, struct vfsmount *mnt)
 	show_vfsmnt_opts(m, mnt);
 
 	/* Tagged fields ("foo:X" or "bar") */
-	proc_ns_print_shared_master(m, r);
-	if (IS_MNT_UNBINDABLE(r))
+	proc_ns_print_shared_master(m, proc_ns_real_mount(mnt));
+	if (IS_MNT_UNBINDABLE(proc_ns_real_mount(mnt)))
 		seq_puts(m, " unbindable");
 
 	/* Filesystem specific data */
 	seq_puts(m, " - ");
-	show_type(m, sb);
+	show_type(m, proc_ns_dentry_sb(proc_ns_mnt_root(mnt)));
 	seq_putc(m, ' ');
-	err = proc_ns_show_devname(m, sb, dentry, r);
+	err = proc_ns_show_devname(m, proc_ns_real_mount(mnt));
 	if (err)
 		goto out;
-	seq_puts(m, sb_rdonly(sb) ? " ro" : " rw");
-	err = show_sb_opts(m, sb);
+	seq_puts(m, sb_rdonly(proc_ns_dentry_sb(proc_ns_mnt_root(mnt))) ? " ro" : " rw");
+	err = show_sb_opts(m, proc_ns_dentry_sb(proc_ns_mnt_root(mnt)));
 	if (err)
 		goto out;
-	err = proc_ns_show_options(m, sb, dentry);
+	err = proc_ns_show_options_mnt(m, mnt);
 	seq_putc(m, '\n');
 out:
 	return err;
@@ -371,7 +390,7 @@ static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 
 	/* device */
 	seq_puts(m, "device ");
-	err = proc_ns_show_devname(m, sb, dentry, r);
+	err = proc_ns_show_devname(m, proc_ns_real_mount(mnt));
 	if (err)
 		goto out;
 
@@ -385,10 +404,10 @@ static int show_vfsstat(struct seq_file *m, struct vfsmount *mnt)
 
 	/* file system type */
 	seq_puts(m, "with fstype ");
-	show_type(m, sb);
+	show_type(m, proc_ns_dentry_sb(proc_ns_mnt_root(mnt)));
 
 	/* optional statistics */
-	err = proc_ns_show_stats(m, sb, dentry);
+	err = proc_ns_show_stats_mnt(m, mnt);
 
 	seq_putc(m, '\n');
 out:

@@ -27,7 +27,11 @@ __unsafe static char dump_stack_arch_desc_str[128];
  * arch wants to make use of such an ID string, it should initialize this
  * as soon as possible during boot.
  */
+#ifdef __SAFE_C__
+__unsafe void dump_stack_set_arch_desc(const char *fmt, ...)
+#else
 void __init dump_stack_set_arch_desc(const char *fmt, ...)
+#endif
 {
 	va_list args;
 

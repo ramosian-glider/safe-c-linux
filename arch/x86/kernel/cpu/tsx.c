@@ -229,6 +229,16 @@ static int __init tsx_parse_cmdline(char *str)
 }
 early_param("tsx", tsx_parse_cmdline);
 
+__unsafe static __always_inline void __safec_tsx_force_cap(unsigned int bit)
+{
+	setup_force_cpu_cap(bit);
+}
+
+__unsafe static __always_inline void __safec_tsx_clear_cap(unsigned int bit)
+{
+	setup_clear_cpu_cap(bit);
+}
+
 __unsafe void __init tsx_init(void)
 {
 	enum tsx_ctrl_states st;
@@ -243,8 +253,8 @@ __unsafe void __init tsx_init(void)
 	if (boot_cpu_has(X86_FEATURE_RTM_ALWAYS_ABORT)) {
 		__safec_set_tsx_state(TSX_CTRL_RTM_ALWAYS_ABORT);
 		tsx_clear_cpuid();
-		setup_clear_cpu_cap(X86_FEATURE_RTM);
-		setup_clear_cpu_cap(X86_FEATURE_HLE);
+		__safec_tsx_clear_cap(X86_FEATURE_RTM);
+		__safec_tsx_clear_cap(X86_FEATURE_HLE);
 		return;
 	}
 
@@ -260,7 +270,7 @@ __unsafe void __init tsx_init(void)
 	 * MSR_IA32_TSX_CTRL support.
 	 */
 	if (x86_read_arch_cap_msr() & ARCH_CAP_TSX_CTRL_MSR) {
-		setup_force_cpu_cap(X86_FEATURE_MSR_TSX_CTRL);
+		__safec_tsx_force_cap(X86_FEATURE_MSR_TSX_CTRL);
 	} else {
 		__safec_set_tsx_state(TSX_CTRL_NOT_SUPPORTED);
 		return;
@@ -280,8 +290,8 @@ __unsafe void __init tsx_init(void)
 		 * bits. Clear them here since they are now expected to be not
 		 * set.
 		 */
-		setup_clear_cpu_cap(X86_FEATURE_RTM);
-		setup_clear_cpu_cap(X86_FEATURE_HLE);
+		__safec_tsx_clear_cap(X86_FEATURE_RTM);
+		__safec_tsx_clear_cap(X86_FEATURE_HLE);
 	} else if (st == TSX_CTRL_ENABLE) {
 
 		/*
@@ -296,8 +306,8 @@ __unsafe void __init tsx_init(void)
 		 * tsx_enable() will change the state of the RTM and HLE CPUID
 		 * bits. Force them here since they are now expected to be set.
 		 */
-		setup_force_cpu_cap(X86_FEATURE_RTM);
-		setup_force_cpu_cap(X86_FEATURE_HLE);
+		__safec_tsx_force_cap(X86_FEATURE_RTM);
+		__safec_tsx_force_cap(X86_FEATURE_HLE);
 	}
 }
 

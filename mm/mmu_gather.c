@@ -171,6 +171,15 @@ __tlb_free_encoded_slice(struct mmu_gather_batch *batch, unsigned int off,
 #endif
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__tlb_folio_remove_rmap_ptes(struct page *page, unsigned int nr_pages,
+			     struct vm_area_struct *vma)
+{
+	folio_remove_rmap_ptes(page_folio(page), page, nr_pages, vma);
+}
+#endif
+
 static void tlb_flush_rmap_batch(struct mmu_gather_batch *batch, struct vm_area_struct *vma)
 {
 	for (int i = 0; i < batch->nr; i++) {
@@ -186,8 +195,7 @@ static void tlb_flush_rmap_batch(struct mmu_gather_batch *batch, struct vm_area_
 				nr_pages = encoded_nr_pages(__tlb_encoded_page_at(batch, ++i));
 
 			page = encoded_page_ptr(__tlb_encoded_page_at(batch, page_idx));
-			folio_remove_rmap_ptes(page_folio(page), page, nr_pages,
-					       vma);
+			__tlb_folio_remove_rmap_ptes(page, nr_pages, vma);
 		}
 #else
 		struct encoded_page *enc = __tlb_encoded_page_at(batch, i);

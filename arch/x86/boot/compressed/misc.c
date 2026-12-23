@@ -372,11 +372,7 @@ const unsigned long kernel_total_size = VO__end - VO__text;
 
 static u8 boot_heap[BOOT_HEAP_SIZE] __aligned(4);
 
-#ifdef __SAFE_C__
-extern unsigned char input_data[1];
-#else
 extern unsigned char input_data[];
-#endif
 extern unsigned int input_len, output_len;
 
 unsigned long decompress_kernel(unsigned char *outbuf, unsigned long virt_addr,
@@ -391,7 +387,7 @@ unsigned long decompress_kernel(unsigned char *outbuf, unsigned long virt_addr,
 
 	__unsafe {
 		if (__decompress(__unsafe_forge_bidi_indexable(unsigned char *,
-				 input_data, input_len), input_len, NULL, NULL,
+				 &input_data, input_len), input_len, NULL, NULL,
 				 __unsafe_forge_bidi_indexable(unsigned char *,
 				 outbuf, output_len), output_len,
 				 NULL, error) < 0)
@@ -538,7 +534,7 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 #endif
 
 	/* Report initial kernel position details. */
-	debug_putaddr(input_data);
+	debug_putaddr(&input_data);
 	debug_putaddr(input_len);
 	debug_putaddr(output);
 	debug_putaddr(output_len);
@@ -552,13 +548,13 @@ asmlinkage __visible void *extract_kernel(void *rmode, unsigned char *output)
 
 #ifdef __SAFE_C__
 	output_addr = (unsigned long)output;
-	choose_random_location((unsigned long)input_data, input_len,
+	choose_random_location((unsigned long)&input_data, input_len,
 				&output_addr,
 				needed_size,
 				&virt_addr);
 	output = __unsafe_forge_single(unsigned char *, output_addr);
 #else
-	choose_random_location((unsigned long)input_data, input_len,
+	choose_random_location((unsigned long)&input_data, input_len,
 				(unsigned long *)&output,
 				needed_size,
 				&virt_addr);

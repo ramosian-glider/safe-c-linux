@@ -49,7 +49,11 @@ static inline s64 local64_cmpxchg(local64_t *l, s64 old, s64 new)
 
 static inline bool local64_try_cmpxchg(local64_t *l, s64 *old, s64 new)
 {
-	return local_try_cmpxchg(&l->a, (long *)old, new);
+	long __old = *old;
+	bool __ret = local_try_cmpxchg(&l->a, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 }
 
 #define local64_xchg(l, n)	local_xchg((&(l)->a), (n))

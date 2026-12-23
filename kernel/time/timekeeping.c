@@ -770,6 +770,26 @@ static __always_inline u64 timekeeping_get_ns(const struct tk_read_base *tkr)
  * @ktime_get_mono_fast_ns.
  */
 static void update_fast_timekeeper(const struct tk_read_base *tkr,
+				   struct tk_fast *tkf);
+
+__unsafe static __always_inline void __safec_tk_copy_latch_base(struct tk_read_base *base)
+{
+	struct tk_read_base *__bidi_indexable arr =
+		__unsafe_forge_bidi_indexable(struct tk_read_base *, base,
+					      2 * sizeof(*base));
+	tk_copy_read_base(&arr[1], &arr[0]);
+}
+
+__unsafe static __always_inline u64 __safec_ktime_get_fast_mono_ns(void);
+__unsafe static __always_inline u64 __safec_ktime_get_fast_raw_ns(void);
+__unsafe static __always_inline void __safec_update_fast_timekeepers(struct timekeeper *tk);
+__unsafe static __always_inline void __safec_tk_core_restore_shadow(void);
+__unsafe static __always_inline int __safec_tk_core_inject_offset(const struct timespec64 *ts);
+__unsafe static __always_inline void __safec_tk_core_update_from_shadow(unsigned int action);
+__unsafe static __always_inline void __safec_tk_core_basic_setup(void);
+__unsafe static __always_inline bool __safec_tk_core_advance(enum timekeeping_adv_mode mode);
+
+static void update_fast_timekeeper(const struct tk_read_base *tkr,
 				   struct tk_fast *tkf)
 {
 	struct tk_read_base *base = tkf->base;
@@ -784,7 +804,7 @@ static void update_fast_timekeeper(const struct tk_read_base *tkr,
 	write_seqcount_latch(&tkf->seq);
 
 	/* Update base[1] */
-	tk_copy_read_base(base + 1, base);
+	__safec_tk_copy_latch_base(base);
 
 	write_seqcount_latch_end(&tkf->seq);
 }
@@ -837,9 +857,25 @@ static __always_inline u64 __ktime_get_fast_ns(struct tk_fast *tkf)
  * of the following timestamps. Callers need to be aware of that and
  * deal with it.
  */
-u64 notrace ktime_get_mono_fast_ns(void)
+__unsafe static __always_inline u64 __safec_ktime_get_fast_mono_ns(void)
 {
 	return __ktime_get_fast_ns(&tk_fast_mono);
+}
+
+__unsafe static __always_inline u64 __safec_ktime_get_fast_raw_ns(void)
+{
+	return __ktime_get_fast_ns(&tk_fast_raw);
+}
+
+__unsafe static __always_inline void __safec_update_fast_timekeepers(struct timekeeper *tk)
+{
+	update_fast_timekeeper(&tk->tkr_mono, &tk_fast_mono);
+	update_fast_timekeeper(&tk->tkr_raw,  &tk_fast_raw);
+}
+
+u64 notrace ktime_get_mono_fast_ns(void)
+{
+	return __safec_ktime_get_fast_mono_ns();
 }
 EXPORT_SYMBOL_GPL(ktime_get_mono_fast_ns);
 
@@ -851,7 +887,7 @@ EXPORT_SYMBOL_GPL(ktime_get_mono_fast_ns);
  */
 u64 notrace ktime_get_raw_fast_ns(void)
 {
-	return __ktime_get_fast_ns(&tk_fast_raw);
+	return __safec_ktime_get_fast_raw_ns();
 }
 EXPORT_SYMBOL_GPL(ktime_get_raw_fast_ns);
 
@@ -937,7 +973,7 @@ EXPORT_SYMBOL_GPL(ktime_get_real_fast_ns);
  * number of cycles every time until timekeeping is resumed at which time the
  * proper readout base for the fast timekeeper will be restored automatically.
  */
-static void halt_fast_timekeeper(const struct timekeeper *tk)
+__unsafe static void halt_fast_timekeeper(const struct timekeeper *tk)
 {
 	__unsafe static struct tk_read_base tkr_dummy;
 	const struct tk_read_base *tkr = &tk->tkr_mono;
@@ -1142,8 +1178,7 @@ static void timekeeping_update_from_shadow(struct tk_data *tkd, unsigned int act
 		update_vsyscall(tk);
 		update_pvclock_gtod(tk, action & TK_CLOCK_WAS_SET);
 
-		update_fast_timekeeper(&tk->tkr_mono, &tk_fast_mono);
-		update_fast_timekeeper(&tk->tkr_raw,  &tk_fast_raw);
+		__safec_update_fast_timekeepers(tk);
 	} else if (tk_is_aux(tk)) {
 		vdso_time_update_aux(tk);
 	}
@@ -2043,14 +2078,14 @@ int do_settimeofday64(const struct timespec64 *ts)
 		ts_delta = timespec64_sub(*ts, xt);
 
 		if (timespec64_compare(&tks->wall_to_monotonic, &ts_delta) > 0) {
-			timekeeping_restore_shadow(&tk_core);
+			__safec_tk_core_restore_shadow();
 			raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 			return -EINVAL;
 		}
 
 		tk_set_wall_to_mono(tks, timespec64_sub(tks->wall_to_monotonic, ts_delta));
 		tk_set_xtime(tks, ts);
-		timekeeping_update_from_shadow(&tk_core, TK_UPDATE_ALL);
+		__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	}
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -2101,6 +2136,7 @@ static int __timekeeping_inject_offset(struct tk_data *tkd, const struct timespe
 		ktime_t now, offs;
 
 		tk_update_ktime_data(tks);
+		tkr_mono = &tks->tkr_mono;
 		/* Get the current time */
 		now = ktime_add_ns(tkr_mono->base, timekeeping_get_ns(tkr_mono));
 		/* Add the relative offset change */
@@ -2118,13 +2154,28 @@ static int __timekeeping_inject_offset(struct tk_data *tkd, const struct timespe
 	return 0;
 }
 
+__unsafe static __always_inline void __safec_tk_core_restore_shadow(void)
+{
+	timekeeping_restore_shadow(&tk_core);
+}
+
+__unsafe static __always_inline int __safec_tk_core_inject_offset(const struct timespec64 *ts)
+{
+	return __timekeeping_inject_offset(&tk_core, ts);
+}
+
+__unsafe static __always_inline void __safec_tk_core_update_from_shadow(unsigned int action)
+{
+	timekeeping_update_from_shadow(&tk_core, action);
+}
+
 static int timekeeping_inject_offset(const struct timespec64 *ts)
 {
 	unsigned long flags;
 	int ret;
 
 	raw_spin_lock_irqsave(&tk_core.lock, flags);
-	ret = __timekeeping_inject_offset(&tk_core, ts);
+	ret = __safec_tk_core_inject_offset(ts);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
 	/* Signal hrtimers about time change */
@@ -2212,7 +2263,7 @@ static int change_clocksource(void *data)
 		timekeeping_forward_now(tks);
 		old = tk_tkr_clock(&tks->tkr_mono);
 		tk_setup_internals(tks, new);
-		timekeeping_update_from_shadow(&tk_core, TK_UPDATE_ALL);
+		__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	}
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -2394,7 +2445,7 @@ __unsafe static bool suspend_timing_needed;
 __unsafe static bool persistent_clock_exists;
 
 #ifdef __SAFE_C__
-__unsafe static __init void
+__unsafe static __always_inline void
 tk_init_default_clock(struct timekeeper *tks)
 {
 	struct clocksource *clock = clocksource_default_clock();
@@ -2418,13 +2469,18 @@ tk_init_default_clock(struct timekeeper *tks)
 /*
  * timekeeping_init - Initializes the clocksource and common timekeeping values
  */
+__unsafe static __always_inline void __safec_tk_core_basic_setup(void)
+{
+	tkd_basic_setup(&tk_core, TIMEKEEPER_CORE, true);
+}
+
 void __init timekeeping_init(void)
 {
 	struct timespec64 wall_time, boot_offset, wall_to_mono;
 	struct timekeeper *tks = &tk_core.shadow_timekeeper;
 	unsigned long flags;
 
-	tkd_basic_setup(&tk_core, TIMEKEEPER_CORE, true);
+	__safec_tk_core_basic_setup();
 	tk_aux_setup();
 
 	read_persistent_wall_and_boot_offset(&wall_time, &boot_offset);
@@ -2471,7 +2527,7 @@ void __init timekeeping_init(void)
 	 * cs_tick_adj via ntp_clear(). Clearing NTP here is otherwise
 	 * redundant as ntp_init() already initialised it above.
 	 */
-	timekeeping_update_from_shadow(&tk_core, TK_UPDATE_ALL);
+	__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 }
 
@@ -2620,7 +2676,7 @@ void timekeeping_resume(void)
 
 	tk_core.shadow_timekeeper.ntp_error = 0;
 	timekeeping_suspended = 0;
-	timekeeping_update_from_shadow(&tk_core, TK_CLOCK_WAS_SET);
+	__safec_tk_core_update_from_shadow(TK_CLOCK_WAS_SET);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
 	touch_softlockup_watchdog();
@@ -2693,7 +2749,7 @@ int timekeeping_suspend(void)
 		}
 	}
 
-	timekeeping_update_from_shadow(&tk_core, 0);
+	__safec_tk_core_update_from_shadow(0);
 	halt_fast_timekeeper(tks);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -3047,13 +3103,18 @@ static bool __timekeeping_advance(struct tk_data *tkd, enum timekeeping_adv_mode
 	return !!clock_set;
 }
 
+__unsafe static __always_inline bool __safec_tk_core_advance(enum timekeeping_adv_mode mode)
+{
+	return __timekeeping_advance(&tk_core, mode);
+}
+
 static bool timekeeping_advance(enum timekeeping_adv_mode mode)
 {
 	unsigned long flags;
 	bool ret;
 
 	raw_spin_lock_irqsave(&tk_core.lock, flags);
-	ret = __timekeeping_advance(&tk_core, mode);
+	ret = __safec_tk_core_advance(mode);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 	return ret;
 }
@@ -3418,6 +3479,7 @@ static int __do_adjtimex(struct tk_data *tkd, struct __kernel_timex *txc,
 		result->clock_set = true;
 	}
 
+	tks = &tkd->shadow_timekeeper;
 	orig_tai = tai = tks->tai_offset;
 #ifdef CONFIG_AUDITSYSCALL
 	ret = ntp_adjtimex(tks->id, txc, &ts, &tai, &result->ad);
@@ -3448,12 +3510,18 @@ static int __do_adjtimex(struct tk_data *tkd, struct __kernel_timex *txc,
  * do_adjtimex() - Accessor function to NTP __do_adjtimex function
  * @txc:	Pointer to kernel_timex structure containing NTP parameters
  */
+__unsafe static __always_inline int __safec_tk_core_do_adjtimex(struct __kernel_timex *txc,
+								struct adjtimex_result *result)
+{
+	return __do_adjtimex(&tk_core, txc, result);
+}
+
 int do_adjtimex(struct __kernel_timex *txc)
 {
 	struct adjtimex_result result = { };
 	int ret;
 
-	ret = __do_adjtimex(&tk_core, txc, &result);
+	ret = __safec_tk_core_do_adjtimex(txc, &result);
 	if (ret < 0)
 		return ret;
 

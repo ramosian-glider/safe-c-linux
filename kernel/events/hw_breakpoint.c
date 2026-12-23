@@ -647,7 +647,7 @@ static int __reserve_bp_slot(struct perf_event *bp, u64 bp_type)
 	return toggle_bp_slot(bp, true, type, weight);
 }
 
-int reserve_bp_slot(struct perf_event *bp)
+__unsafe int reserve_bp_slot(struct perf_event *bp)
 {
 	struct mutex *mtx = bp_constraints_lock(bp);
 	int ret = __reserve_bp_slot(bp, bp->attr.bp_type);
@@ -666,7 +666,7 @@ static void __release_bp_slot(struct perf_event *bp, u64 bp_type)
 	WARN_ON(toggle_bp_slot(bp, false, type, weight));
 }
 
-void release_bp_slot(struct perf_event *bp)
+__unsafe void release_bp_slot(struct perf_event *bp)
 {
 	struct mutex *mtx = bp_constraints_lock(bp);
 
@@ -696,7 +696,7 @@ static int __modify_bp_slot(struct perf_event *bp, u64 old_type, u64 new_type)
 	return err;
 }
 
-static int modify_bp_slot(struct perf_event *bp, u64 old_type, u64 new_type)
+__unsafe static int modify_bp_slot(struct perf_event *bp, u64 old_type, u64 new_type)
 {
 	struct mutex *mtx = bp_constraints_lock(bp);
 	int ret = __modify_bp_slot(bp, old_type, new_type);
@@ -771,7 +771,11 @@ int register_perf_hw_breakpoint(struct perf_event *bp)
 	if (err)
 		return err;
 
-	err = hw_breakpoint_parse(bp, &bp->attr, &hw);
+	{
+		struct perf_event_attr attr = bp->attr;
+
+		err = hw_breakpoint_parse(bp, &attr, &hw);
+	}
 	if (err) {
 		release_bp_slot(bp);
 		return err;
@@ -1003,6 +1007,11 @@ __unsafe static struct pmu perf_breakpoint = {
 	.read		= hw_breakpoint_pmu_read,
 };
 
+__unsafe static __always_inline void __safec_register_bp_pmu(void)
+{
+	perf_pmu_register(&perf_breakpoint, "breakpoint", PERF_TYPE_BREAKPOINT);
+}
+
 int __init init_hw_breakpoint(void)
 {
 	int ret;
@@ -1019,7 +1028,7 @@ int __init init_hw_breakpoint(void)
 
 	constraints_initialized = true;
 
-	perf_pmu_register(&perf_breakpoint, "breakpoint", PERF_TYPE_BREAKPOINT);
+	__safec_register_bp_pmu();
 
 	return register_die_notifier(&hw_breakpoint_exceptions_nb);
 }
@@ -1053,7 +1062,7 @@ void unregister_wide_hw_breakpoint(struct perf_event *_Unchecked __percpu *cpu_e
 }
 #if !defined(__DISABLE_EXPORTS) && !defined(__GENKSYMS__) && !defined(CONFIG_GENDWARFKSYMS)
 __ADDRESSABLE(unregister_wide_hw_breakpoint)
-asm(__stringify(___EXPORT_SYMBOL(unregister_wide_hw_breakpoint, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(unregister_wide_hw_breakpoint, "GPL", "")));
 #else
 EXPORT_SYMBOL_GPL(unregister_wide_hw_breakpoint);
 #endif
@@ -1093,12 +1102,12 @@ __safec_register_wide_hw_breakpoint(struct perf_event_attr *attr,
 	unregister_wide_hw_breakpoint((struct perf_event *_Unchecked __percpu *)cpu_events);
 	return (struct safec_wide_hw_bp){ .ptr = (unsigned long)ERR_PTR_PCPU(err) };
 }
-__asm__(".globl register_wide_hw_breakpoint\n\t"
+__unsafe __asm__(".globl register_wide_hw_breakpoint\n\t"
 	".type register_wide_hw_breakpoint, @function\n\t"
 	".set register_wide_hw_breakpoint, __safec_register_wide_hw_breakpoint");
 #if !defined(__DISABLE_EXPORTS) && !defined(__GENKSYMS__) && !defined(CONFIG_GENDWARFKSYMS)
 __ADDRESSABLE(__safec_register_wide_hw_breakpoint)
-asm(__stringify(___EXPORT_SYMBOL(register_wide_hw_breakpoint, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(register_wide_hw_breakpoint, "GPL", "")));
 #endif
 #else
 /**

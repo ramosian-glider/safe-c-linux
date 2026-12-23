@@ -912,7 +912,7 @@ __unsafe static DEVICE_ATTR_RO(shared_cpu_list);
 __unsafe static DEVICE_ATTR_RO(physical_line_partition);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[13];
+	const struct attribute *_Unchecked __safec_nullable attrs[13];
 } cache_default_attrs_box = {
 	.attrs = {
 		&dev_attr_id.attr,

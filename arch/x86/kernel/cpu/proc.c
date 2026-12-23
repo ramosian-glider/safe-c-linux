@@ -10,7 +10,7 @@
 #include "cpu.h"
 
 #ifdef CONFIG_X86_VMX_FEATURE_NAMES
-extern const char * const x86_vmx_flags[NVMXINTS*32];
+extern const char *__safec_nullable const x86_vmx_flags[NVMXINTS*32];
 #endif
 
 /*
@@ -171,24 +171,28 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	show_cpuinfo_misc(m, c);
 
 	seq_puts(m, "flags\t\t:");
-	for (i = 0; i < 32*NCAPINTS; i++)
-		if (cpu_has(c, i) && x86_cap_flags[i] != NULL)
-			proc_seq_printf_flag(m, x86_cap_flags[i]);
+	for (i = 0; i < 32*NCAPINTS; i++) {
+		const char *__safec_nullable flag = x86_cap_flags[i];
+
+		if (cpu_has(c, i) && flag != NULL)
+			proc_seq_printf_flag(m, flag);
+	}
 
 #ifdef CONFIG_X86_VMX_FEATURE_NAMES
 	if (cpu_has(c, X86_FEATURE_VMX) && c->vmx_capability[0]) {
 		seq_puts(m, "\nvmx flags\t:");
 		for (i = 0; i < 32*NVMXINTS; i++) {
+			const char *__safec_nullable vflag = x86_vmx_flags[i];
 #ifdef __SAFE_C__
 			bool has_vmx_cap;
 
 			__unsafe { has_vmx_cap = test_bit(i, (unsigned long *)c->vmx_capability); }
-			if (has_vmx_cap && x86_vmx_flags[i] != NULL)
+			if (has_vmx_cap && vflag != NULL)
 #else
 			if (test_bit(i, (unsigned long *)c->vmx_capability) &&
-			    x86_vmx_flags[i] != NULL)
+			    vflag != NULL)
 #endif
-				proc_seq_printf_flag(m, x86_vmx_flags[i]);
+				proc_seq_printf_flag(m, vflag);
 		}
 	}
 #endif
@@ -196,9 +200,10 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	seq_puts(m, "\nbugs\t\t:");
 	for (i = 0; i < 32*NBUGINTS; i++) {
 		unsigned int bug_bit = 32*NCAPINTS + i;
+		const char *__safec_nullable bflag = x86_bug_flags[i];
 
-		if (cpu_has_bug(c, bug_bit) && x86_bug_flags[i])
-			proc_seq_printf_flag(m, x86_bug_flags[i]);
+		if (cpu_has_bug(c, bug_bit) && bflag)
+			proc_seq_printf_flag(m, bflag);
 	}
 
 	proc_seq_printf_bogomips(m, c->loops_per_jiffy);
@@ -214,20 +219,26 @@ static int show_cpuinfo(struct seq_file *m, void *v)
 	seq_puts(m, "power management:");
 	for (i = 0; i < 32; i++) {
 		if (c->x86_power & (1 << i)) {
-			if (i < ARRAY_SIZE(x86_power_flags) &&
-			    x86_power_flags[i]) {
+			if (i < ARRAY_SIZE(x86_power_flags)) {
+				const char *__null_terminated __safec_nullable pflag =
+					x86_power_flags[i];
+
+				if (pflag) {
 #ifdef __SAFE_C__
-				const char *__null_terminated pflag = x86_power_flags[i];
-				if (pflag[0])
-					seq_putc(m, ' ');
-				seq_puts(m, pflag);
+					if (pflag[0])
+						seq_putc(m, ' ');
+					seq_puts(m, pflag);
 #else
-				seq_printf(m, "%s%s",
-					   x86_power_flags[i][0] ? " " : "",
-					   x86_power_flags[i]);
+					seq_printf(m, "%s%s",
+						   pflag[0] ? " " : "",
+						   pflag);
 #endif
-			} else
+				} else {
+					proc_seq_printf_d(m, " [%d]", i);
+				}
+			} else {
 				proc_seq_printf_d(m, " [%d]", i);
+			}
 		}
 	}
 

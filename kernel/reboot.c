@@ -32,7 +32,7 @@ struct safec_cad_pid_box {
 	struct pid __rcu *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_cad_pid_box __safec_cad_pid_box;
-__asm__(".globl cad_pid\n\t.set cad_pid, __safec_cad_pid_box");
+__unsafe __asm__(".globl cad_pid\n\t.set cad_pid, __safec_cad_pid_box");
 #define cad_pid (__safec_cad_pid_box.ptr)
 #else
 struct pid __rcu *__safec_nullable cad_pid;
@@ -1504,7 +1504,7 @@ __unsafe static struct kobj_attribute reboot_cpu_attr = __ATTR_RW(cpu);
 #endif
 
 static const struct {
-	struct attribute *_Unchecked attrs[6];
+	struct attribute *_Unchecked __safec_nullable attrs[6];
 } reboot_attrs_box = {
 	{
 		&hw_protection_attr.attr,
@@ -1613,7 +1613,7 @@ __unsafe static inline void reboot_bind_attrs(void)
 	reboot_attr_group.attrs = (struct attribute **)reboot_attrs_box.attrs;
 }
 
-__unsafe static int __init reboot_ksysfs_init(void)
+__unsafe static int __safec_reboot_ksysfs_init(void)
 {
 	struct kobject *reboot_kobj;
 	int ret;
@@ -1632,6 +1632,11 @@ __unsafe static int __init reboot_ksysfs_init(void)
 	kernel_reboot_sysctls_init();
 
 	return 0;
+}
+
+__unsafe static int __init reboot_ksysfs_init(void)
+{
+	return __safec_reboot_ksysfs_init();
 }
 late_initcall(reboot_ksysfs_init);
 

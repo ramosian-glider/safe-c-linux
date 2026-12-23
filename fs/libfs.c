@@ -273,9 +273,10 @@ __unsafe static __always_inline bool libfs_dir_emit_dots(struct file *file,
 }
 
 __unsafe static __always_inline void
-libfs_generic_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+libfs_generic_fillattr(u32 request_mask, const struct inode *inode,
+		       struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
 }
 
 __unsafe static __always_inline void libfs_inode_lock_shared(struct inode *inode)
@@ -393,8 +394,10 @@ libfs_set_inode_aops(struct inode *inode, const struct address_space_operations 
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-libfs_make_s_root(struct super_block *s, struct inode *inode)
+libfs_make_s_root(struct inode *inode)
 {
+	struct super_block *s = inode->i_sb;
+
 	s->s_root = d_make_root(inode);
 	return s->s_root;
 }
@@ -639,6 +642,49 @@ scan_positives(struct dentry *cursor, bool from_cursor, loff_t count,
 	return found;
 }
 
+__unsafe static __always_inline struct inode *__safec_nullable
+libfs_new_tree_inode(struct dentry *dentry)
+{
+	struct inode *inode = new_inode(dentry->d_sb);
+
+	if (!inode)
+		dput(dentry);
+	return inode;
+}
+
+__unsafe static __always_inline void
+libfs_make_tree_persistent(struct dentry *dentry, const struct tree_descr *f,
+			   unsigned int i)
+{
+	struct inode *inode = libfs_new_tree_inode(dentry);
+
+	if (!inode)
+		return;
+	inode->i_mode = S_IFREG | f->mode;
+	simple_inode_init_ts(inode);
+	inode->i_fop = f->ops;
+	inode->i_ino = i;
+	d_make_persistent(dentry, inode);
+	dput(dentry);
+}
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+libfs_lseek_cursor_locked(struct file *file, loff_t offset)
+{
+	struct dentry *__safec_nullable dentry = libfs_file_dentry(file);
+	struct inode *dir_inode;
+
+	if (!dentry)
+		return;
+	dir_inode = libfs_d_inode(dentry);
+	libfs_inode_lock_shared(dir_inode);
+	libfs_lseek_cursor(file, offset, scan_positives);
+	file->f_pos = offset;
+	libfs_inode_unlock_shared(dir_inode);
+}
+#endif
+
 loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 {
 #ifdef __SAFE_C__
@@ -662,12 +708,7 @@ loff_t dcache_dir_lseek(struct file *file, loff_t offset, int whence)
 	}
 	if (offset != file->f_pos) {
 #ifdef __SAFE_C__
-		struct inode *dir_inode = libfs_d_inode(dentry);
-
-		libfs_inode_lock_shared(dir_inode);
-		libfs_lseek_cursor(file, offset, scan_positives);
-		file->f_pos = offset;
-		libfs_inode_unlock_shared(dir_inode);
+		libfs_lseek_cursor_locked(file, offset);
 #else
 		struct dentry *cursor = file->private_data;
 		struct dentry *to = NULL;
@@ -1339,7 +1380,7 @@ static int pseudo_fs_fill_super(struct super_block *s, struct fs_context *fc)
 	root->i_mode = S_IFDIR | S_IRUSR | S_IWUSR;
 	simple_inode_init_ts(root);
 #ifdef __SAFE_C__
-	if (!libfs_make_s_root(s, root))
+	if (!libfs_make_s_root(root))
 		return -ENOMEM;
 	libfs_pseudo_set_ops_and_dops(s, ctx);
 #else
@@ -1637,9 +1678,18 @@ int simple_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		return error;
 
 	if (iattr->ia_valid & ATTR_SIZE)
+#ifdef __SAFE_C__
+		truncate_setsize(libfs_d_inode(dentry), iattr->ia_size);
+#else
 		truncate_setsize(inode, iattr->ia_size);
+#endif
+#ifdef __SAFE_C__
+	setattr_copy(idmap, libfs_d_inode(dentry), iattr);
+	mark_inode_dirty(libfs_d_inode(dentry));
+#else
 	setattr_copy(idmap, inode, iattr);
 	mark_inode_dirty(inode);
+#endif
 	return 0;
 }
 EXPORT_SYMBOL(simple_setattr);
@@ -1733,6 +1783,7 @@ static int simple_write_end(const struct kiocb *iocb,
 	 * cannot change under us because we hold the i_rwsem.
 	 */
 #ifdef __SAFE_C__
+	inode = libfs_folio_inode(folio);
 	if (last_pos > inode->i_size)
 		libfs_i_size_write(inode, last_pos);
 #else
@@ -1815,7 +1866,7 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 #endif
 	set_nlink(inode, 2);
 #ifdef __SAFE_C__
-	root = libfs_make_s_root(s, inode);
+	root = libfs_make_s_root(inode);
 #else
 	root = d_make_root(inode);
 	s->s_root = root;
@@ -1839,21 +1890,7 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		dentry = d_alloc_name(root, name);
 		if (!dentry)
 			return -ENOMEM;
-		inode = new_inode(s);
-		if (!inode) {
-			dput(dentry);
-			return -ENOMEM;
-		}
-		inode->i_mode = S_IFREG | f->mode;
-		simple_inode_init_ts(inode);
-#ifdef __SAFE_C__
-		libfs_set_inode_tree_fops(inode, f);
-#else
-		inode->i_fop = f->ops;
-#endif
-		inode->i_ino = i;
-		d_make_persistent(dentry, inode);
-		dput(dentry);
+		libfs_make_tree_persistent(dentry, f, i);
 	}
 #else
 	for (i = 0; !files->name || files->name[0]; i++, files++) {
@@ -1868,11 +1905,9 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		dentry = d_alloc_name(s->s_root, files->name);
 		if (!dentry)
 			return -ENOMEM;
-		inode = new_inode(s);
-		if (!inode) {
-			dput(dentry);
+		inode = libfs_new_tree_inode(dentry);
+		if (!inode)
 			return -ENOMEM;
-		}
 		inode->i_mode = S_IFREG | files->mode;
 		simple_inode_init_ts(inode);
 		inode->i_fop = files->ops;
@@ -2546,6 +2581,7 @@ int simple_fsync_noflush(struct file *file, loff_t start, loff_t end,
 		return err;
 
 #ifdef __SAFE_C__
+	inode = libfs_file_mapping_host(file);
 	if (!(libfs_inode_state_read_once(inode) &
 			(I_DIRTY_ALL | I_SYNC | I_METADATA_WRITEBACK)))
 		goto out;
@@ -2596,7 +2632,7 @@ int simple_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 	if (err)
 		return err;
 #ifdef __SAFE_C__
-	return libfs_flush_inode_bdev(inode);
+	return libfs_flush_inode_bdev(libfs_file_mapping_host(file));
 #else
 	return blkdev_issue_flush(inode->i_sb->s_bdev);
 #endif

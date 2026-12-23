@@ -198,7 +198,7 @@ void synaptics_reset(struct psmouse *psmouse)
     defined(CONFIG_MOUSE_PS2_SYNAPTICS_SMBUS)
 
 /* This list has been kindly provided by Synaptics. */
-static const char * const topbuttonpad_pnp_ids[] = {
+static const char *__safec_nullable const topbuttonpad_pnp_ids[] = {
 	"LEN0017",
 	"LEN0018",
 	"LEN0019",
@@ -280,7 +280,7 @@ static const char * const smbus_pnp_ids[] = {
 };
 #endif
 
-static const char * const forcepad_pnp_ids[] = {
+static const char *__safec_nullable const forcepad_pnp_ids[] = {
 	"SYN300D",
 	"SYN3014",
 	NULL
@@ -544,7 +544,7 @@ __unsafe static bool cr48_profile_sensor;
 
 #define ANY_BOARD_ID 0
 struct min_max_quirk {
-	const char *__null_terminated _Unchecked pnp_ids[7];
+	const char *__null_terminated _Unchecked __safec_nullable pnp_ids[7];
 	struct {
 		u32 min, max;
 	} board_id;

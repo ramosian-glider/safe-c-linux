@@ -240,28 +240,32 @@ again:
 
 	x86_inc_perf_irq_stat();
 
-	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
-		struct perf_event *event;
-		u64 last_period;
-		bool active;
+	{
+		unsigned long status_mask = status;
 
-		handled++;
+		for_each_set_bit(bit, &status_mask, X86_PMC_IDX_MAX) {
+			struct perf_event *event;
+			u64 last_period;
+			bool active;
 
-		__unsafe { active = test_bit(bit, cpuc->active_mask); }
-		if (!active)
-			continue;
+			handled++;
 
-		__unsafe { event = cpuc->events[bit]; }
-		if (!event)
-			continue;
+			__unsafe { active = test_bit(bit, cpuc->active_mask); }
+			if (!active)
+				continue;
 
-		last_period = event->hw.last_period;
-		if (!intel_pmu_save_and_restart(event))
-			continue;
+			__unsafe { event = cpuc->events[bit]; }
+			if (!event)
+				continue;
 
-		x86_perf_sample_data_init(&data, 0, last_period);
+			last_period = event->hw.last_period;
+			if (!intel_pmu_save_and_restart(event))
+				continue;
 
-		perf_event_overflow(event, &data, regs);
+			x86_perf_sample_data_init(&data, 0, last_period);
+
+			perf_event_overflow(event, &data, regs);
+		}
 	}
 
 	/*
@@ -289,7 +293,7 @@ PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[6];
+	struct attribute *_Unchecked __safec_nullable attrs[6];
 } intel_knc_formats_attr = {
 	{
 		&format_attr_event.attr,

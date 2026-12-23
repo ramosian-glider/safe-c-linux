@@ -235,13 +235,13 @@ __safec_initrd_data_bidi(const u8 *__safec_bidi_indexable hdr, u32 raw_size)
 	return __unsafe_forge_bidi_indexable(char *, hdr - raw_size, raw_size);
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 __safec_copy_boot_cmdline(char *__safec_sized_by(sz) dst, size_t sz)
 {
 	strscpy(dst, __unsafe_forge_null_terminated(const char *, boot_command_line), sz);
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 __safec_print_linux_banner(void)
 {
 	pr_notice("%s", __unsafe_forge_null_terminated(const char *, linux_banner));
@@ -310,17 +310,17 @@ static const char *panic_later, *panic_param;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static bool __init obsolete_checksetup(char *line)
+__unsafe static __always_inline bool obsolete_checksetup_impl(char *line)
 {
 	bool had_early_param = false;
 	const struct obs_kernel_param *__bidi_indexable p;
 	const struct obs_kernel_param *__bidi_indexable end;
 	const char *__null_terminated line_nt;
 	char *__bidi_indexable line_buf;
-	size_t total = (size_t)__setup_end - (size_t)__setup_start;
+	size_t total = (size_t)&__setup_end - (size_t)&__setup_start;
 
 	p = __unsafe_forge_bidi_indexable(
-		const struct obs_kernel_param *, __setup_start, total);
+		const struct obs_kernel_param *, &__setup_start, total);
 	end = p + total / sizeof(*p);
 	line_nt = __unsafe_forge_null_terminated(const char *, line);
 	line_buf = __unsafe_forge_bidi_indexable(char *, line,
@@ -338,6 +338,11 @@ __unsafe static bool __init obsolete_checksetup(char *line)
 	} while (p < end);
 
 	return had_early_param;
+}
+
+static bool __init obsolete_checksetup(char *line)
+{
+	return obsolete_checksetup_impl(line);
 }
 #else
 static bool __init obsolete_checksetup(char *line)
@@ -700,8 +705,8 @@ bool __init cmdline_has_extra_options(void)
 
 /* Change NUL term back to "=", to make "param" the whole string. */
 #ifdef __SAFE_C__
-__unsafe static void __init repair_env_string(char *param,
-					      char *_Unchecked __safec_nullable val)
+__unsafe static __always_inline void
+repair_env_string_impl(char *param, char *_Unchecked __safec_nullable val)
 {
 	if (val) {
 		const char *p_nt = __unsafe_forge_null_terminated(const char *, param);
@@ -721,6 +726,12 @@ __unsafe static void __init repair_env_string(char *param,
 		} else
 			BUG();
 	}
+}
+
+static void __init repair_env_string(char *param,
+				     char *_Unchecked __safec_nullable val)
+{
+	repair_env_string_impl(param, val);
 }
 #else
 static void __init repair_env_string(char *param, char *val)
@@ -897,7 +908,7 @@ static inline void smp_prepare_cpus(unsigned int maxcpus) { }
  * store reference of name/value for future reference.
  */
 #ifdef __SAFE_C__
-__unsafe static void __init setup_command_line(char *command_line)
+__unsafe static __always_inline void setup_command_line_impl(char *command_line)
 {
 	size_t slen, clen, xlen = 0, ilen = 0;
 	const char *extra_nt = extra_command_line ?
@@ -956,6 +967,11 @@ __unsafe static void __init setup_command_line(char *command_line)
 	__safec_saved_command_line.ptr = __unsafe_forge_null_terminated(char *__safec_nullable, saved_buf);
 	static_command_line = __unsafe_forge_single(char *__safec_nullable, static_buf);
 	saved_command_line_len = saved_command_line ? strlen(saved_command_line) : 0;
+}
+
+static void __init setup_command_line(char *command_line)
+{
+	setup_command_line_impl(command_line);
 }
 #else
 static void __init setup_command_line(char *command_line)
@@ -1027,7 +1043,7 @@ static void __init setup_command_line(char *command_line)
 __unsafe static __initdata DECLARE_COMPLETION(kthreadd_done);
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_pin_boot_task(int pid)
+__unsafe static __always_inline void safec_pin_boot_task_impl(int pid)
 {
 	struct task_struct *__safec_nullable tsk;
 
@@ -1039,14 +1055,24 @@ __unsafe static void __init safec_pin_boot_task(int pid)
 	set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
 	rcu_read_unlock();
 }
+
+static void __init safec_pin_boot_task(int pid)
+{
+	safec_pin_boot_task_impl(pid);
+}
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_set_kthreadd_task(int pid)
+__unsafe static __always_inline void safec_set_kthreadd_task_impl(int pid)
 {
 	rcu_read_lock();
 	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
 	rcu_read_unlock();
+}
+
+static void __init safec_set_kthreadd_task(int pid)
+{
+	safec_set_kthreadd_task_impl(pid);
 }
 #endif
 
@@ -1119,13 +1145,14 @@ noinline void __ref __noreturn rest_init(void)
 
 /* Check for early params. */
 #ifdef __SAFE_C__
-__unsafe static int __init do_early_param(char *param, char *_Unchecked __safec_nullable val,
-					  const char *unused, void *_Unchecked __safec_nullable arg)
+__unsafe static __always_inline int
+do_early_param_impl(char *param, char *_Unchecked __safec_nullable val,
+		    const char *unused, void *_Unchecked __safec_nullable arg)
 {
-	size_t total = (size_t)__setup_end - (size_t)__setup_start;
+	size_t total = (size_t)&__setup_end - (size_t)&__setup_start;
 	const struct obs_kernel_param *__bidi_indexable p =
 		__unsafe_forge_bidi_indexable(
-			const struct obs_kernel_param *, __setup_start, total);
+			const struct obs_kernel_param *, &__setup_start, total);
 	const struct obs_kernel_param *__bidi_indexable end =
 		p + total / sizeof(*p);
 	const char *param_nt = __unsafe_forge_null_terminated(const char *, param);
@@ -1138,6 +1165,12 @@ __unsafe static int __init do_early_param(char *param, char *_Unchecked __safec_
 	}
 	/* We accept everything at this stage. */
 	return 0;
+}
+
+static int __init do_early_param(char *param, char *_Unchecked __safec_nullable val,
+				 const char *unused, void *_Unchecked __safec_nullable arg)
+{
+	return do_early_param_impl(param, val, unused, arg);
 }
 #else
 static int __init do_early_param(char *param, char *_Unchecked __safec_nullable val,
@@ -1268,7 +1301,7 @@ early_param("randomize_kstack_offset", early_randomize_kstack_offset);
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_log_unknown_bootoptions(size_t len)
+__unsafe static __always_inline void safec_log_unknown_bootoptions_impl(size_t len)
 {
 	void *__single __safec_nullable unknown_options;
 	char *__bidi_indexable buf;
@@ -1294,6 +1327,11 @@ __unsafe static void __init safec_log_unknown_bootoptions(size_t len)
 	pr_notice("Unknown kernel command line parameters \"%s\", will be passed to user space.\n",
 		  __unsafe_forge_null_terminated(const char *, &buf[1]));
 	memblock_free(unknown_options, len);
+}
+
+static void __init safec_log_unknown_bootoptions(size_t len)
+{
+	safec_log_unknown_bootoptions_impl(len);
 }
 #endif
 
@@ -1420,8 +1458,8 @@ static void __init early_numa_node_init(void)
  *   Kernel command line: lazy dog."
  */
 #ifdef __SAFE_C__
-__unsafe static void __init safec_wrap_kernel_cmdline(const char *__null_terminated cmdline,
-						      size_t len)
+__unsafe static __always_inline void
+safec_wrap_kernel_cmdline_impl(const char *__null_terminated cmdline, size_t len)
 {
 	const char *__bidi_indexable base = __unsafe_null_terminated_to_indexable(cmdline);
 	while (len > IDEAL_CMDLINE_LEN) {
@@ -1472,6 +1510,12 @@ __unsafe static void __init safec_wrap_kernel_cmdline(const char *__null_termina
 	if (len)
 		pr_notice("%s%s\n", KERNEL_CMDLINE_PREFIX,
 			  __unsafe_forge_null_terminated(const char *, base));
+}
+
+static void __init safec_wrap_kernel_cmdline(const char *__null_terminated cmdline,
+					     size_t len)
+{
+	safec_wrap_kernel_cmdline_impl(cmdline, len);
 }
 #endif
 
@@ -1548,20 +1592,27 @@ static char *_Static __init safec_setup_arch_cmdline(char *cmdline)
 	__unsafe { return cl; }
 }
 
-__unsafe static char *_Static __safec_nullable __init safec_parse_boot_args(void)
+__unsafe static __always_inline char *_Static __safec_nullable
+safec_parse_boot_args_impl(void)
 {
-	size_t nparams = (size_t)(__stop___param - __start___param);
+	size_t nparams = ((uintptr_t)&__stop___param -
+			  (uintptr_t)&__start___param) / sizeof(struct kernel_param);
 	const struct kernel_param *__bidi_indexable kparams =
 		__unsafe_forge_bidi_indexable(const struct kernel_param *,
-					      __start___param,
+					      &__start___param,
 					      nparams * sizeof(*kparams));
 	return parse_args("Booting kernel",
 			  static_command_line, kparams,
 			  nparams, -1, -1, NULL, &unknown_bootoption);
 }
 
+static char *_Static __safec_nullable __init safec_parse_boot_args(void)
+{
+	return safec_parse_boot_args_impl();
+}
+
 #ifdef CONFIG_BLK_DEV_INITRD
-__unsafe static void __init safec_check_initrd_pfn(void)
+__unsafe static __always_inline void safec_check_initrd_pfn_impl(void)
 {
 	if (initrd_start && !initrd_below_start_ok &&
 	    page_to_pfn(virt_to_page((void *)initrd_start)) < min_low_pfn) {
@@ -1570,6 +1621,11 @@ __unsafe static void __init safec_check_initrd_pfn(void)
 			min_low_pfn);
 		initrd_start = 0;
 	}
+}
+
+static void __init safec_check_initrd_pfn(void)
+{
+	safec_check_initrd_pfn_impl();
 }
 #endif
 #endif
@@ -1927,8 +1983,8 @@ static bool __init_or_module initcall_blacklisted(initcall_t fn)
 #endif
 __setup("initcall_blacklist=", initcall_blacklist);
 
-__unsafe static __init_or_module void
-trace_initcall_start_cb(void *data, initcall_t fn)
+__unsafe static __always_inline void
+trace_initcall_start_cb_impl(void *data, initcall_t fn)
 {
 	ktime_t *__single calltime = data;
 
@@ -1936,8 +1992,14 @@ trace_initcall_start_cb(void *data, initcall_t fn)
 	*calltime = ktime_get();
 }
 
-__unsafe static __init_or_module void
-trace_initcall_finish_cb(void *data, initcall_t fn, int ret)
+static __init_or_module void
+trace_initcall_start_cb(void *data, initcall_t fn)
+{
+	trace_initcall_start_cb_impl(data, fn);
+}
+
+__unsafe static __always_inline void
+trace_initcall_finish_cb_impl(void *data, initcall_t fn, int ret)
 {
 	ktime_t rettime;
 	ktime_t *__single calltime = data;
@@ -1945,6 +2007,12 @@ trace_initcall_finish_cb(void *data, initcall_t fn, int ret)
 	rettime = ktime_get();
 	printk(KERN_DEBUG "initcall %pS returned %d after %lld usecs\n",
 		 fn, ret, (unsigned long long)ktime_us_delta(rettime, *calltime));
+}
+
+static __init_or_module void
+trace_initcall_finish_cb(void *data, initcall_t fn, int ret)
+{
+	trace_initcall_finish_cb_impl(data, fn, ret);
 }
 
 static __init_or_module void
@@ -2048,20 +2116,18 @@ static const char *const initcall_level_names[] __initconst = {
 };
 
 #ifdef __SAFE_C__
-static __init initcall_entry_t *_Unchecked initcall_level_entry(int level)
+__unsafe static __always_inline initcall_entry_t *_Unchecked initcall_level_entry(int level)
 {
-	__unsafe {
-		switch (level) {
-		case 0: return __initcall0_start;
-		case 1: return __initcall1_start;
-		case 2: return __initcall2_start;
-		case 3: return __initcall3_start;
-		case 4: return __initcall4_start;
-		case 5: return __initcall5_start;
-		case 6: return __initcall6_start;
-		case 7: return __initcall7_start;
-		default: return __initcall_end;
-		}
+	switch (level) {
+	case 0: return (initcall_entry_t *)&__initcall0_start;
+	case 1: return (initcall_entry_t *)&__initcall1_start;
+	case 2: return (initcall_entry_t *)&__initcall2_start;
+	case 3: return (initcall_entry_t *)&__initcall3_start;
+	case 4: return (initcall_entry_t *)&__initcall4_start;
+	case 5: return (initcall_entry_t *)&__initcall5_start;
+	case 6: return (initcall_entry_t *)&__initcall6_start;
+	case 7: return (initcall_entry_t *)&__initcall7_start;
+	default: return (initcall_entry_t *)&__initcall_end;
 	}
 }
 #endif
@@ -2073,12 +2139,13 @@ static int __init ignore_unknown_bootoption(char *param, char *_Unchecked __safe
 }
 
 #ifdef __SAFE_C__
-__unsafe static void __init do_initcall_level(int level, char *command_line)
+__unsafe static __always_inline void do_initcall_level_impl(int level, char *command_line)
 {
-	size_t nparams = (size_t)(__stop___param - __start___param);
+	size_t nparams = ((uintptr_t)&__stop___param -
+			  (uintptr_t)&__start___param) / sizeof(struct kernel_param);
 	const struct kernel_param *__bidi_indexable kparams =
 		__unsafe_forge_bidi_indexable(const struct kernel_param *,
-					      __start___param,
+					      &__start___param,
 					      nparams * sizeof(*kparams));
 	initcall_entry_t *_Unchecked fn = initcall_level_entry(level);
 	initcall_entry_t *_Unchecked end = initcall_level_entry(level + 1);
@@ -2096,6 +2163,11 @@ __unsafe static void __init do_initcall_level(int level, char *command_line)
 	do_trace_initcall_level(initcall_level_names[level]);
 	for (size_t i = 0; i < count; i++)
 		do_one_initcall(initcall_from_entry(&entries[i]));
+}
+
+static void __init do_initcall_level(int level, char *command_line)
+{
+	do_initcall_level_impl(level, command_line);
 }
 #else
 static void __init do_initcall_level(int level, char *command_line)
@@ -2115,14 +2187,14 @@ static void __init do_initcall_level(int level, char *command_line)
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static char *__safec_bidi_indexable __safec_nullable _Owned __init
+__unsafe static __always_inline char *__safec_bidi_indexable __safec_nullable _Owned
 safec_alloc_initcall_cmdline(size_t len)
 {
 	return __unsafe_forge_bidi_indexable(char *__safec_nullable,
 					     kzalloc(len, GFP_KERNEL), len);
 }
 
-__unsafe static void __init safec_free_initcall_cmdline(char *_Owned p)
+__unsafe static __always_inline void safec_free_initcall_cmdline(char *_Owned p)
 {
 	kfree(p);
 }
@@ -2186,18 +2258,23 @@ static void __init do_basic_setup(void)
 }
 
 #ifdef __SAFE_C__
-__unsafe static void __init do_pre_smp_initcalls(void)
+__unsafe static __always_inline void do_pre_smp_initcalls_impl(void)
 {
-	size_t bytes = (uintptr_t)__initcall0_start > (uintptr_t)__initcall_start ?
-		(size_t)((uintptr_t)__initcall0_start - (uintptr_t)__initcall_start) : 0;
+	size_t bytes = (uintptr_t)&__initcall0_start > (uintptr_t)&__initcall_start ?
+		(size_t)((uintptr_t)&__initcall0_start - (uintptr_t)&__initcall_start) : 0;
 	initcall_entry_t *__bidi_indexable entries =
 		__unsafe_forge_bidi_indexable(initcall_entry_t *,
-					      __initcall_start, bytes);
+					      &__initcall_start, bytes);
 	size_t count = bytes / sizeof(*entries);
 
 	do_trace_initcall_level("early");
 	for (size_t i = 0; i < count; i++)
 		do_one_initcall(initcall_from_entry(&entries[i]));
+}
+
+static void __init do_pre_smp_initcalls(void)
+{
+	do_pre_smp_initcalls_impl();
 }
 #else
 static void __init do_pre_smp_initcalls(void)
@@ -2403,9 +2480,14 @@ void __init console_on_rootfs(void)
 }
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_set_cad_pid(void)
+__unsafe static __always_inline void safec_set_cad_pid_impl(void)
 {
 	rcu_assign_pointer(cad_pid, get_pid(task_pid(current)));
+}
+
+static void __init safec_set_cad_pid(void)
+{
+	safec_set_cad_pid_impl();
 }
 #endif
 

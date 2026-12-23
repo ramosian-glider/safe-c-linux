@@ -700,7 +700,7 @@ struct safec_fork_kmem_cache_box {
 	struct kmem_cache *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_fork_kmem_cache_box __safec_sighand_cachep_box __ro_after_init;
-__asm__(".globl sighand_cachep\n\t.set sighand_cachep, __safec_sighand_cachep_box");
+__unsafe __asm__(".globl sighand_cachep\n\t.set sighand_cachep, __safec_sighand_cachep_box");
 #define sighand_cachep (__safec_sighand_cachep_box.ptr)
 #else
 struct kmem_cache *__safec_nullable sighand_cachep __ro_after_init;
@@ -716,7 +716,7 @@ struct kmem_cache *__safec_nullable files_cachep;
 /* SLAB cache for fs_struct structures (tsk->fs) */
 #ifdef __SAFE_C__
 __unsafe struct safec_fork_kmem_cache_box __safec_fs_cachep_box __ro_after_init;
-__asm__(".globl fs_cachep\n\t.set fs_cachep, __safec_fs_cachep_box");
+__unsafe __asm__(".globl fs_cachep\n\t.set fs_cachep, __safec_fs_cachep_box");
 #define fs_cachep (__safec_fs_cachep_box.ptr)
 #else
 struct kmem_cache *__safec_nullable fs_cachep __ro_after_init;
@@ -808,7 +808,13 @@ void free_task(struct task_struct *tsk)
 	if (tsk->flags & PF_KTHREAD)
 		free_kthread_struct(tsk);
 	bpf_task_storage_free(tsk);
-	put_task_exec_state(rcu_access_pointer(tsk->exec_state));
+	{
+		struct task_exec_state *__safec_nullable exec_state =
+			rcu_access_pointer(tsk->exec_state);
+
+		if (exec_state)
+			put_task_exec_state(exec_state);
+	}
 	free_task_struct(tsk);
 }
 EXPORT_SYMBOL(free_task);
@@ -3703,8 +3709,13 @@ int ksys_unshare(unsigned long unshare_flags)
 
 		if (new_fs) {
 			new_fs = switch_fs_struct(new_fs);
-			if (new_fs)
-				free_fs_struct(no_free_ptr(new_fs));
+			if (new_fs) {
+				struct fs_struct *__safec_nullable old_fs =
+					no_free_ptr(new_fs);
+
+				if (old_fs)
+					free_fs_struct(old_fs);
+			}
 		}
 
 		if (new_nsproxy) {
@@ -3712,8 +3723,13 @@ int ksys_unshare(unsigned long unshare_flags)
 			new_nsproxy = NULL;
 		}
 
-		if (new_fd)
-			switch_files_struct(current, no_free_ptr(new_fd));
+		if (new_fd) {
+			struct files_struct *__safec_nullable fd =
+				no_free_ptr(new_fd);
+
+			if (fd)
+				switch_files_struct(current, fd);
+		}
 
 		if (new_cred) {
 			/* Install the new user namespace */

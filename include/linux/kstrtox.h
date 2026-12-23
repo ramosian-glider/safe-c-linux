@@ -34,10 +34,15 @@ static inline int __must_check kstrtoul(const char *__safec_noescape s, unsigned
 	 * __builtin_types_compatible_p(unsigned long, unsigned long long) = 0.
 	 */
 	if (sizeof(unsigned long) == sizeof(unsigned long long) &&
-	    __alignof__(unsigned long) == __alignof__(unsigned long long))
-		return kstrtoull(s, base, (unsigned long long *)res);
-	else
+	    __alignof__(unsigned long) == __alignof__(unsigned long long)) {
+		unsigned long long __res = 0;
+		int __ret = kstrtoull(s, base, &__res);
+		if (!__ret)
+			*res = __res;
+		return __ret;
+	} else {
 		return _kstrtoul(s, base, res);
+	}
 }
 
 /**
@@ -62,10 +67,15 @@ static inline int __must_check kstrtol(const char *__safec_noescape s, unsigned 
 	 * __builtin_types_compatible_p(long, long long) = 0.
 	 */
 	if (sizeof(long) == sizeof(long long) &&
-	    __alignof__(long) == __alignof__(long long))
-		return kstrtoll(s, base, (long long *)res);
-	else
+	    __alignof__(long) == __alignof__(long long)) {
+		long long __res = 0;
+		int __ret = kstrtoll(s, base, &__res);
+		if (!__ret)
+			*res = __res;
+		return __ret;
+	} else {
 		return _kstrtol(s, base, res);
+	}
 }
 
 int __must_check kstrtouint(const char *__safec_noescape s, unsigned int base, unsigned int *res);

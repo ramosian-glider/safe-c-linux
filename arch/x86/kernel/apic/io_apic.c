@@ -1430,7 +1430,7 @@ static void __init print_IO_APIC(int ioapic_idx)
 	io_apic_print_entries(ioapic_idx, reg_01.bits.entries);
 }
 
-__unsafe static void __init ioapic_debug_print_irq_pins(unsigned int irq)
+__unsafe static __always_inline void ioapic_debug_print_irq_pins(unsigned int irq)
 {
 	struct irq_pin_list *entry;
 	struct irq_chip *chip;
@@ -2302,7 +2302,7 @@ static int __init mp_alloc_timer_irq(int ioapic, int pin)
 	return ret;
 }
 
-__unsafe static void __init replace_pin_at_irq_node(struct mp_chip_data *data, int node,
+__unsafe static __always_inline void replace_pin_at_irq_node(struct mp_chip_data *data, int node,
 							    int oldapic, int oldpin,
 							    int newapic, int newpin)
 {
@@ -2326,7 +2326,7 @@ __unsafe static void __init replace_pin_at_irq_node(struct mp_chip_data *data, i
  * is so screwy.  Thanks to Brian Perkins for testing/hacking this beast
  * fanatically on his truly buggy board.
  */
-__unsafe static inline void __init check_timer(void)
+__unsafe static __always_inline void check_timer(void)
 {
 	struct irq_data *__safec_nullable irq_data = irq_get_irq_data(0);
 	struct mp_chip_data *__single __safec_nullable data;
@@ -2813,7 +2813,7 @@ static int io_apic_get_version(int ioapic)
 
 __unsafe static bool ioapic_resources_ready;
 
-__unsafe static void __init ioapic_setup_resources(void)
+__unsafe static __always_inline void ioapic_setup_resources(void)
 {
 	struct resource *__safec_bidi_indexable res;
 	unsigned long n;
@@ -2865,7 +2865,7 @@ static void io_apic_set_fixmap(enum fixed_addresses idx, phys_addr_t phys)
 	__set_fixmap(idx, phys, flags);
 }
 
-__unsafe static void __init ioapic_set_iomem_res_range(int idx, unsigned long ioapic_phys)
+__unsafe static __always_inline void ioapic_set_iomem_res_range(int idx, unsigned long ioapic_phys)
 {
 	if (ioapics[idx].iomem_res) {
 		ioapics[idx].iomem_res->start = ioapic_phys;

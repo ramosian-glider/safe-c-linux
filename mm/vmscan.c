@@ -1339,19 +1339,40 @@ __vmscan_mapping_unlock_i(struct address_space *mapping, bool shrink_check)
  * Same as remove_mapping, but if the folio is removed from the mapping, it
  * gets returned with a refcount of 0.
  */
-static int __remove_mapping(struct address_space *mapping, struct folio *folio,
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__vmscan_del_swap_cache_raw(unsigned long ci_raw, struct folio *folio,
+			    swp_entry_t swap, void *__safec_nullable shadow)
+{
+	struct swap_cluster_info *ci =
+		__unsafe_forge_single(struct swap_cluster_info *, ci_raw);
+	__vmscan_swap_cache_del_folio(ci, folio, swap, shadow, true);
+	swap_cluster_unlock_irq(ci);
+}
+
+__unsafe static int __remove_mapping(struct address_space *mapping,
+#else
+static int __remove_mapping(struct address_space *mapping,
+#endif
+			    struct folio *folio,
 			    bool reclaimed,
 			    struct mem_cgroup *_Unchecked __safec_nullable target_memcg)
 {
 	int refcount;
 	void *__single __safec_nullable shadow = NULL;
 	struct swap_cluster_info *ci = NULL;
+#ifdef __SAFE_C__
+	unsigned long ci_raw = 0;
+#endif
 
 	__vmscan_bug_on(!folio_test_locked(folio));
 	__vmscan_bug_on(mapping != folio_mapping(folio));
 
 	if (folio_test_swapcache(folio)) {
 		ci = swap_cluster_get_and_lock_irq(folio);
+#ifdef __SAFE_C__
+		ci_raw = (unsigned long)ci;
+#endif
 	} else {
 		__vmscan_mapping_lock_i(mapping);
 	}
@@ -1396,11 +1417,16 @@ static int __remove_mapping(struct address_space *mapping, struct folio *folio,
 		if (reclaimed && !mapping_exiting(mapping))
 			shadow = __vmscan_workingset_eviction(folio,
 							      target_memcg);
+#ifdef __SAFE_C__
+		if (ci_raw)
+			__vmscan_del_swap_cache_raw(ci_raw, folio, swap, shadow);
+#else
 		if (ci) {
 			__vmscan_swap_cache_del_folio(ci, folio, swap, shadow,
 						      true);
 			swap_cluster_unlock_irq(ci);
 		}
+#endif
 	} else {
 		struct __vmscan_free_folio_cb free_folio;
 
@@ -1627,6 +1653,16 @@ static enum folio_references folio_check_references(struct folio *folio,
 }
 
 /* Check if a folio is dirty or under writeback */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__vmscan_mapping_dirty_wb_wrap(struct folio *folio, bool *dirty, bool *writeback)
+{
+	struct address_space *mapping = folio_mapping(folio);
+
+	__vmscan_mapping_dirty_writeback(mapping, folio, dirty, writeback);
+}
+#endif
+
 static void folio_check_dirty_writeback(struct folio *folio,
 				       bool *dirty, bool *writeback)
 {
@@ -1654,7 +1690,11 @@ static void folio_check_dirty_writeback(struct folio *folio,
 		return;
 
 	mapping = folio_mapping(folio);
+#ifdef __SAFE_C__
+	__vmscan_mapping_dirty_wb_wrap(folio, dirty, writeback);
+#else
 	__vmscan_mapping_dirty_writeback(mapping, folio, dirty, writeback);
+#endif
 }
 
 static struct folio *__safec_nullable alloc_demote_folio(struct folio *src,
@@ -1738,6 +1778,17 @@ static bool may_enter_fs(struct folio *folio, gfp_t gfp_mask)
 /*
  * shrink_folio_list() returns the number of reclaimed pages
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__vmscan_remove_mapping_folio(struct folio *folio, struct scan_control *sc)
+{
+	struct address_space *mapping = folio_mapping(folio);
+
+	return mapping && __remove_mapping(mapping, folio, true,
+					   __vmscan_sc_target_memcg(sc));
+}
+#endif
+
 static unsigned int shrink_folio_list(struct list_head *folio_list,
 		struct pglist_data *pgdat, struct scan_control *sc,
 		struct reclaim_stat *stat, bool ignore_references,
@@ -1880,9 +1931,9 @@ retry:
 			/* Case 2 above */
 			} else if (writeback_throttling_sane(sc) ||
 			    !folio_test_reclaim(folio) ||
-			    !may_enter_fs(folio, sc->gfp_mask) ||
 			    (mapping &&
-			     mapping_writeback_may_deadlock_on_reclaim(mapping))) {
+			     mapping_writeback_may_deadlock_on_reclaim(mapping)) ||
+			    !may_enter_fs(folio, sc->gfp_mask)) {
 				/*
 				 * This is slightly racy -
 				 * folio_end_writeback() might have
@@ -2082,6 +2133,7 @@ retry:
 			if (!sc->may_writepage)
 				goto keep_locked;
 
+			mapping = folio_mapping(folio);
 			switch (__vmscan_pageout(&ctx, mapping, folio, folio_list)) {
 			case PAGE_KEEP:
 				goto keep_locked;
@@ -2148,6 +2200,7 @@ retry:
 		if (folio_needs_release(folio)) {
 			if (!filemap_release_folio(folio, sc->gfp_mask))
 				goto activate_locked;
+			mapping = folio_mapping(folio);
 			if (!mapping && folio_ref_count(folio) == 1) {
 				folio_unlock(folio);
 				if (folio_put_testzero(folio))
@@ -2180,9 +2233,17 @@ retry:
 			 */
 			count_vm_events(PGLAZYFREED, nr_pages);
 			count_memcg_folio_events(folio, PGLAZYFREED, nr_pages);
-		} else if (!mapping || !__remove_mapping(mapping, folio, true,
-							 __vmscan_sc_target_memcg(sc)))
-			goto keep_locked;
+		} else {
+#ifdef __SAFE_C__
+			if (!__vmscan_remove_mapping_folio(folio, sc))
+				goto keep_locked;
+#else
+			mapping = folio_mapping(folio);
+			if (!mapping || !__remove_mapping(mapping, folio, true,
+							  __vmscan_sc_target_memcg(sc)))
+				goto keep_locked;
+#endif
+		}
 
 		folio_unlock(folio);
 free_it:
@@ -2357,6 +2418,14 @@ static __always_inline void update_lru_sizes(struct lruvec *lruvec,
  *
  * returns how many pages were moved onto *@dst.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__vmscan_prefetchw_prev(struct list_head *src)
+{
+	prefetchw_prev_lru_folio(lru_to_folio(src), src);
+}
+#endif
+
 static unsigned long isolate_lru_folios(unsigned long nr_to_scan,
 		struct lruvec *lruvec, struct list_head *dst,
 		unsigned long *nr_scanned, struct scan_control *sc,
@@ -2375,8 +2444,13 @@ static unsigned long isolate_lru_folios(unsigned long nr_to_scan,
 		int move_sel = 0;
 		struct folio *folio;
 
+#ifdef __SAFE_C__
+		__vmscan_prefetchw_prev(src);
+		folio = lru_to_folio(src);
+#else
 		folio = lru_to_folio(src);
 		prefetchw_prev_lru_folio(folio, src);
+#endif
 
 		nr_pages = folio_nr_pages(folio);
 		total_scan += nr_pages;
@@ -8988,8 +9062,44 @@ int user_proactive_reclaim(char *buf,
  * lru list, moves it to the appropriate evictable lru list. This function
  * should be only used for lru folios.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__vmscan_check_move_unevictable_impl(struct folio_batch *fbatch)
+{
+	struct lruvec *lruvec = NULL;
+	int pgscanned = 0;
+	int pgrescued = 0;
+	int i;
+
+	for (i = 0; i < fbatch->nr; i++) {
+		struct folio *folio = fbatch->folios[i];
+		int nr_pages = folio_nr_pages(folio);
+
+		pgscanned += nr_pages;
+		if (!folio_test_clear_lru(folio))
+			continue;
+
+		lruvec = __vmscan_folio_lruvec_relock_irq(folio, lruvec);
+		if (__vmscan_rescue_unevictable_folio(lruvec, folio))
+			pgrescued += nr_pages;
+		folio_set_lru(folio);
+	}
+
+	if (lruvec) {
+		__count_vm_events(UNEVICTABLE_PGRESCUED, pgrescued);
+		__count_vm_events(UNEVICTABLE_PGSCANNED, pgscanned);
+		lruvec_unlock_irq(lruvec);
+	} else if (pgscanned) {
+		count_vm_events(UNEVICTABLE_PGSCANNED, pgscanned);
+	}
+}
+#endif
+
 void check_move_unevictable_folios(struct folio_batch *fbatch)
 {
+#ifdef __SAFE_C__
+	__vmscan_check_move_unevictable_impl(fbatch);
+#else
 	struct lruvec *lruvec = NULL;
 	int pgscanned = 0;
 	int pgrescued = 0;
@@ -9018,6 +9128,7 @@ void check_move_unevictable_folios(struct folio_batch *fbatch)
 	} else if (pgscanned) {
 		count_vm_events(UNEVICTABLE_PGSCANNED, pgscanned);
 	}
+#endif
 }
 EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
 

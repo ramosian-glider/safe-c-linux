@@ -68,7 +68,7 @@ PMU_EVENT_GROUP(events, ptsc);
 PMU_EVENT_GROUP(events, irperf);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[4];
+	const struct attribute *_Unchecked __safec_nullable attrs[4];
 } attrs_therm = {
 	{
 		&attr_therm.attr.attr,
@@ -95,7 +95,7 @@ __unsafe static struct perf_msr msr[] = {
 };
 
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } events_attrs = {
 	{
 		&attr_tsc.attr.attr,
@@ -112,7 +112,7 @@ PMU_FORMAT_ATTR_SHOW(event, "config:0-63")
 __unsafe static struct device_attribute format_attr_event = __ATTR_RO(event);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } format_attrs = {
 	{
 		&format_attr_event.attr,
@@ -125,7 +125,7 @@ __unsafe static struct attribute_group format_attr_group = {
 };
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[3];
+	const struct attribute_group *_Unchecked __safec_nullable groups[3];
 } attr_groups = {
 	{
 		&events_attr_group,
@@ -135,7 +135,7 @@ __unsafe static struct {
 };
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[8];
+	const struct attribute_group *_Unchecked __safec_nullable groups[8];
 } attr_update = {
 	{
 		&group_aperf,
@@ -259,6 +259,11 @@ __unsafe static struct pmu pmu_msr = {
 	.attr_update	= attr_update.groups,
 };
 
+__unsafe static __always_inline void __safec_register_msr_pmu(void)
+{
+	perf_pmu_register(&pmu_msr, "msr", -1);
+}
+
 static int __init msr_init(void)
 {
 	if (!boot_cpu_has(X86_FEATURE_TSC)) {
@@ -267,7 +272,7 @@ static int __init msr_init(void)
 	}
 
 	msr_mask = perf_msr_probe(msr, PERF_MSR_EVENT_MAX, true, NULL);
-	perf_pmu_register(&pmu_msr, "msr", -1);
+	__safec_register_msr_pmu();
 
 	return 0;
 }

@@ -216,13 +216,10 @@ struct ctl_table_poll {
 };
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 {
 	return __unsafe_forge_single(void *, (unsigned long)atomic_read(&poll->event));
 }
-#pragma clang diagnostic pop
 #else
 static inline void *proc_sys_poll_event(struct ctl_table_poll *poll)
 {

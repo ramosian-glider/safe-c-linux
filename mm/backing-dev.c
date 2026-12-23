@@ -38,7 +38,7 @@ struct __safec_bdi_wq_box {
 	struct workqueue_struct *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_bdi_wq_box __safec_bdi_wq_box;
-__asm__(".globl bdi_wq\n\t.set bdi_wq, __safec_bdi_wq_box");
+__unsafe __asm__(".globl bdi_wq\n\t.set bdi_wq, __safec_bdi_wq_box");
 _Static_assert(sizeof(__safec_bdi_wq_box) == sizeof(struct workqueue_struct *),
 	       "bdi_wq box size mismatch");
 
@@ -521,7 +521,7 @@ __unsafe static DEVICE_ATTR_RW(strict_limit);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[10];
+	const struct attribute *_Unchecked __safec_nullable attrs[10];
 } bdi_dev_attrs_box = {
 	{
 		&dev_attr_read_ahead_kb.attr,
@@ -545,7 +545,7 @@ __unsafe static inline void bdi_bind_dev_attrs(void)
 		(const struct attribute *const *)bdi_dev_attrs_box.attrs;
 }
 
-static const struct attribute_group *const bdi_dev_groups[] = {
+static const struct attribute_group *__safec_nullable const bdi_dev_groups[] = {
 	&bdi_dev_group,
 	NULL,
 };
@@ -1114,9 +1114,19 @@ subsys_initcall(cgwb_init);
 
 #else	/* CONFIG_CGROUP_WRITEBACK */
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int __bdi_wb_init(struct backing_dev_info *bdi,
+						  gfp_t gfp)
+{
+	return wb_init(&bdi->wb, bdi, gfp);
+}
+#else
+#define __bdi_wb_init(bdi, gfp) wb_init(&(bdi)->wb, bdi, gfp)
+#endif
+
 static int cgwb_bdi_init(struct backing_dev_info *bdi)
 {
-	return wb_init(&bdi->wb, bdi, GFP_KERNEL);
+	return __bdi_wb_init(bdi, GFP_KERNEL);
 }
 
 static void cgwb_bdi_unregister(struct backing_dev_info *bdi) { }
@@ -1360,6 +1370,18 @@ __bdi_get_dev_name(struct backing_dev_info *bdi)
 {
 	return __unsafe_forge_null_terminated(const char *, bdi->dev_name);
 }
+__unsafe static __always_inline void
+__bdi_cgwb_and_register_dev(struct backing_dev_info *bdi,
+			    unsigned long dev_raw)
+{
+	struct device *__safec_nullable dev =
+		__unsafe_forge_single(struct device *, dev_raw);
+
+	if (!dev)
+		return;
+	cgwb_bdi_register(bdi);
+	__bdi_register_dev(bdi, dev);
+}
 #endif
 
 int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
@@ -1374,8 +1396,7 @@ int bdi_register_va(struct backing_dev_info *bdi, const char *fmt, va_list args)
 	if (IS_ERR(dev))
 		return PTR_ERR(dev);
 
-	cgwb_bdi_register(bdi);
-	__bdi_register_dev(bdi, dev);
+	__bdi_cgwb_and_register_dev(bdi, (unsigned long)dev);
 #else
 	struct rb_node *parent, **p;
 

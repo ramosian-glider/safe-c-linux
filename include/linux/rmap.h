@@ -279,13 +279,13 @@ static inline void folio_set_large_mapcount(struct folio *folio, int mapcount,
 		struct vm_area_struct *vma)
 {
 	/* Note: mapcounts start at -1. */
-	atomic_set(&folio->_large_mapcount, mapcount - 1);
+	__unsafe { atomic_set(&folio->_large_mapcount, mapcount - 1); }
 }
 
 static inline void folio_add_large_mapcount(struct folio *folio,
 		int diff, struct vm_area_struct *vma)
 {
-	atomic_add(diff, &folio->_large_mapcount);
+	__unsafe { atomic_add(diff, &folio->_large_mapcount); }
 }
 
 static inline int folio_add_return_large_mapcount(struct folio *folio,
@@ -297,7 +297,7 @@ static inline int folio_add_return_large_mapcount(struct folio *folio,
 static inline void folio_sub_large_mapcount(struct folio *folio,
 		int diff, struct vm_area_struct *vma)
 {
-	atomic_sub(diff, &folio->_large_mapcount);
+	__unsafe { atomic_sub(diff, &folio->_large_mapcount); }
 }
 
 static inline int folio_sub_return_large_mapcount(struct folio *folio,
@@ -495,8 +495,10 @@ static inline int hugetlb_try_dup_anon_rmap(struct folio *folio,
 			return -EBUSY;
 		ClearPageAnonExclusive(__rmap_folio_page(folio, 0));
 	}
-	atomic_inc(&folio->_entire_mapcount);
-	atomic_inc(&folio->_large_mapcount);
+	__unsafe {
+		atomic_inc(&folio->_entire_mapcount);
+		atomic_inc(&folio->_large_mapcount);
+	}
 	return 0;
 }
 
@@ -529,16 +531,20 @@ static inline void hugetlb_add_file_rmap(struct folio *folio)
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 	VM_WARN_ON_FOLIO(folio_test_anon(folio), folio);
 
-	atomic_inc(&folio->_entire_mapcount);
-	atomic_inc(&folio->_large_mapcount);
+	__unsafe {
+		atomic_inc(&folio->_entire_mapcount);
+		atomic_inc(&folio->_large_mapcount);
+	}
 }
 
 static inline void hugetlb_remove_rmap(struct folio *folio)
 {
 	VM_WARN_ON_FOLIO(!folio_test_hugetlb(folio), folio);
 
-	atomic_dec(&folio->_entire_mapcount);
-	atomic_dec(&folio->_large_mapcount);
+	__unsafe {
+		atomic_dec(&folio->_entire_mapcount);
+		atomic_dec(&folio->_large_mapcount);
+	}
 }
 
 static __always_inline void __folio_dup_file_rmap(struct folio *folio,
@@ -573,7 +579,7 @@ static __always_inline void __folio_dup_file_rmap(struct folio *folio,
 		break;
 	case PGTABLE_LEVEL_PMD:
 	case PGTABLE_LEVEL_PUD:
-		atomic_inc(&folio->_entire_mapcount);
+		__unsafe { atomic_inc(&folio->_entire_mapcount); }
 		folio_inc_large_mapcount(folio, dst_vma);
 		break;
 	default:
@@ -708,7 +714,7 @@ static __always_inline int __folio_try_dup_anon_rmap(struct folio *folio,
 				return -EBUSY;
 			ClearPageAnonExclusive(page);
 		}
-		atomic_inc(&folio->_entire_mapcount);
+		__unsafe { atomic_inc(&folio->_entire_mapcount); }
 		folio_inc_large_mapcount(folio, dst_vma);
 		break;
 	default:

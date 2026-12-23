@@ -314,6 +314,22 @@ static const struct cpumask *get_irq_affinity(struct platform_device *dev,
  *
  * Return: non-zero interrupt number on success, negative error number on failure.
  */
+__unsafe static __always_inline struct resource *__safec_nullable
+platform_irq_res_acpi(struct platform_device *dev, unsigned int num, int *ret)
+{
+	struct resource *r = platform_get_resource(dev, IORESOURCE_IRQ, num);
+	struct fwnode_handle *fwnode = __dev_fwnode(&dev->dev);
+
+	*ret = 0;
+	if (is_acpi_device_node(fwnode) && r && (r->flags & IORESOURCE_DISABLED)) {
+		acpi_handle __safec_nullable handle = ACPI_HANDLE_FWNODE(fwnode);
+
+		if (handle)
+			*ret = acpi_irq_get(handle, num, r);
+	}
+	return r;
+}
+
 int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 			      const struct cpumask *_Unchecked __safec_nullable *__safec_nullable affinity)
 {
@@ -338,19 +354,9 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
 		}
 	}
 
-	r = platform_get_resource(dev, IORESOURCE_IRQ, num);
-	fwnode = __dev_fwnode(&dev->dev);
-	if (is_acpi_device_node(fwnode)) {
-		if (r && r->flags & IORESOURCE_DISABLED) {
-			acpi_handle __safec_nullable handle = ACPI_HANDLE_FWNODE(fwnode);
-
-			if (handle) {
-				ret = acpi_irq_get(handle, num, r);
-				if (ret)
-					goto out;
-			}
-		}
-	}
+	r = platform_irq_res_acpi(dev, num, &ret);
+	if (ret)
+		goto out;
 
 	/*
 	 * The resources may pass trigger flags to the irqs that need
@@ -1436,11 +1442,12 @@ EXPORT_SYMBOL_GPL(__platform_driver_probe);
  *
  * Returns &struct platform_device pointer on success, or ERR_PTR() on error.
  */
-__unsafe struct platform_device * __init_or_module
-__platform_create_bundle(struct platform_driver *driver,
-			 int (*probe)(struct platform_device *),
-			 struct resource *res, unsigned int n_res,
-			 const void *data, size_t size, struct module *module, const char *mod_name)
+__unsafe static __always_inline struct platform_device *
+platform_create_bundle_impl(struct platform_driver *driver,
+			    int (*probe)(struct platform_device *),
+			    struct resource *res, unsigned int n_res,
+			    const void *data, size_t size,
+			    struct module *module, const char *mod_name)
 {
 	struct platform_device *pdev;
 	int error;
@@ -1476,6 +1483,16 @@ err_pdev_put:
 err_out:
 	return __unsafe_forge_single(struct platform_device *,
 				     ERR_PTR(error));
+}
+
+struct platform_device * __init_or_module
+__platform_create_bundle(struct platform_driver *driver,
+			 int (*probe)(struct platform_device *),
+			 struct resource *res, unsigned int n_res,
+			 const void *data, size_t size, struct module *module, const char *mod_name)
+{
+	return platform_create_bundle_impl(driver, probe, res, n_res,
+					   data, size, module, mod_name);
 }
 EXPORT_SYMBOL_GPL(__platform_create_bundle);
 
@@ -1735,7 +1752,7 @@ __unsafe static DEVICE_ATTR_RO(numa_node);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[3];
+	const struct attribute *_Unchecked __safec_nullable attrs[3];
 } platform_dev_attrs_box = {
 	{
 		&dev_attr_modalias.attr,
@@ -1759,7 +1776,7 @@ __unsafe static struct attribute_group platform_dev_group = {
 	.is_visible = platform_dev_attrs_visible,
 };
 
-static const struct attribute_group *const platform_dev_groups[] = {
+static const struct attribute_group *__safec_nullable const platform_dev_groups[] = {
 	&platform_dev_group,
 	NULL,
 };
@@ -1991,21 +2008,30 @@ void __init early_platform_cleanup(void) { }
 void __weak __init early_platform_cleanup(void) { }
 #endif
 
-int __init platform_bus_init(void)
+__unsafe static __always_inline struct platform_device *
+platform_err_ptr(int error)
 {
-	int error;
+	return __unsafe_forge_single(struct platform_device *, ERR_PTR(error));
+}
 
-	early_platform_cleanup();
-	platform_bind_dev_attrs();
+__unsafe static __always_inline int platform_register_bus_dev(void)
+{
+	int error = device_register(&platform_bus);
 
-	error = device_register(&platform_bus);
 	if (error) {
 		put_device(&platform_bus);
 		return error;
 	}
-	error =  bus_register(&platform_bus_type);
+	error = bus_register(&platform_bus_type);
 	if (error)
 		device_unregister(&platform_bus);
-
 	return error;
+}
+
+int __init platform_bus_init(void)
+{
+	early_platform_cleanup();
+	platform_bind_dev_attrs();
+
+	return platform_register_bus_dev();
 }

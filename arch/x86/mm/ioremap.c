@@ -864,7 +864,7 @@ void __init *early_memremap_decrypted_wp(resource_size_t phys_addr,
 
 __unsafe static pte_t bm_pte[PAGE_SIZE/sizeof(pte_t)] __page_aligned_bss;
 
-__unsafe static inline pmd_t * __init early_ioremap_pmd(unsigned long addr)
+__unsafe static __always_inline pmd_t *early_ioremap_pmd(unsigned long addr)
 {
 	/* Don't assume we're using swapper_pg_dir at this point */
 	pgd_t *__bidi_indexable base =
@@ -888,7 +888,7 @@ bool __init is_early_ioremap_ptep(pte_t *ptep)
 	return ptep >= &bm_pte[0] && ptep < &bm_pte[PAGE_SIZE/sizeof(pte_t)];
 }
 
-__unsafe static void __init ioremap_setup_bm_pte(void)
+__unsafe static __always_inline void __safec_ioremap_setup_bm_pte(void)
 {
 	pmd_t *pmd;
 
@@ -917,6 +917,11 @@ __unsafe static void __init ioremap_setup_bm_pte(void)
 		printk(KERN_WARNING "FIX_BTMAP_BEGIN:     %d\n",
 		       FIX_BTMAP_BEGIN);
 	}
+}
+
+static void __init ioremap_setup_bm_pte(void)
+{
+	__safec_ioremap_setup_bm_pte();
 }
 
 void __init early_ioremap_init(void)

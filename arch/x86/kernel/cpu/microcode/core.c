@@ -526,15 +526,10 @@ static __always_inline void ucode_fdev_destroy(void)
 	__unsafe { faux_device_destroy(__safec_microcode_fdev_box.ptr); }
 }
 
-static __always_inline enum ucode_state ucode_ops_request_fw(void)
+__unsafe static __always_inline enum ucode_state ucode_ops_request_fw(void)
 {
-	enum ucode_state ret;
-
-	__unsafe {
-		ret = __safec_microcode_ops_box.ptr->request_microcode_fw(
-			0, &__safec_microcode_fdev_box.ptr->dev);
-	}
-	return ret;
+	return __safec_microcode_ops_box.ptr->request_microcode_fw(
+		0, &__safec_microcode_fdev_box.ptr->dev);
 }
 #else
 static struct faux_device *__safec_nullable microcode_fdev;

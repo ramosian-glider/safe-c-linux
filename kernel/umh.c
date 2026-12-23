@@ -569,8 +569,9 @@ EXPORT_SYMBOL(call_usermodehelper_exec);
  * This function is the equivalent to use call_usermodehelper_setup() and
  * call_usermodehelper_exec().
  */
-int call_usermodehelper(const char *path, char *_Unchecked *argv,
-			char *_Unchecked *__safec_nullable envp, int wait)
+__unsafe static __always_inline int
+__safec_call_usermodehelper_impl(const char *path, char *_Unchecked *argv,
+				 char *_Unchecked *__safec_nullable envp, int wait)
 {
 	struct subprocess_info *info;
 	gfp_t gfp_mask = (wait == UMH_NO_WAIT) ? GFP_ATOMIC : GFP_KERNEL;
@@ -581,6 +582,12 @@ int call_usermodehelper(const char *path, char *_Unchecked *argv,
 		return -ENOMEM;
 
 	return call_usermodehelper_exec(info, wait);
+}
+
+int call_usermodehelper(const char *path, char *_Unchecked *argv,
+			char *_Unchecked *__safec_nullable envp, int wait)
+{
+	return __safec_call_usermodehelper_impl(path, argv, envp, wait);
 }
 EXPORT_SYMBOL(call_usermodehelper);
 

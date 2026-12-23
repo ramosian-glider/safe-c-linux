@@ -2139,21 +2139,34 @@ static inline void *nla_memdup_noprof(const struct nlattr *src, gfp_t gfp)
  *
  * Returns: the container attribute or NULL on error
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct nlattr *__safec_nullable
+__safec_nla_nest_start_noflag(struct sk_buff *skb, int attrtype)
+{
+	struct nlattr *start = __safec_nla_nest_start_ptr(skb);
+
+	if (nla_put(skb, attrtype, 0, NULL) < 0)
+		return NULL;
+
+	return start;
+}
+#endif
+
 static inline struct nlattr *
 __safec_nullable
 nla_nest_start_noflag(struct sk_buff *skb,
 						   int attrtype)
 {
 #ifdef __SAFE_C__
-	struct nlattr *start = __safec_nla_nest_start_ptr(skb);
+	return __safec_nla_nest_start_noflag(skb, attrtype);
 #else
 	struct nlattr *start = (struct nlattr *)skb_tail_pointer(skb);
-#endif
 
 	if (nla_put(skb, attrtype, 0, NULL) < 0)
 		return NULL;
 
 	return start;
+#endif
 }
 
 /**

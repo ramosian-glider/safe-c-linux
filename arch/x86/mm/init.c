@@ -184,7 +184,7 @@ __x86_init_set_trampoline_cr4(unsigned long val)
 		*trampoline_cr4_features = val;
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 __x86_init_poking_mm(void)
 {
 	spinlock_t *__single ptl;

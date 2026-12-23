@@ -642,6 +642,25 @@ bool workingset_test_recent(void *shadow, bool file, bool *workingset,
 	return refault_distance <= workingset_size;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__ws_activate_and_age(struct folio *folio, int nr, int file, bool workingset)
+{
+	struct mem_cgroup *memcg = __ws_get_memcg_from_folio(folio);
+	struct lruvec *lruvec = __ws_memcg_lruvec(folio_pgdat(folio), memcg);
+
+	folio_set_active(folio);
+	workingset_age_nonresident(lruvec, nr);
+	mod_lruvec_state(lruvec, WORKINGSET_ACTIVATE_BASE + file, nr);
+
+	/* Folio was active prior to eviction */
+	if (workingset) {
+		folio_set_workingset(folio);
+		mod_lruvec_state(lruvec, WORKINGSET_RESTORE_BASE + file, nr);
+	}
+}
+#endif
+
 /**
  * workingset_refault - Evaluate the refault of a previously evicted folio.
  * @folio: The freshly allocated replacement folio.
@@ -683,9 +702,14 @@ void workingset_refault(struct folio *folio, void *shadow)
 	if (!workingset_test_recent(shadow, file, &workingset, true))
 		goto out;
 
+#ifdef __SAFE_C__
+	__ws_activate_and_age(folio, nr, file, workingset);
+	goto out;
+#else
 	folio_set_active(folio);
 	workingset_age_nonresident(lruvec, nr);
 	mod_lruvec_state(lruvec, WORKINGSET_ACTIVATE_BASE + file, nr);
+#endif
 
 	/* Folio was active prior to eviction */
 	if (workingset) {
@@ -919,7 +943,7 @@ static unsigned long scan_shadow_nodes(struct shrinker *shrinker,
  */
 __unsafe static struct lock_class_key shadow_nodes_key;
 
-__unsafe static int __init __ws_init_shrinker(void)
+__unsafe static __always_inline int __ws_init_shrinker_impl(void)
 {
 	struct shrinker *workingset_shadow_shrinker;
 	int ret = -ENOMEM;
@@ -946,6 +970,11 @@ err_list_lru:
 	shrinker_free(workingset_shadow_shrinker);
 err:
 	return ret;
+}
+
+static int __init __ws_init_shrinker(void)
+{
+	return __ws_init_shrinker_impl();
 }
 
 static int __init workingset_init(void)

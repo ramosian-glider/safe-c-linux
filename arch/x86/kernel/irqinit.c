@@ -52,7 +52,7 @@ struct safec_vector_irq_box {
 	struct irq_desc *_Unchecked __safec_nullable vec[NR_VECTORS];
 };
 __unsafe DEFINE_PER_CPU(struct safec_vector_irq_box, __safec_vector_irq_box);
-__asm__(".globl vector_irq\n\t.set vector_irq, __safec_vector_irq_box");
+__unsafe __asm__(".globl vector_irq\n\t.set vector_irq, __safec_vector_irq_box");
 
 __unsafe static __always_inline void irqinit_set_isa_vector(int irq)
 {

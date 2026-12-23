@@ -143,10 +143,10 @@ vcs_kfree_con_mem(void *__single _Owned __safec_nullable mem)
 	kfree(mem);
 }
 
-static __always_inline void
-vcs_update_region(struct vc_data *vc, u16 *__single org, u16 *_Unchecked org0)
+__unsafe static __always_inline void
+vcs_update_region(struct vc_data *vc, unsigned long org0, ptrdiff_t count)
 {
-	__unsafe { update_region(vc, (unsigned long)(org0), org - org0); }
+	__unsafe { update_region(vc, org0, count); }
 }
 
 __unsafe static __always_inline u8 *__bidi_indexable
@@ -179,13 +179,14 @@ vcs_user_ro_buf(const char __user *buf, size_t count)
 	return __unsafe_forge_bidi_indexable(const u8 __user *, buf, count);
 }
 
-__unsafe static __always_inline void
+__unsafe static __always_inline int
 vcs_poll_wait_file(struct file *file, poll_table *wait)
 {
 	struct vcs_poll_data *__single poll;
 
 	poll = file->private_data;
 	poll_wait(file, &poll->waitq, wait);
+	return poll->event;
 }
 
 __unsafe static __always_inline int
@@ -220,9 +221,71 @@ vcs_poll_from_nb(struct notifier_block *nb)
 #endif
 
 __unsafe static inline struct vcs_poll_data *__safec_nullable
-vcs_file_poll(struct file *file)
+vcs_file_poll(const struct file *file)
 {
 	return __unsafe_forge_single(struct vcs_poll_data *, file->private_data);
+}
+
+__unsafe static inline u16 *
+__bidi_indexable
+vcs_screen_pos(const struct vc_data *vc, unsigned int w_offset, bool viewed,
+	       unsigned int maxcol, unsigned int col);
+
+__unsafe static __always_inline u16 *__bidi_indexable
+vcs_write_noattr_loop(struct vc_data *vc, const u8 *__bidi_indexable cbuf,
+		      unsigned int pos, unsigned int count, bool viewed,
+		      u16 *_Unchecked *org0)
+{
+	unsigned int col, maxcol = vc->vc_cols;
+	u16 *__bidi_indexable org;
+
+	col = pos % maxcol;
+	*org0 = org = vcs_screen_pos(vc, pos, viewed, maxcol, col);
+	pos += maxcol - col;
+
+	while (count > 0) {
+		unsigned char c = *cbuf++;
+
+		count--;
+		vcs_scr_writew(vc,
+			       (vcs_scr_readw(vc, org) & 0xff00) | c, org);
+		org++;
+		if (++col == maxcol) {
+			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
+			col = 0;
+			pos += maxcol;
+		}
+	}
+
+	return org;
+}
+
+static inline u16 vc_compile_le16(u8 hi, u8 lo);
+
+__unsafe static __always_inline u16 *__bidi_indexable
+vcs_write_odd_pos(struct vc_data *vc, unsigned char c,
+		  unsigned int *posp, unsigned int *colp, unsigned int *countp,
+		  bool viewed, unsigned int maxcol, u16 *_Unchecked *org0)
+{
+	unsigned int pos = *posp - HEADER_SIZE;
+	unsigned int col = (pos / 2) % maxcol;
+	u16 *__bidi_indexable org;
+
+	*org0 = org = vcs_screen_pos(vc, pos / 2, viewed, maxcol, col);
+	if (pos & 1) {
+		(*countp)--;
+		vcs_scr_writew(vc, vc_compile_le16(c, vcs_scr_readw(vc, org)),
+			       org);
+		org++;
+		pos++;
+		if (++col == maxcol) {
+			org = vcs_screen_pos(vc, pos / 2, viewed, maxcol, 0);
+			col = 0;
+		}
+	}
+	*colp = col;
+	*posp = (pos / 2) + (maxcol - col);
+	return org;
 }
 
 __unsafe static inline u16 *
@@ -694,25 +757,7 @@ static u16 *vcs_write_buf_noattr(struct vc_data *vc, const u8 *con_buf,
 	const u8 *cbuf = con_buf;
 #endif
 
-	col = pos % maxcol;
-	*org0 = org = vcs_screen_pos(vc, pos, viewed, maxcol, col);
-	pos += maxcol - col;
-
-	while (count > 0) {
-		unsigned char c = *cbuf++;
-
-		count--;
-		vcs_scr_writew(vc,
-			       (vcs_scr_readw(vc, org) & 0xff00) | c, org);
-		org++;
-		if (++col == maxcol) {
-			org = vcs_screen_pos(vc, pos, viewed, maxcol, 0);
-			col = 0;
-			pos += maxcol;
-		}
-	}
-
-	return org;
+	return vcs_write_noattr_loop(vc, cbuf, pos, count, viewed, org0);
 }
 
 /*
@@ -728,7 +773,7 @@ static inline u16 vc_compile_le16(u8 hi, u8 lo)
 #endif
 }
 
-static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf,
+__unsafe static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf,
 		unsigned int pos, unsigned int count, bool viewed, u16 *_Unchecked *org0)
 {
 	unsigned int col, maxcol = vc->vc_cols;
@@ -757,27 +802,8 @@ static u16 *__safec_nullable vcs_write_buf(struct vc_data *vc, const u8 *con_buf
 	if (!count)
 		return NULL;
 
-	pos -= HEADER_SIZE;
-	col = (pos/2) % maxcol;
-
-	*org0 = org = vcs_screen_pos(vc, pos/2, viewed, maxcol, col);
-
-	/* odd pos -- the first single character */
-	if (pos & 1) {
-		count--;
-		c = *cbuf++;
-		vcs_scr_writew(vc, vc_compile_le16(c, vcs_scr_readw(vc, org)),
-				org);
-		org++;
-		pos++;
-		if (++col == maxcol) {
-			org = vcs_screen_pos(vc, pos/2, viewed, maxcol, 0);
-			col = 0;
-		}
-	}
-
-	pos /= 2;
-	pos += maxcol - col;
+	c = ((pos - HEADER_SIZE) & 1) ? *cbuf++ : 0;
+	org = vcs_write_odd_pos(vc, c, &pos, &col, &count, viewed, maxcol, org0);
 
 	/* even pos -- handle attr+character pairs */
 	while (count > 1) {
@@ -935,7 +961,7 @@ vcs_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 		pos += this_round;
 		if (org && org0)
 #ifdef __SAFE_C__
-			vcs_update_region(vc, org, org0);
+			__unsafe { vcs_update_region(vc, (unsigned long)org0, org - org0); }
 #else
 			update_region(vc, (unsigned long)(org0), org - org0);
 #endif
@@ -962,12 +988,14 @@ vcs_poll(struct file *file, poll_table *wait)
 	__poll_t ret = DEFAULT_POLLMASK|EPOLLERR;
 
 	if (poll) {
+		int event;
 #ifdef __SAFE_C__
-		vcs_poll_wait_file(file, wait);
+		event = vcs_poll_wait_file(file, wait);
 #else
 		poll_wait(file, &poll->waitq, wait);
+		event = poll->event;
 #endif
-		switch (poll->event) {
+		switch (event) {
 		case VT_UPDATE:
 			ret = DEFAULT_POLLMASK|EPOLLPRI;
 			break;

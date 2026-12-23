@@ -61,7 +61,9 @@ static inline void update_vdso_time_data(struct vdso_time_data *vdata, struct ti
 	fill_clock_configuration(&vc[CS_RAW],		&tk->tkr_raw);
 
 	/* CLOCK_MONOTONIC */
-	vdso_ts		= &vc[CS_HRES_COARSE].basetime[CLOCK_MONOTONIC];
+	__unsafe {
+		vdso_ts = &vc[CS_HRES_COARSE].basetime[CLOCK_MONOTONIC];
+	}
 	vdso_ts->sec	= tk->xtime_sec + tk->wall_to_monotonic.tv_sec;
 
 	nsec = tk->tkr_mono.xtime_nsec;
@@ -77,18 +79,24 @@ static inline void update_vdso_time_data(struct vdso_time_data *vdata, struct ti
 	nsec	+= (u64)tk->monotonic_to_boot.tv_nsec << tk->tkr_mono.shift;
 
 	/* CLOCK_BOOTTIME */
-	vdso_ts		= &vc[CS_HRES_COARSE].basetime[CLOCK_BOOTTIME];
+	__unsafe {
+		vdso_ts = &vc[CS_HRES_COARSE].basetime[CLOCK_BOOTTIME];
+	}
 	vdso_ts->sec	= sec;
 	vdso_ts->sec	+= __iter_div64_u64_rem(nsec, (u64)NSEC_PER_SEC << tk->tkr_mono.shift,
 						&vdso_ts->nsec);
 
 	/* CLOCK_MONOTONIC_RAW */
-	vdso_ts		= &vc[CS_RAW].basetime[CLOCK_MONOTONIC_RAW];
+	__unsafe {
+		vdso_ts = &vc[CS_RAW].basetime[CLOCK_MONOTONIC_RAW];
+	}
 	vdso_ts->sec	= tk->raw_sec;
 	vdso_ts->nsec	= tk->tkr_raw.xtime_nsec;
 
 	/* CLOCK_TAI */
-	vdso_ts		= &vc[CS_HRES_COARSE].basetime[CLOCK_TAI];
+	__unsafe {
+		vdso_ts = &vc[CS_HRES_COARSE].basetime[CLOCK_TAI];
+	}
 	vdso_ts->sec	= tk->xtime_sec + (s64)tk->tai_offset;
 	vdso_ts->nsec	= tk->tkr_mono.xtime_nsec;
 }

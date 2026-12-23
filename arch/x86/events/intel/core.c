@@ -2878,9 +2878,15 @@ intel_call_drain_pebs(struct pt_regs *regs, struct perf_sample_data *data)
 	return static_call(x86_pmu_drain_pebs)(regs, data);
 }
 
+__unsafe static __always_inline void
+__safec_intel_enable_event(struct perf_event *event, u64 enable_mask)
+{
+	__x86_pmu_enable_event(&event->hw, enable_mask);
+}
+
 static __always_inline bool intel_u64_test_and_clear_bit(u64 *p, int nr)
 {
-	return __test_and_clear_bit(nr, (unsigned long *)p);
+	__unsafe { return __test_and_clear_bit(nr, (unsigned long *)p); }
 }
 
 static __always_inline void __intel_pmu_disable_all(bool bts)
@@ -3055,8 +3061,8 @@ static void intel_pmu_nhm_workaround(void)
 
 		if (event) {
 			x86_call_pmu_set_period(event);
-			__x86_pmu_enable_event(&event->hw,
-					ARCH_PERFMON_EVENTSEL_ENABLE);
+			__safec_intel_enable_event(event,
+						   ARCH_PERFMON_EVENTSEL_ENABLE);
 		} else
 			wrmsrq(MSR_ARCH_PERFMON_EVENTSEL0 + i, 0x0);
 	}
@@ -3314,7 +3320,9 @@ void __intel_pmu_resume(int pmu_enabled)
 static int icl_set_topdown_event_period(struct perf_event *event)
 {
 	struct hw_perf_event *hwc = &event->hw;
-	s64 left = local64_read(&hwc->period_left);
+	s64 left;
+
+	__unsafe { left = local64_read(&hwc->period_left); }
 
 	/*
 	 * The values in PERF_METRICS MSR are derived from fixed counter 3.
@@ -3332,8 +3340,8 @@ static int icl_set_topdown_event_period(struct perf_event *event)
 	}
 
 	if ((hwc->saved_slots) && is_slots_event(event)) {
-		wrmsrq(MSR_CORE_PERF_FIXED_CTR3, hwc->saved_slots);
-		wrmsrq(MSR_PERF_METRICS, hwc->saved_metric);
+		wrmsrq(MSR_CORE_PERF_FIXED_CTR3, event->hw.saved_slots);
+		wrmsrq(MSR_PERF_METRICS, event->hw.saved_metric);
 	}
 
 	perf_event_update_userpage(event);
@@ -3582,17 +3590,17 @@ static void intel_pmu_enable_fixed(struct perf_event *event)
 	 */
 	if (!event->attr.precise_ip && !is_acr_self_reload_event(event))
 		bits |= INTEL_FIXED_0_ENABLE_PMI;
-	if (hwc->config & ARCH_PERFMON_EVENTSEL_USR)
+	if (event->hw.config & ARCH_PERFMON_EVENTSEL_USR)
 		bits |= INTEL_FIXED_0_USER;
-	if (hwc->config & ARCH_PERFMON_EVENTSEL_OS)
+	if (event->hw.config & ARCH_PERFMON_EVENTSEL_OS)
 		bits |= INTEL_FIXED_0_KERNEL;
-	if (hwc->config & ARCH_PERFMON_EVENTSEL_RDPMC_USER_DISABLE)
+	if (event->hw.config & ARCH_PERFMON_EVENTSEL_RDPMC_USER_DISABLE)
 		bits |= INTEL_FIXED_0_RDPMC_USER_DISABLE;
 
 	/*
 	 * ANY bit is supported in v3 and up
 	 */
-	if (x86_pmu.version > 2 && hwc->config & ARCH_PERFMON_EVENTSEL_ANY)
+	if (x86_pmu.version > 2 && event->hw.config & ARCH_PERFMON_EVENTSEL_ANY)
 		bits |= INTEL_FIXED_0_ANYTHREAD;
 
 	idx -= INTEL_PMC_IDX_FIXED;
@@ -3639,18 +3647,16 @@ __unsafe static void intel_pmu_config_acr(int idx, u64 mask, u32 reload)
 
 static void intel_pmu_enable_acr(struct perf_event *event)
 {
-	struct hw_perf_event *hwc = &event->hw;
-
 	if (!is_acr_event_group(event) || !event->attr.config2) {
 		/*
 		 * The disable doesn't clear the ACR CFG register.
 		 * Check and clear the ACR CFG register.
 		 */
-		intel_pmu_config_acr(hwc->idx, 0, 0);
+		intel_pmu_config_acr(event->hw.idx, 0, 0);
 		return;
 	}
 
-	intel_pmu_config_acr(hwc->idx, hwc->config1, -hwc->sample_period);
+	intel_pmu_config_acr(event->hw.idx, event->hw.config1, -event->hw.sample_period);
 }
 
 __unsafe extern struct static_call_key STATIC_CALL_KEY(intel_pmu_enable_acr_event);
@@ -3669,7 +3675,7 @@ static void intel_pmu_enable_event_ext(struct perf_event *event)
 	bool same_pebs;
 
 	if (is_acr_event_group(event))
-		ext |= (-hwc->sample_period) & ARCH_PEBS_RELOAD;
+		ext |= (-event->hw.sample_period) & ARCH_PEBS_RELOAD;
 
 	if (event->attr.precise_ip) {
 		u64 pebs_data_cfg = intel_get_arch_pebs_data_config(event);
@@ -3679,8 +3685,8 @@ static void intel_pmu_enable_event_ext(struct perf_event *event)
 		cap = hybrid_val(intel_cpuc_pmu(cpuc), arch_pebs_cap);
 
 		ext |= ARCH_PEBS_EN;
-		if (hwc->flags & PERF_X86_EVENT_AUTO_RELOAD)
-			ext |= (-hwc->sample_period) & ARCH_PEBS_RELOAD;
+		if (event->hw.flags & PERF_X86_EVENT_AUTO_RELOAD)
+			ext |= (-event->hw.sample_period) & ARCH_PEBS_RELOAD;
 
 		if (pebs_data_cfg && cap.caps) {
 			if (pebs_data_cfg & PEBS_DATACFG_MEMINFO)
@@ -3748,9 +3754,9 @@ static void intel_pmu_enable_event_ext(struct perf_event *event)
 	if (is_pebs_counter_event_group(event))
 		ext |= ARCH_PEBS_CNTR_ALLOW;
 
-	__unsafe { prev_ext = cpuc->cfg_c_val[hwc->idx]; }
+	__unsafe { prev_ext = cpuc->cfg_c_val[event->hw.idx]; }
 	if (prev_ext != ext)
-		__intel_pmu_update_event_ext(hwc->idx, ext);
+		__intel_pmu_update_event_ext(event->hw.idx, ext);
 }
 
 static void intel_pmu_update_rdpmc_user_disable(struct perf_event *event)
@@ -3828,10 +3834,10 @@ static void intel_pmu_enable_event(struct perf_event *event)
 		 * the PMI would be recognized as a suspicious NMI.
 		 */
 		if (is_acr_self_reload_event(event))
-			hwc->config &= ~ARCH_PERFMON_EVENTSEL_INT;
+			event->hw.config &= ~ARCH_PERFMON_EVENTSEL_INT;
 		else if (!event->attr.precise_ip)
-			hwc->config |= ARCH_PERFMON_EVENTSEL_INT;
-		__x86_pmu_enable_event(hwc, enable_mask);
+			event->hw.config |= ARCH_PERFMON_EVENTSEL_INT;
+		__x86_pmu_enable_event(&event->hw, enable_mask);
 		break;
 	case INTEL_PMC_IDX_FIXED ... INTEL_PMC_IDX_FIXED_BTS - 1:
 		intel_call_enable_acr_event(event);
@@ -3843,7 +3849,7 @@ static void intel_pmu_enable_event(struct perf_event *event)
 	case INTEL_PMC_IDX_FIXED_BTS:
 		if (!intel_this_cpu_enabled())
 			return;
-		intel_pmu_enable_bts(hwc->config);
+		intel_pmu_enable_bts(event->hw.config);
 		break;
 	case INTEL_PMC_IDX_FIXED_VLBR:
 		intel_set_masks(event, idx);
@@ -3985,13 +3991,21 @@ static void intel_pmu_reset(void)
 
 	pr_info("clearing PMU state on CPU#%d\n", smp_processor_id());
 
-	for_each_set_bit(idx, (unsigned long *)&mask_val, INTEL_PMC_MAX_GENERIC) {
-		wrmsrq_safe(x86_pmu_config_addr(idx), 0ull);
-		wrmsrq_safe(x86_pmu_event_addr(idx),  0ull);
+	{
+		unsigned long mask = mask_val;
+
+		for_each_set_bit(idx, &mask, INTEL_PMC_MAX_GENERIC) {
+			wrmsrq_safe(x86_pmu_config_addr(idx), 0ull);
+			wrmsrq_safe(x86_pmu_event_addr(idx),  0ull);
+		}
 	}
 	__unsafe { mask_val = *(u64 *)fixed_cntr_mask; }
-	for_each_set_bit(idx, (unsigned long *)&mask_val, INTEL_PMC_MAX_FIXED) {
-		wrmsrq_safe(x86_pmu_fixed_ctr_addr(idx), 0ull);
+	{
+		unsigned long mask = mask_val;
+
+		for_each_set_bit(idx, &mask, INTEL_PMC_MAX_FIXED) {
+			wrmsrq_safe(x86_pmu_fixed_ctr_addr(idx), 0ull);
+		}
 	}
 
 	if (ds)
@@ -4040,19 +4054,23 @@ static int x86_pmu_handle_guest_pebs(struct pt_regs *regs,
 	    !guest_pebs_idxs)
 		return 0;
 
-	for_each_set_bit(bit, (unsigned long *)&guest_pebs_idxs, X86_PMC_IDX_MAX) {
-		__unsafe { event = cpuc->events[bit]; }
-		if (!event || !event->attr.precise_ip)
-			continue;
+	{
+		unsigned long guest_pebs_mask = guest_pebs_idxs;
 
-		x86_perf_sample_data_init(data, 0, event->hw.last_period);
-		perf_event_overflow(event, data, regs);
+		for_each_set_bit(bit, &guest_pebs_mask, X86_PMC_IDX_MAX) {
+			__unsafe { event = cpuc->events[bit]; }
+			if (!event || !event->attr.precise_ip)
+				continue;
 
-		/*
-		 * Inject one fake event is enough.
-		 * Returning 1 to inform PMI is handled.
-		 */
-		return 1;
+			x86_perf_sample_data_init(data, 0, event->hw.last_period);
+			perf_event_overflow(event, data, regs);
+
+			/*
+			 * Inject one fake event is enough.
+			 * Returning 1 to inform PMI is handled.
+			 */
+			return 1;
+		}
 	}
 
 	return 0;
@@ -4180,7 +4198,10 @@ static int handle_pmi_common(struct pt_regs *regs, u64 status)
 	__unsafe { cp_status = cpuc->intel_cp_status; }
 	status |= cp_status;
 
-	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
+	{
+		unsigned long status_mask = status;
+
+		for_each_set_bit(bit, &status_mask, X86_PMC_IDX_MAX) {
 		struct perf_event *event;
 		bool active;
 		u64 last_period;
@@ -4232,6 +4253,7 @@ static int handle_pmi_common(struct pt_regs *regs, u64 status)
 		x86_pmu_update_perf_regs(event, &data, regs, false);
 
 		perf_event_overflow(event, &data, regs);
+		}
 	}
 
 	return handled;
@@ -4598,24 +4620,44 @@ __intel_shared_reg_put_constraints(struct cpu_hw_events *cpuc,
 	reg->alloc = 0;
 }
 
+__unsafe static __always_inline struct event_constraint *_Static __safec_nullable
+__safec_intel_shared_reg_get(struct cpu_hw_events *cpuc,
+			     struct perf_event *event,
+			     bool is_branch)
+{
+	struct hw_perf_event_extra *reg = is_branch ? &event->hw.branch_reg : &event->hw.extra_reg;
+
+	return __intel_shared_reg_get_constraints(cpuc, event, reg);
+}
+
+__unsafe static __always_inline void
+__safec_intel_shared_reg_put(struct cpu_hw_events *cpuc,
+			     struct perf_event *event,
+			     bool is_branch)
+{
+	struct hw_perf_event_extra *reg = is_branch ? &event->hw.branch_reg : &event->hw.extra_reg;
+
+	__intel_shared_reg_put_constraints(cpuc, reg);
+}
+
 static struct event_constraint *_Static __safec_nullable
 intel_shared_regs_constraints(struct cpu_hw_events *cpuc,
 			      struct perf_event *event)
 {
 	struct event_constraint *_Static __safec_nullable c = NULL, *d;
-	struct hw_perf_event_extra *xreg, *breg;
+	int xidx, bidx;
 
-	xreg = &event->hw.extra_reg;
-	if (xreg->idx != EXTRA_REG_NONE) {
-		c = __intel_shared_reg_get_constraints(cpuc, event, xreg);
+	__unsafe { xidx = event->hw.extra_reg.idx; }
+	if (xidx != EXTRA_REG_NONE) {
+		c = __safec_intel_shared_reg_get(cpuc, event, false);
 		if (c == &emptyconstraint)
 			return c;
 	}
-	breg = &event->hw.branch_reg;
-	if (breg->idx != EXTRA_REG_NONE) {
-		d = __intel_shared_reg_get_constraints(cpuc, event, breg);
+	__unsafe { bidx = event->hw.branch_reg.idx; }
+	if (bidx != EXTRA_REG_NONE) {
+		d = __safec_intel_shared_reg_get(cpuc, event, true);
 		if (d == &emptyconstraint) {
-			__intel_shared_reg_put_constraints(cpuc, xreg);
+			__safec_intel_shared_reg_put(cpuc, event, false);
 			c = d;
 		}
 	}
@@ -4973,11 +5015,11 @@ intel_put_shared_regs_event_constraints(struct cpu_hw_events *cpuc,
 {
 	struct hw_perf_event_extra *reg;
 
-	reg = &event->hw.extra_reg;
+	__unsafe { reg = &event->hw.extra_reg; }
 	if (reg->idx != EXTRA_REG_NONE)
 		__intel_shared_reg_put_constraints(cpuc, reg);
 
-	reg = &event->hw.branch_reg;
+	__unsafe { reg = &event->hw.branch_reg; }
 	if (reg->idx != EXTRA_REG_NONE)
 		__intel_shared_reg_put_constraints(cpuc, reg);
 }
@@ -5124,11 +5166,11 @@ static int intel_pmu_bts_config(struct perf_event *event)
 			return -EOPNOTSUPP;
 
 		/* BTS is currently only allowed for user-mode. */
-		if (!attr->exclude_kernel)
+		if (!event->attr.exclude_kernel)
 			return -EOPNOTSUPP;
 
 		/* BTS is not allowed for precise events. */
-		if (attr->precise_ip)
+		if (event->attr.precise_ip)
 			return -EOPNOTSUPP;
 
 		/*
@@ -5194,9 +5236,9 @@ static inline bool require_mem_loads_aux_event(struct perf_event *event)
 
 static inline bool intel_pmu_has_cap(struct perf_event *event, int idx)
 {
-	u64 capabilities = hybrid_val(x86_event_pmu(event), intel_cap.capabilities);
+	unsigned long capabilities = hybrid_val(x86_event_pmu(event), intel_cap.capabilities);
 
-	return test_bit(idx, (unsigned long *)&capabilities);
+	return test_bit(idx, &capabilities);
 }
 
 static u64 intel_pmu_freq_start_period(struct perf_event *event)
@@ -5321,7 +5363,9 @@ static inline void intel_pmu_set_acr_cntr_constr(struct perf_event *event,
 static inline void intel_pmu_set_acr_caused_constr(struct perf_event *event,
 						   int idx, u64 cause_mask)
 {
-	if (test_bit(idx, (unsigned long *)&cause_mask))
+	unsigned long mask = cause_mask;
+
+	if (test_bit(idx, &mask))
 		event->hw.dyn_constraint &= hybrid_val(x86_event_pmu(event), acr_cause_mask64);
 }
 
@@ -5559,7 +5603,7 @@ static int intel_pmu_hw_config(struct perf_event *event)
 	if (event->attr.freq && event->attr.sample_freq) {
 		event->hw.sample_period = intel_pmu_freq_start_period(event);
 		event->hw.last_period = event->hw.sample_period;
-		local64_set(&event->hw.period_left, event->hw.sample_period);
+		__unsafe { local64_set(&event->hw.period_left, event->hw.sample_period); }
 	}
 
 	if (event->attr.precise_ip) {
@@ -5875,9 +5919,10 @@ static void core_pmu_enable_event(struct perf_event *event)
 static void core_pmu_enable_all(int added)
 {
 	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
+	unsigned long cntr_mask = x86_pmu.cntr_mask64;
 	int idx;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+	for_each_set_bit(idx, &cntr_mask, X86_PMC_IDX_MAX) {
 		struct perf_event *__safec_nullable event;
 
 		__unsafe {
@@ -5888,7 +5933,7 @@ static void core_pmu_enable_all(int added)
 		if (!event || event->attr.exclude_host)
 			continue;
 
-		__x86_pmu_enable_event(&event->hw, ARCH_PERFMON_EVENTSEL_ENABLE);
+		__safec_intel_enable_event(event, ARCH_PERFMON_EVENTSEL_ENABLE);
 	}
 }
 
@@ -6811,8 +6856,15 @@ __unsafe static void intel_update_pmu_caps(struct pmu *_Unchecked __safec_nullab
 
 static void intel_pmu_check_hybrid_pmus(struct x86_hybrid_pmu *pmu)
 {
-	intel_pmu_check_counters_mask(&pmu->cntr_mask64, &pmu->fixed_cntr_mask64,
-				      &pmu->intel_ctrl);
+	{
+		u64 cntr_mask = pmu->cntr_mask64;
+		u64 fixed_cntr_mask = pmu->fixed_cntr_mask64;
+
+		intel_pmu_check_counters_mask(&cntr_mask, &fixed_cntr_mask,
+					      &pmu->intel_ctrl);
+		pmu->cntr_mask64 = cntr_mask;
+		pmu->fixed_cntr_mask64 = fixed_cntr_mask;
+	}
 	pmu->pebs_events_mask = intel_pmu_pebs_mask(pmu->cntr_mask64);
 	pmu->unconstrained = (struct event_constraint)
 			     __EVENT_CONSTRAINT(0, pmu->cntr_mask64,
@@ -9714,9 +9766,15 @@ __init int intel_pmu_init(void)
 		pr_cont("Architectural PEBS, ");
 	}
 
-	intel_pmu_check_counters_mask(&x86_pmu.cntr_mask64,
-				      &x86_pmu.fixed_cntr_mask64,
-				      &x86_pmu.intel_ctrl);
+	{
+		u64 cntr_mask = x86_pmu.cntr_mask64;
+		u64 fixed_cntr_mask = x86_pmu.fixed_cntr_mask64;
+
+		intel_pmu_check_counters_mask(&cntr_mask, &fixed_cntr_mask,
+					      &x86_pmu.intel_ctrl);
+		x86_pmu.cntr_mask64 = cntr_mask;
+		x86_pmu.fixed_cntr_mask64 = fixed_cntr_mask;
+	}
 
 	/* AnyThread may be deprecated on arch perfmon v5 or later */
 	if (version >= 5 && edx.split.anythread_deprecated) {

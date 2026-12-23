@@ -808,7 +808,7 @@ static bool get_builtin_microcode(struct cpio_data *cp)
 	return false;
 }
 
-__unsafe static bool __init find_blobs_in_containers(struct cpio_data *ret)
+__unsafe static __always_inline bool find_blobs_in_containers(struct cpio_data *ret)
 {
 	struct cpio_data cp;
 	bool found;

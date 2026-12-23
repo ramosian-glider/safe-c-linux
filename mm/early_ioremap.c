@@ -122,8 +122,8 @@ static int __init check_early_ioremap_leak(void)
 }
 late_initcall(check_early_ioremap_leak);
 
-__unsafe static void __init __iomem *__safec_nullable
-__early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
+__unsafe static __always_inline void __iomem *_Static __safec_nullable
+__early_ioremap_impl(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 {
 	unsigned long offset;
 	resource_size_t last_addr;
@@ -188,14 +188,22 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 	}
 
 #ifdef __SAFE_C__
-	prev_map[slot].ptr = __unsafe_forge_single(void __iomem *,
-					       offset + slot_virt[slot]);
-	return __unsafe_forge_single(void __iomem *,
-				     (unsigned long)prev_map[slot].ptr);
+	__unsafe {
+		prev_map[slot].ptr = __unsafe_forge_single(void __iomem *,
+						       offset + slot_virt[slot]);
+		return __unsafe_forge_single(void __iomem *,
+					     (unsigned long)prev_map[slot].ptr);
+	}
 #else
 	prev_map[slot].ptr = (void __iomem *)(offset + slot_virt[slot]);
 	return prev_map[slot].ptr;
 #endif
+}
+
+static void __init __iomem *__safec_nullable
+__early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
+{
+	return __early_ioremap_impl(phys_addr, size, prot);
 }
 
 void __init early_iounmap(void __iomem *addr, unsigned long size)
@@ -255,46 +263,58 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 	prev_map[slot].ptr = NULL;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __iomem *_Static
+__safec_early_ioremap_wrap(resource_size_t phys_addr, unsigned long size)
+{
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap_impl(phys_addr, size, FIXMAP_PAGE_IO);
+
+	return __unsafe_forge_single(void __iomem *, (unsigned long)ret);
+}
+
+__unsafe static __always_inline void *_Static
+__safec_early_memremap_wrap(resource_size_t phys_addr, unsigned long size,
+			    pgprot_t prot)
+{
+	void __iomem *__single __safec_nullable ret =
+		__early_ioremap_impl(phys_addr, size, prot);
+
+	return __unsafe_forge_single(void *, (unsigned long)(__force void *)ret);
+}
+#endif
+
 /* Remap an IO device */
-__unsafe void __init __iomem *
+void __init __iomem *
 early_ioremap(resource_size_t phys_addr, unsigned long size)
 {
 #ifdef __SAFE_C__
-	void __iomem *__single __safec_nullable ret =
-		__early_ioremap(phys_addr, size, FIXMAP_PAGE_IO);
-
-	return __unsafe_forge_single(void __iomem *, ret);
+	return __safec_early_ioremap_wrap(phys_addr, size);
 #else
 	return __early_ioremap(phys_addr, size, FIXMAP_PAGE_IO);
 #endif
 }
 
 /* Remap memory */
-__unsafe void __init *
+void __init *
 early_memremap(resource_size_t phys_addr, unsigned long size)
 {
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_NORMAL);
 #ifdef __SAFE_C__
-	void __iomem *__single __safec_nullable ret =
-		__early_ioremap(phys_addr, size, prot);
-
-	return __unsafe_forge_single(void *, (__force void *)ret);
+	return __safec_early_memremap_wrap(phys_addr, size, prot);
 #else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
 #endif
 }
 #ifdef FIXMAP_PAGE_RO
-__unsafe void __init *
+void __init *
 early_memremap_ro(resource_size_t phys_addr, unsigned long size)
 {
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_RO);
 #ifdef __SAFE_C__
-	void __iomem *__single __safec_nullable ret =
-		__early_ioremap(phys_addr, size, prot);
-
-	return __unsafe_forge_single(void *, (__force void *)ret);
+	return __safec_early_memremap_wrap(phys_addr, size, prot);
 #else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
 #endif
@@ -405,7 +425,19 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 #endif /* CONFIG_MMU */
 
 
-__unsafe void __init early_memunmap(void *addr, unsigned long size)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__safec_early_memunmap_wrap(void *addr, unsigned long size)
 {
 	early_iounmap((__force void __iomem *)addr, size);
+}
+#endif
+
+void __init early_memunmap(void *addr, unsigned long size)
+{
+#ifdef __SAFE_C__
+	__safec_early_memunmap_wrap(addr, size);
+#else
+	early_iounmap((__force void __iomem *)addr, size);
+#endif
 }

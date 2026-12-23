@@ -61,20 +61,28 @@ static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup(struct net_
 	return n;
 }
 
+__unsafe static __always_inline struct neighbour *
+__safec_ipv4_neigh_lookup(struct net_device *dev, const void *pkey)
+{
+	return neigh_lookup(__safec_arp_dev_table(dev), pkey, dev);
+}
+
 static inline struct neighbour *ipv4_neigh_lookup(struct net_device *dev,
 						  const void *pkey)
 {
-	struct neigh_table *tbl = __safec_arp_dev_table(dev);
+	return __safec_ipv4_neigh_lookup(dev, pkey);
+}
 
-	return neigh_lookup(tbl, pkey, dev);
+__unsafe static __always_inline struct neighbour *
+__safec_ipv4_neigh_create(struct net_device *dev, const void *pkey)
+{
+	return neigh_create(__safec_arp_dev_table(dev), pkey, dev);
 }
 
 static inline struct neighbour *ipv4_neigh_create(struct net_device *dev,
 						  const void *pkey)
 {
-	struct neigh_table *tbl = __safec_arp_dev_table(dev);
-
-	return neigh_create(tbl, pkey, dev);
+	return __safec_ipv4_neigh_create(dev, pkey);
 }
 
 static inline void __ipv4_confirm_neigh(struct net_device *dev, u32 key)

@@ -79,18 +79,11 @@ static inline void __cpu_die(unsigned int cpu)
 		smp_ops.cpu_die(cpu);
 }
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline void __noreturn play_dead(void)
 {
 	smp_ops.play_dead();
 	BUG();
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static inline void arch_smp_send_reschedule(int cpu)
 {

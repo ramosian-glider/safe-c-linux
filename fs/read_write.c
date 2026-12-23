@@ -639,7 +639,11 @@ loff_t default_llseek(struct file *file, loff_t offset, int whence)
 		retval = offset;
 	}
 out:
+#ifdef __SAFE_C__
+	__rw_inode_unlock(__rw_file_inode(file));
+#else
 	__rw_inode_unlock(inode);
+#endif
 	return retval;
 }
 EXPORT_SYMBOL(default_llseek);
@@ -1955,6 +1959,10 @@ static int generic_copy_file_checks(struct file *file_in, loff_t pos_in,
 	}
 
 	/* Don't touch certain kinds of inodes */
+#ifdef __SAFE_C__
+	inode_in = __rw_file_inode(file_in);
+	inode_out = __rw_file_inode(file_out);
+#endif
 	if (IS_IMMUTABLE(inode_out))
 		return -EPERM;
 
@@ -1979,6 +1987,10 @@ static int generic_copy_file_checks(struct file *file_in, loff_t pos_in,
 	}
 
 	/* Don't allow overlapped copying within the same file. */
+#ifdef __SAFE_C__
+	inode_in = __rw_file_inode(file_in);
+	inode_out = __rw_file_inode(file_out);
+#endif
 	if (inode_in == inode_out &&
 	    pos_out + count > pos_in &&
 	    pos_out < pos_in + count)

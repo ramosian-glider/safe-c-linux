@@ -265,15 +265,30 @@ int kernfs_iop_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (error)
 		goto out;
 
+#ifdef __SAFE_C__
+	kn = __safec_inode_kn_nullable(__safec_d_inode(dentry));
+	if (!kn)
+		return -EINVAL;
+#endif
 	error = __kernfs_setattr(kn, iattr);
 	if (error)
 		goto out;
 
 	/* this ignores size changes */
-	__safec_setattr_copy(inode, iattr);
+	__safec_setattr_copy(__safec_d_inode(dentry), iattr);
 
 out:
+#ifdef __SAFE_C__
+	{
+		struct kernfs_node *__safec_nullable kn2 =
+			__safec_inode_kn_nullable(__safec_d_inode(dentry));
+
+		if (kn2)
+			up_write(&kernfs_root(kn2)->kernfs_iattr_rwsem);
+	}
+#else
 	up_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
+#endif
 	return error;
 }
 
@@ -433,13 +448,19 @@ struct inode *kernfs_get_inode(struct super_block *sb, struct kernfs_node *kn)
  * super_operations.evict_inode() implementation is needed to drop that
  * reference upon inode destruction.
  */
-void kernfs_evict_inode(struct inode *inode)
+__unsafe static __always_inline void
+__safec_kernfs_evict_inode(struct inode *inode)
 {
 	struct kernfs_node *kn = __safec_inode_kn(inode);
 
 	truncate_inode_pages_final(&inode->i_data);
 	clear_inode(inode);
 	kernfs_put(kn);
+}
+
+void kernfs_evict_inode(struct inode *inode)
+{
+	__safec_kernfs_evict_inode(inode);
 }
 
 int kernfs_iop_permission(const struct mnt_idmap *idmap,
@@ -456,6 +477,9 @@ int kernfs_iop_permission(const struct mnt_idmap *idmap,
 	down_read(&kernfs_root(kn)->kernfs_iattr_rwsem);
 	__safec_refresh_inode_from_inode(inode);
 	ret = __safec_generic_permission(inode, mask);
+#ifdef __SAFE_C__
+	kn = __safec_inode_kn(inode);
+#endif
 	up_read(&kernfs_root(kn)->kernfs_iattr_rwsem);
 
 	return ret;
@@ -525,7 +549,7 @@ static const struct xattr_handler kernfs_user_xattr_handler = {
 	.set = kernfs_vfs_user_xattr_set,
 };
 
-const struct xattr_handler * const kernfs_xattr_handlers[] = {
+const struct xattr_handler *__safec_nullable const kernfs_xattr_handlers[] = {
 	&kernfs_trusted_xattr_handler,
 	&kernfs_security_xattr_handler,
 	&kernfs_user_xattr_handler,

@@ -118,6 +118,9 @@ int wrap_directory_iterator(struct file *file,
 	if (!IS_DEADDIR(inode))
 		ret = iter(file, ctx);
 
+#ifdef __SAFE_C__
+	inode = __rd_file_inode(file);
+#endif
 	downgrade_write(&inode->i_rwsem);
 	return ret;
 }
@@ -173,6 +176,9 @@ int iterate_dir(struct file *file, struct dir_context *ctx)
 	if (res)
 		goto out;
 
+#ifdef __SAFE_C__
+	inode = __rd_file_inode(file);
+#endif
 	if (locked) {
 		res = down_read_killable(&inode->i_rwsem);
 		if (res)
@@ -188,7 +194,11 @@ int iterate_dir(struct file *file, struct dir_context *ctx)
 		__rd_file_accessed(file);
 	}
 	if (locked)
+#ifdef __SAFE_C__
+		__rd_inode_unlock_shared(__rd_file_inode(file));
+#else
 		__rd_inode_unlock_shared(inode);
+#endif
 out:
 	return res;
 }

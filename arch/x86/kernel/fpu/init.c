@@ -77,7 +77,7 @@ static bool __init fpu__probe_without_cpuid(void)
 	return fsw == 0 && (fcw & 0x103f) == 0x003f;
 }
 
-__unsafe static void __init fpu__init_system_early_generic(void)
+__unsafe static __always_inline void __safec_fpu_init_system_early_generic(void)
 {
 	set_thread_flag(TIF_NEED_FPU_LOAD);
 
@@ -94,6 +94,11 @@ __unsafe static void __init fpu__init_system_early_generic(void)
 		for (;;)
 			asm volatile("hlt");
 	}
+}
+
+static void __init fpu__init_system_early_generic(void)
+{
+	__safec_fpu_init_system_early_generic();
 }
 
 /*

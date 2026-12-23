@@ -218,6 +218,9 @@ void poll_freewait(struct poll_wqueues *pwq)
 
 	for (i = 0; i < pwq->inline_index; i++)
 		free_poll_entry(pwq->inline_entries + i);
+#ifdef __SAFE_C__
+	p = select_pwq_table(pwq);
+#endif
 	while (p)
 		p = select_free_poll_page(p);
 }
@@ -337,26 +340,28 @@ select_entry_set_file(struct poll_table_entry *entry, struct file *filp,
 	entry->wait_address = wait_address;
 }
 
-__unsafe static __always_inline void
-select_entry_set_private(struct poll_table_entry *entry,
-			 struct poll_wqueues *pwq)
+__unsafe static __always_inline struct poll_table_entry *__safec_nullable
+select_pollwait_entry(struct file *filp, wait_queue_head_t *wait_address,
+		      poll_table *p)
 {
+	struct poll_wqueues *pwq = select_pt_to_pwq(p);
+	struct poll_table_entry *entry = poll_get_entry(pwq);
+
+	if (!entry)
+		return NULL;
+	select_entry_set_file(entry, filp, wait_address);
+	entry->key = p->_key;
+	init_waitqueue_func_entry(&entry->wait, pollwake);
 	entry->wait.private = pwq;
+	add_wait_queue(wait_address, &entry->wait);
+	return entry;
 }
 
 /* Add a new entry */
 static void __pollwait(struct file *filp, wait_queue_head_t *wait_address,
 				poll_table *p)
 {
-	struct poll_wqueues *pwq = select_pt_to_pwq(p);
-	struct poll_table_entry *entry = poll_get_entry(pwq);
-	if (!entry)
-		return;
-	select_entry_set_file(entry, filp, wait_address);
-	entry->key = p->_key;
-	init_waitqueue_func_entry(&entry->wait, pollwake);
-	select_entry_set_private(entry, pwq);
-	add_wait_queue(wait_address, &entry->wait);
+	select_pollwait_entry(filp, wait_address, p);
 }
 
 static int poll_schedule_timeout(struct poll_wqueues *pwq, int state,
@@ -713,7 +718,7 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
 	poll_initwait(&table);
 	wait = &table.pt;
 	if (end_time && !end_time->tv_sec && !end_time->tv_nsec) {
-		poll_table_clear_qproc(wait);
+		poll_table_clear_qproc(&table.pt);
 		timed_out = 1;
 	}
 
@@ -745,22 +750,22 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
 					break;
 				if (!(bit & all_bits))
 					continue;
-				mask = select_poll_one(i, wait, in, out, bit,
+				mask = select_poll_one(i, &table.pt, in, out, bit,
 						       busy_flag);
 				if ((mask & POLLIN_SET) && (in & bit)) {
 					res_in |= bit;
 					retval++;
-					poll_table_clear_qproc(wait);
+					poll_table_clear_qproc(&table.pt);
 				}
 				if ((mask & POLLOUT_SET) && (out & bit)) {
 					res_out |= bit;
 					retval++;
-					poll_table_clear_qproc(wait);
+					poll_table_clear_qproc(&table.pt);
 				}
 				if ((mask & POLLEX_SET) && (ex & bit)) {
 					res_ex |= bit;
 					retval++;
-					poll_table_clear_qproc(wait);
+					poll_table_clear_qproc(&table.pt);
 				}
 				/* got something, stop busy polling */
 				if (retval) {
@@ -783,7 +788,7 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
 				*rexp = res_ex;
 			cond_resched();
 		}
-		poll_table_clear_qproc(wait);
+		poll_table_clear_qproc(&table.pt);
 		if (retval || timed_out || select_current_signal_pending())
 			break;
 		if (table.error) {
@@ -981,7 +986,7 @@ select_get_timespec64(struct timespec64 *ts, const void __user *tsp)
 
 static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
 		       fd_set __user *exp, void __user *tsp,
-		       const sigset_t __user *sigmask, size_t sigsetsize,
+		       const sigset_t __user *__safec_nullable sigmask, size_t sigsetsize,
 		       enum poll_time_type type)
 {
 	struct timespec64 ts, end_time, *to = NULL;
@@ -1006,9 +1011,11 @@ static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
 			return -EINVAL;
 	}
 
-	ret = set_user_sigmask(sigmask, sigsetsize);
-	if (ret)
-		return ret;
+	if (sigmask) {
+		ret = set_user_sigmask(sigmask, sigsetsize);
+		if (ret)
+			return ret;
+	}
 
 	__unsafe { ret = core_sys_select(n, inp, outp, exp, to); }
 	return poll_select_finish(&end_time, tsp, type, ret);
@@ -1021,7 +1028,7 @@ static long do_pselect(int n, fd_set __user *inp, fd_set __user *outp,
  * the sigset size.
  */
 struct sigset_argpack {
-	sigset_t __user *_Unchecked p;
+	sigset_t __user *_Unchecked __safec_nullable p;
 	size_t size;
 };
 
@@ -1154,7 +1161,7 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 
 	/* Optimise the no-wait case */
 	if (end_time && !end_time->tv_sec && !end_time->tv_nsec) {
-		poll_table_clear_qproc(pt);
+		poll_table_clear_qproc(&wait->pt);
 		timed_out = 1;
 	}
 
@@ -1179,11 +1186,11 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 				 * this. They'll get immediately deregistered
 				 * when we break out and return.
 				 */
-				mask = do_pollfd(pfd, pt, &can_busy_loop, busy_flag);
+				mask = do_pollfd(pfd, &wait->pt, &can_busy_loop, busy_flag);
 				pfd->revents = mangle_poll(mask);
 				if (mask) {
 					count++;
-					poll_table_clear_qproc(pt);
+					poll_table_clear_qproc(&wait->pt);
 					/* found something, stop busy polling */
 					busy_flag = 0;
 					can_busy_loop = false;
@@ -1194,7 +1201,7 @@ static int do_poll(struct poll_list *list, struct poll_wqueues *wait,
 		 * All waiters have already been registered, so don't provide
 		 * a poll_table->_qproc to them on the next loop iteration.
 		 */
-		poll_table_clear_qproc(pt);
+		poll_table_clear_qproc(&wait->pt);
 		if (!count) {
 			count = wait->error;
 			if (select_current_signal_pending())
@@ -1448,9 +1455,11 @@ SYSCALL_DEFINE5(ppoll, struct pollfd __user *, ufds, unsigned int, nfds,
 			return -EINVAL;
 	}
 
-	ret = set_user_sigmask(sigmask, sigsetsize);
-	if (ret)
-		return ret;
+	if (sigmask) {
+		ret = set_user_sigmask(sigmask, sigsetsize);
+		if (ret)
+			return ret;
+	}
 
 	ret = do_sys_poll(ufds, nfds, to);
 	return poll_select_finish(&end_time, tsp, PT_TIMESPEC, ret);
@@ -1474,9 +1483,11 @@ SYSCALL_DEFINE5(ppoll_time32, struct pollfd __user *, ufds, unsigned int, nfds,
 			return -EINVAL;
 	}
 
-	ret = set_user_sigmask(sigmask, sigsetsize);
-	if (ret)
-		return ret;
+	if (sigmask) {
+		ret = set_user_sigmask(sigmask, sigsetsize);
+		if (ret)
+			return ret;
+	}
 
 	ret = do_sys_poll(ufds, nfds, to);
 	return poll_select_finish(&end_time, tsp, PT_OLD_TIMESPEC, ret);

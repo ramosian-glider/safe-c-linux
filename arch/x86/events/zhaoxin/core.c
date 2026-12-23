@@ -380,32 +380,41 @@ again:
 	 * CondChgd bit 63 doesn't mean any overflow status. Ignore
 	 * and clear the bit.
 	 */
-	if (__test_and_clear_bit(63, (unsigned long *)&status)) {
-		if (!status)
-			goto done;
+	{
+		unsigned long status_mask = status;
+
+		if (__test_and_clear_bit(63, &status_mask)) {
+			status = status_mask;
+			if (!status)
+				goto done;
+		}
 	}
 
-	for_each_set_bit(bit, (unsigned long *)&status, X86_PMC_IDX_MAX) {
-		struct perf_event *event;
-		bool active;
+	{
+		unsigned long status_mask = status;
 
-		handled++;
+		for_each_set_bit(bit, &status_mask, X86_PMC_IDX_MAX) {
+			struct perf_event *event;
+			bool active;
 
-		__unsafe { active = test_bit(bit, cpuc->active_mask); }
-		if (!active)
-			continue;
+			handled++;
 
-		__unsafe { event = cpuc->events[bit]; }
-		if (!event)
-			continue;
+			__unsafe { active = test_bit(bit, cpuc->active_mask); }
+			if (!active)
+				continue;
 
-		x86_perf_event_update(event);
-		x86_perf_sample_data_init(&data, 0, event->hw.last_period);
+			__unsafe { event = cpuc->events[bit]; }
+			if (!event)
+				continue;
 
-		if (!x86_perf_event_set_period(event))
-			continue;
+			x86_perf_event_update(event);
+			x86_perf_sample_data_init(&data, 0, event->hw.last_period);
 
-		perf_event_overflow(event, &data, regs);
+			if (!x86_perf_event_set_period(event))
+				continue;
+
+			perf_event_overflow(event, &data, regs);
+		}
 	}
 
 	/*
@@ -450,7 +459,7 @@ PMU_FORMAT_ATTR(inv,	"config:23");
 PMU_FORMAT_ATTR(cmask,	"config:24-31");
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[6];
+	struct attribute *_Unchecked __safec_nullable attrs[6];
 } zx_arch_formats_attr = {
 	{
 		&format_attr_event.attr,
@@ -515,7 +524,7 @@ static __init void zhaoxin_arch_events_quirk(void)
 	}
 }
 
-__unsafe static __init void zhaoxin_init_event_constraints(void)
+__unsafe static __always_inline void zhaoxin_init_event_constraints(void)
 {
 	struct event_constraint *c;
 

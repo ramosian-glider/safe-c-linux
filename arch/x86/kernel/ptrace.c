@@ -740,10 +740,6 @@ static int ptrace_fill_bp_fields(struct perf_event_attr *attr,
 	return err;
 }
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static struct perf_event *
 ptrace_register_breakpoint(struct task_struct *tsk, int len, int type,
 				unsigned long addr, bool disabled)
@@ -781,9 +777,6 @@ __safec_register_and_set_ptrace_bp(struct task_struct *tsk, int slot, int len,
 	tsk->thread.ptrace_bps[slot] = bp;
 	return 0;
 }
-#endif
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
 #endif
 
 static int ptrace_modify_breakpoint(struct perf_event *bp, int len, int type,
@@ -1677,7 +1670,7 @@ __unsafe u64 xstate_fx_sw_bytes[USER_XSTATE_FX_SW_WORDS];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 #endif
-__unsafe static int __init x86_init_user_regset_views(void)
+__unsafe static __always_inline void __safec_init_user_regset_views(void)
 {
 #ifdef CONFIG_X86_64
 	user_x86_64_view.name = "x86_64";
@@ -1691,6 +1684,11 @@ __unsafe static int __init x86_init_user_regset_views(void)
 	user_x86_32_view.regsets = x86_32_regsets;
 	user_x86_32_view.n = ARRAY_SIZE(x86_32_regsets);
 #endif
+}
+
+static int __init x86_init_user_regset_views(void)
+{
+	__safec_init_user_regset_views();
 	return 0;
 }
 #ifdef __SAFE_C__

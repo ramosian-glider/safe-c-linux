@@ -266,7 +266,7 @@ __unsafe struct safec_key_maps_box __safec_key_maps_box = {
 		ctrl_alt_map, NULL
 	},
 };
-__asm__(".globl key_maps\n\t.set key_maps, __safec_key_maps_box");
+__unsafe __asm__(".globl key_maps\n\t.set key_maps, __safec_key_maps_box");
 __ADDRESSABLE(__safec_key_maps_box)
 #else
 unsigned short *key_maps[MAX_NR_KEYMAPS] = {
@@ -323,7 +323,7 @@ struct safec_funcbufptr_box {
 __unsafe struct safec_funcbufptr_box __safec_funcbufptr_box = {
 	.ptr = func_buf,
 };
-__asm__(".globl funcbufptr\n\t.set funcbufptr, __safec_funcbufptr_box");
+__unsafe __asm__(".globl funcbufptr\n\t.set funcbufptr, __safec_funcbufptr_box");
 __ADDRESSABLE(__safec_funcbufptr_box)
 #else
 char *funcbufptr = func_buf;
@@ -370,7 +370,7 @@ __unsafe struct safec_func_table_box __safec_func_table_box = {
 		NULL,
 	},
 };
-__asm__(".globl func_table\n\t.set func_table, __safec_func_table_box");
+__unsafe __asm__(".globl func_table\n\t.set func_table, __safec_func_table_box");
 __ADDRESSABLE(__safec_func_table_box)
 #else
 char *func_table[MAX_NR_FUNC] = {

@@ -79,20 +79,19 @@ struct card_info {
 };
 
 #define __videocard struct card_info __section(".videocards") __attribute__((used))
+extern struct card_info video_cards[], video_cards_end[];
 #ifdef __SAFE_C__
-extern struct card_info video_cards[1], video_cards_end[1];
 #define for_each_video_card(card) \
 	for (card = __extension__({ \
 		struct card_info *__bidi_indexable __vc; \
 		__unsafe { \
 			__vc = __unsafe_forge_bidi_indexable(struct card_info *, \
-				video_cards, \
-				(unsigned long)video_cards_end - (unsigned long)video_cards); \
+				&video_cards, \
+				(unsigned long)&video_cards_end - (unsigned long)&video_cards); \
 		} \
 		__vc; \
-	}); (unsigned long)(card) < (unsigned long)video_cards_end; (card)++)
+	}); (unsigned long)(card) < (unsigned long)&video_cards_end; (card)++)
 #else
-extern struct card_info video_cards[], video_cards_end[];
 #define for_each_video_card(card) \
 	for (card = video_cards; card < video_cards_end; card++)
 #endif

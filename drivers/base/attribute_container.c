@@ -113,14 +113,12 @@ __unsafe static __always_inline int ac_match(struct attribute_container *cont,
 	return cont->match(cont, dev);
 }
 
-static __always_inline int ac_call_trigger(
+__unsafe static __always_inline int ac_call_trigger(
 	int (*fn)(struct attribute_container *, struct device *, struct device *),
 	struct attribute_container *cont, struct device *dev,
 	struct device *__safec_nullable cdev)
 {
-	__unsafe {
-		return fn(cont, dev, cdev);
-	}
+	return fn(cont, dev, cdev);
 }
 
 __unsafe static __always_inline struct internal_container *__safec_nullable
@@ -176,8 +174,15 @@ ac_find_ic_dev(struct attribute_container *cont, struct device *dev)
 	return cdev;
 }
 
+__unsafe static __always_inline void
+ac_init_ic_dev(struct internal_container *ic, struct attribute_container *cont)
+{
+	ic->cont = cont;
+	device_initialize(&ic->classdev);
+}
+
 __unsafe static __always_inline int ac_add_dev_attrs(struct device *classdev,
-						     struct attribute_container *cont)
+						     const struct attribute_container *cont)
 {
 	struct device_attribute *_Unchecked *attrs = cont->attrs;
 	int i, error;
@@ -201,7 +206,7 @@ __unsafe static __always_inline int ac_add_dev_attrs(struct device *classdev,
 }
 
 __unsafe static __always_inline void ac_remove_dev_attrs(struct device *classdev,
-							 struct attribute_container *cont)
+							 const struct attribute_container *cont)
 {
 	struct device_attribute *_Unchecked *attrs = cont->attrs;
 	int i;
@@ -216,6 +221,18 @@ __unsafe static __always_inline void ac_remove_dev_attrs(struct device *classdev
 
 	for (i = 0; attrs[i]; i++)
 		device_remove_file(classdev, attrs[i]);
+}
+
+__unsafe static __always_inline int ac_add_classdev_attrs(struct device *classdev)
+{
+	return ac_add_dev_attrs(classdev,
+				attribute_container_classdev_to_container(classdev));
+}
+
+__unsafe static __always_inline void ac_remove_classdev_attrs(struct device *classdev)
+{
+	ac_remove_dev_attrs(classdev,
+			    attribute_container_classdev_to_container(classdev));
 }
 
 /**
@@ -285,11 +302,11 @@ static void attribute_container_release(struct device *classdev)
  * it.  Note: after this, the class device contains a reference to dev
  * which is not relinquished until the release of the classdev.
  */
-void
-attribute_container_add_device(struct device *dev,
-			       int (*fn)(struct attribute_container *,
-					 struct device *,
-					 struct device *))
+__unsafe static __always_inline void
+__safec_ac_add_device_impl(struct device *dev,
+			   int (*fn)(struct attribute_container *,
+				     struct device *,
+				     struct device *))
 {
 	struct attribute_container *__safec_nullable cont;
 
@@ -309,16 +326,24 @@ attribute_container_add_device(struct device *dev,
 			continue;
 		}
 
-		ic->cont = cont;
-		device_initialize(&ic->classdev);
+		ac_init_ic_dev(ic, cont);
 		ac_attach_ic_dev(ic, dev, cont);
 		if (fn)
-			fn(cont, dev, &ic->classdev);
+			ac_call_trigger(fn, cont, dev, &ic->classdev);
 		else
 			attribute_container_add_class_device(&ic->classdev);
 		klist_add_tail(&ic->node, &cont->containers);
 	}
 	mutex_unlock(&attribute_container_mutex);
+}
+
+void
+attribute_container_add_device(struct device *dev,
+			       int (*fn)(struct attribute_container *,
+					 struct device *,
+					 struct device *))
+{
+	__safec_ac_add_device_impl(dev, fn);
 }
 
 
@@ -524,10 +549,7 @@ attribute_container_device_trigger(struct device *dev,
 int
 attribute_container_add_attrs(struct device *classdev)
 {
-	struct attribute_container *cont =
-		attribute_container_classdev_to_container(classdev);
-
-	return ac_add_dev_attrs(classdev, cont);
+	return ac_add_classdev_attrs(classdev);
 }
 
 /**
@@ -563,10 +585,7 @@ attribute_container_add_class_device(struct device *classdev)
 void
 attribute_container_remove_attrs(struct device *classdev)
 {
-	struct attribute_container *cont =
-		attribute_container_classdev_to_container(classdev);
-
-	ac_remove_dev_attrs(classdev, cont);
+	ac_remove_classdev_attrs(classdev);
 }
 
 /**

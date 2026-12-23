@@ -279,13 +279,19 @@ out:
  * point.  Because the caller is about to free (and possibly reuse) those
  * blocks on-disk.
  */
-void folio_invalidate(struct folio *folio, size_t offset, size_t length)
+__unsafe static __always_inline void
+__trunc_invalidate_folio_mapped(struct folio *folio, size_t offset, size_t length)
 {
 	struct address_space *mapping = __mm_folio_mapping(folio);
 
 	if (!mapping)
 		return;
 	__trunc_invalidate_folio(mapping, folio, offset, length);
+}
+
+void folio_invalidate(struct folio *folio, size_t offset, size_t length)
+{
+	__trunc_invalidate_folio_mapped(folio, offset, length);
 }
 EXPORT_SYMBOL_GPL(folio_invalidate);
 
@@ -325,7 +331,17 @@ int truncate_inode_folio(struct address_space *mapping, struct folio *folio)
 	return 0;
 }
 
-static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__trunc_folio_split(struct folio *folio, unsigned long min_order,
+		    unsigned long split_off)
+{
+	return folio_split(folio, min_order,
+			   __trunc_folio_page(folio, split_off), 0);
+}
+#endif
+
+static int folio_split_or_unmap(struct folio *folio, unsigned long split_off,
 				    unsigned long min_order)
 {
 	enum ttu_flags ttu_flags =
@@ -335,9 +351,10 @@ static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
 	int ret;
 
 #ifdef __SAFE_C__
-	__unsafe { ret = folio_split(folio, min_order, split_at, 0); }
+	ret = __trunc_folio_split(folio, min_order, split_off);
 #else
-	ret = folio_split(folio, min_order, split_at, NULL);
+	ret = folio_split(folio, min_order, __trunc_folio_page(folio, split_off),
+			  NULL);
 #endif
 
 	/*
@@ -374,6 +391,22 @@ static int folio_split_or_unmap(struct folio *folio, struct page *split_at,
  *
  * Return %true if at least one split succeeded, %false otherwise.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__trunc_try_truncate_full(struct folio *folio, size_t length, size_t size)
+{
+	struct address_space *mapping = __mm_folio_mapping(folio);
+
+	if (!mapping)
+		return false;
+	if (length == size) {
+		truncate_inode_folio(mapping, folio);
+		return false;
+	}
+	return true;
+}
+#endif
+
 bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 				  loff_t lend,
 				  pgoff_t *__safec_nullable pstart,
@@ -382,7 +415,6 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 	loff_t pos = folio_pos(folio);
 	size_t size = folio_size(folio);
 	unsigned int offset, length;
-	struct page *split_at, *split_at2;
 	unsigned long min_nrbytes;
 	unsigned int min_order;
 
@@ -408,7 +440,11 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (!mapping)
 			return false;
 		if (length == size) {
+#ifdef __SAFE_C__
+			__trunc_try_truncate_full(folio, length, size);
+#else
 			truncate_inode_folio(mapping, folio);
+#endif
 			return false;
 		}
 
@@ -423,13 +459,17 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (folio_needs_release(folio))
 			folio_invalidate(folio, offset, length);
 
+		mapping = __mm_folio_mapping(folio);
+		if (!mapping)
+			return false;
 		min_order = mapping_min_folio_order(mapping);
 		min_nrbytes = mapping_min_folio_nrbytes(mapping);
 		if (folio_order(folio) == min_order)
 			return false;
 
-		split_at = __trunc_folio_page(folio, PAGE_ALIGN_DOWN(offset) / PAGE_SIZE);
-		if (!folio_split_or_unmap(folio, split_at, min_order)) {
+		if (!folio_split_or_unmap(folio,
+					  PAGE_ALIGN_DOWN(offset) / PAGE_SIZE,
+					  min_order)) {
 			/*
 			 * try to split at offset + length to make sure folios within
 			 * the range can be dropped, especially to avoid memory waste
@@ -454,6 +494,9 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 			 * and returns it locked and ref'd with the mapping
 			 * validated.
 			 */
+			mapping = __mm_folio_mapping(folio);
+			if (!mapping)
+				return false;
 			folio2 = __filemap_get_folio(mapping, aligned_end,
 						     FGP_LOCK | FGP_NOWAIT, 0);
 		if (IS_ERR(folio2)) {
@@ -475,10 +518,10 @@ bool truncate_inode_partial_folio(struct folio *folio, loff_t lstart,
 		if (folio_order(folio2) == min_order)
 			goto out_put;
 
-		split_at2 = __trunc_folio_page(folio2, (aligned_end - __mm_folio_index(folio2)));
-
 		/* Split failed, keep the straddler intact */
-		if (folio_split_or_unmap(folio2, split_at2, min_order))
+		if (folio_split_or_unmap(folio2,
+					 aligned_end - __mm_folio_index(folio2),
+					 min_order))
 			end = __mm_folio_index(folio2);
 
 out_put:
@@ -491,10 +534,14 @@ out:
 	}
 	}
 	if (!folio_test_dirty(folio)) {
+#ifdef __SAFE_C__
+		__trunc_try_truncate_full(folio, 1, 1);
+#else
 		struct address_space *mapping = __mm_folio_mapping(folio);
 
 		if (mapping)
 			truncate_inode_folio(mapping, folio);
+#endif
 	}
 	return false;
 }

@@ -33,7 +33,7 @@ __unsafe static inline s32 __init __safec_fdiv_check(void)
 	return fdiv_bug;
 }
 
-__unsafe static inline void __init __safec_set_fdiv_bug(void)
+__unsafe static __always_inline void __safec_set_fdiv_bug(void)
 {
 	set_cpu_bug(&boot_cpu_data, X86_BUG_FDIV);
 }

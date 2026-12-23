@@ -52,9 +52,9 @@ struct __safec_mem_map_box {
 	struct page *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_mem_map_box __safec_mem_map_box;
-__asm__(".globl mem_map\n\t.set mem_map, __safec_mem_map_box");
+__unsafe __asm__(".globl mem_map\n\t.set mem_map, __safec_mem_map_box");
 __ADDRESSABLE(__safec_mem_map_box)
-asm(__stringify(___EXPORT_SYMBOL(mem_map, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(mem_map, "", "")));
 _Static_assert(sizeof(__safec_mem_map_box) == sizeof(struct page *),
 	       "mem_map box size mismatch");
 #else
@@ -72,9 +72,9 @@ struct __safec_high_memory_box {
 	void *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_high_memory_box __safec_high_memory_box;
-__asm__(".globl high_memory\n\t.set high_memory, __safec_high_memory_box");
+__unsafe __asm__(".globl high_memory\n\t.set high_memory, __safec_high_memory_box");
 __ADDRESSABLE(__safec_high_memory_box)
-asm(__stringify(___EXPORT_SYMBOL(high_memory, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(high_memory, "", "")));
 _Static_assert(sizeof(__safec_high_memory_box) == sizeof(void *),
 	       "high_memory box size mismatch");
 #else
@@ -97,9 +97,9 @@ struct __safec_zero_page_box {
 __unsafe struct __safec_zero_page_box __safec_zero_page_box __ro_after_init = {
 	.ptr = &__safec_uninit_zero_page,
 };
-__asm__(".globl __zero_page\n\t.set __zero_page, __safec_zero_page_box");
+__unsafe __asm__(".globl __zero_page\n\t.set __zero_page, __safec_zero_page_box");
 __ADDRESSABLE(__safec_zero_page_box)
-asm(__stringify(___EXPORT_SYMBOL(__zero_page, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(__zero_page, "", "")));
 _Static_assert(sizeof(__safec_zero_page_box) == sizeof(struct page *),
 	       "__zero_page box size mismatch");
 #else
@@ -232,7 +232,7 @@ struct __safec_mm_kobj_box {
 	struct kobject *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_mm_kobj_box __safec_mm_kobj_box;
-__asm__(".globl mm_kobj\n\t.set mm_kobj, __safec_mm_kobj_box");
+__unsafe __asm__(".globl mm_kobj\n\t.set mm_kobj, __safec_mm_kobj_box");
 _Static_assert(sizeof(__safec_mm_kobj_box) == sizeof(struct kobject *),
 	       "mm_kobj box size mismatch");
 
@@ -2491,12 +2491,17 @@ bool pfn_range_intersects_zones(int nid, unsigned long start_pfn,
 	return __mminit_pfn_range_intersects_zones(nid, start_pfn, nr_pages);
 }
 
-__unsafe static void __init __mminit_set_zones_contiguous(void)
+__unsafe static __always_inline void __mminit_set_zones_contiguous_impl(void)
 {
 	struct zone *zone;
 
 	for_each_populated_zone(zone)
 		set_zone_contiguous(zone);
+}
+
+static void __init __mminit_set_zones_contiguous(void)
+{
+	__mminit_set_zones_contiguous_impl();
 }
 
 static void __init mem_init_print_info(void);

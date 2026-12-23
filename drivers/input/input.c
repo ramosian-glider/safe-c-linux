@@ -1738,15 +1738,23 @@ input_sysfs_str(const char *__single __safec_nullable path)
 	return path ? __unsafe_forge_null_terminated(const char *, path) : "";
 }
 
-static __poll_t input_proc_devices_poll(struct file *file, poll_table *wait)
+__unsafe static __always_inline bool
+input_poll_devices_wait(struct file *file, poll_table *wait)
 {
 	struct input_seq_state *__single state = input_file_seq_state(file);
 
 	poll_wait(file, &input_devices_poll_wait, wait);
 	if (state->input_devices_state != input_devices_state) {
 		state->input_devices_state = input_devices_state;
-		return EPOLLIN | EPOLLRDNORM;
+		return true;
 	}
+	return false;
+}
+
+static __poll_t input_proc_devices_poll(struct file *file, poll_table *wait)
+{
+	if (input_poll_devices_wait(file, wait))
+		return EPOLLIN | EPOLLRDNORM;
 
 	return 0;
 }
@@ -2199,7 +2207,7 @@ __unsafe static DEVICE_ATTR_RW(inhibited);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[7];
+	const struct attribute *_Unchecked __safec_nullable attrs[7];
 } input_dev_attrs_box = {
 	{
 		&dev_attr_name.attr,
@@ -2246,7 +2254,7 @@ INPUT_DEV_ID_ATTR(version);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[5];
+	const struct attribute *_Unchecked __safec_nullable attrs[5];
 } input_dev_id_attrs_box = {
 	{
 		&dev_attr_bustype.attr,
@@ -2340,7 +2348,7 @@ INPUT_DEV_CAP_ATTR(SW, sw);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[10];
+	const struct attribute *_Unchecked __safec_nullable attrs[10];
 } input_dev_caps_attrs_box = {
 	{
 		&dev_attr_ev.attr,
@@ -2361,7 +2369,7 @@ __unsafe static struct attribute_group input_dev_caps_attr_group = {
 };
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[5];
+	const struct attribute_group *_Unchecked __safec_nullable groups[5];
 } input_dev_attr_groups_box = {
 	{
 		&input_dev_attr_group,

@@ -299,9 +299,10 @@ bool async_schedule_dev_nocall(async_func_t func, struct device *dev)
 		return false;
 	}
 
+	int node = __safec_async_dev_to_node(dev);
+
 	__async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
-				     __safec_async_dev_to_node(dev),
-				     &async_dfl_domain, entry);
+				     node, &async_dfl_domain, entry);
 	return true;
 }
 
@@ -380,7 +381,7 @@ bool current_is_async(void)
 }
 EXPORT_SYMBOL_GPL(current_is_async);
 
-__unsafe void __init async_init(void)
+__unsafe static __always_inline void __safec_async_init_impl(void)
 {
 	/*
 	 * Async can schedule a number of interdependent work items. However,
@@ -393,4 +394,9 @@ __unsafe void __init async_init(void)
 	BUG_ON(!async_wq);
 	if (async_wq)
 		workqueue_set_min_active(async_wq, WQ_DFL_ACTIVE);
+}
+
+void __init async_init(void)
+{
+	__safec_async_init_impl();
 }

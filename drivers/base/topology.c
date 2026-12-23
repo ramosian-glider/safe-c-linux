@@ -168,7 +168,7 @@ enum {
 };
 
 static const struct {
-	const struct bin_attribute *_Unchecked attrs[NR_TOPOLOGY_BIN_ATTRS];
+	const struct bin_attribute *_Unchecked __safec_nullable attrs[NR_TOPOLOGY_BIN_ATTRS];
 } bin_attrs_box = {
 	.attrs = {
 		[TOPOLOGY_BIN_CORE_CPUS] = &bin_attr_core_cpus,
@@ -220,7 +220,7 @@ enum {
 };
 
 static const struct {
-	struct attribute *_Unchecked attrs[NR_TOPOLOGY_DEFAULT_ATTRS];
+	struct attribute *_Unchecked __safec_nullable attrs[NR_TOPOLOGY_DEFAULT_ATTRS];
 } default_attrs_box = {
 	.attrs = {
 		[TOPOLOGY_ATTR_PHYSICAL_PACKAGE_ID] = &dev_attr_physical_package_id.attr,

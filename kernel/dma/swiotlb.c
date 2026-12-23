@@ -645,7 +645,7 @@ swiotlb_memblock_alloc(unsigned long nslabs, unsigned int flags,
 	return (unsigned long)tlb;
 }
 
-__unsafe static __init bool
+__unsafe static __always_inline bool
 swiotlb_memblock_alloc_slots(struct io_tlb_pool *mem, size_t alloc_size,
 			     unsigned long nslabs)
 {
@@ -660,7 +660,7 @@ swiotlb_memblock_alloc_slots(struct io_tlb_pool *mem, size_t alloc_size,
 	return slots != NULL;
 }
 
-__unsafe static __init bool
+__unsafe static __always_inline bool
 swiotlb_memblock_alloc_areas(struct io_tlb_pool *mem, unsigned int nareas)
 {
 	struct io_tlb_area *__bidi_indexable __safec_nullable areas =
@@ -676,7 +676,7 @@ swiotlb_memblock_alloc_areas(struct io_tlb_pool *mem, unsigned int nareas)
 	return areas != NULL;
 }
 
-__unsafe static __init void
+__unsafe static __always_inline void
 swiotlb_init_pool_from_memblock(struct io_tlb_pool *mem, unsigned long tlb_addr,
 				unsigned long nslabs, unsigned int nareas)
 {
@@ -755,7 +755,7 @@ swiotlb_phys_to_virt_ul(phys_addr_t paddr)
 	return (unsigned long)phys_to_virt(paddr);
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 swiotlb_exit_free_pool(struct io_tlb_pool *mem, unsigned long tbl_vaddr,
 		       size_t tbl_size, size_t slots_size, bool leak_pages)
 {

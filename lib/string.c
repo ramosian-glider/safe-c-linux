@@ -32,12 +32,6 @@
 #include <asm/word-at-a-time.h>
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline __pure char *__null_terminated
-__str_forge_nt(const char *__safec_nullable p)
-{
-	return __unsafe_forge_null_terminated(char *, p);
-}
-
 __unsafe static __always_inline char *
 __str_forge_char(const char *__safec_nullable p)
 {
@@ -503,12 +497,12 @@ EXPORT_SYMBOL(strncmp);
  * be searched for.
  */
 #ifdef __SAFE_C__
-char *__null_terminated strchr(const char *s, int c)
+char *strchr(const char *s, int c)
 {
 	for (; *s != (char)c; ++s)
 		if (*s == '\0')
-			return __str_forge_nt(NULL);
-	return __str_forge_nt(s);
+			return __str_forge_char(NULL);
+	return __str_forge_char(s);
 }
 #else
 char *strchr(const char *s, int c)
@@ -572,7 +566,7 @@ char *strnchrnul(const char *s, size_t count, int c)
  * @c: The character to search for
  */
 #ifdef __SAFE_C__
-char *__null_terminated strrchr(const char *s, int c)
+char *strrchr(const char *s, int c)
 {
 	const char *__null_terminated __safec_nullable last = NULL;
 
@@ -585,7 +579,7 @@ char *__null_terminated strrchr(const char *s, int c)
 			break;
 		s++;
 	}
-	return __str_forge_nt(last);
+	return __str_forge_char(last);
 }
 #else
 char *strrchr(const char *s, int c)
@@ -1078,13 +1072,13 @@ EXPORT_SYMBOL(memscan);
  * @s2: The string to search for
  */
 #ifdef __SAFE_C__
-char *__null_terminated strstr(const char *s1, const char *s2)
+char *strstr(const char *s1, const char *s2)
 {
 	size_t l1, l2;
 
 	l2 = strlen(s2);
 	if (!l2)
-		return __str_forge_nt(s1);
+		return __str_forge_char(s1);
 	l1 = strlen(s1);
 	while (l1 >= l2) {
 		int eq;
@@ -1093,12 +1087,12 @@ char *__null_terminated strstr(const char *s1, const char *s2)
 		eq = !memcmp(__str_forge_bidi_cchar(s1, l2),
 			     __str_forge_bidi_cchar(s2, l2), l2);
 		if (eq)
-			return __str_forge_nt(s1);
+			return __str_forge_char(s1);
 		if (l1 < l2 || !*s1)
 			break;
 		s1++;
 	}
-	return __str_forge_nt(NULL);
+	return __str_forge_char(NULL);
 }
 #else
 char *strstr(const char *s1, const char *s2)

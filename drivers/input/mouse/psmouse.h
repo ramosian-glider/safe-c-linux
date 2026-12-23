@@ -145,7 +145,7 @@ void psmouse_report_standard_packet(struct input_dev *, const u8 *packet);
 
 struct psmouse_attribute {
 	struct device_attribute dattr;
-	void *_Unchecked data;
+	void *_Unchecked __safec_nullable data;
 	ssize_t (*show)(struct psmouse *psmouse, void *data, char *buf);
 	ssize_t (*set)(struct psmouse *psmouse, void *data,
 			const char *buf, size_t count);

@@ -168,19 +168,19 @@ void initialize_identity_maps(void *_Unchecked rmode)
 #ifdef __SAFE_C__
 	__unsafe {
 		if ((unsigned long)p4d_offset(__unsafe_forge_single(pgd_t *, top_level_pgt), 0) ==
-		    (unsigned long)_pgtable) {
+		    (unsigned long)&_pgtable) {
 			pgt_data.pgt_buf = __unsafe_forge_bidi_indexable(unsigned char *,
-				(unsigned long)_pgtable + BOOT_INIT_PGT_SIZE,
+				(unsigned long)&_pgtable + BOOT_INIT_PGT_SIZE,
 				BOOT_PGT_SIZE - BOOT_INIT_PGT_SIZE);
 			pgt_data.pgt_buf_size = BOOT_PGT_SIZE - BOOT_INIT_PGT_SIZE;
 		} else {
 			pgt_data.pgt_buf = __unsafe_forge_bidi_indexable(unsigned char *,
-				(unsigned long)_pgtable, BOOT_PGT_SIZE);
+				(unsigned long)&_pgtable, BOOT_PGT_SIZE);
 			pgt_data.pgt_buf_size = BOOT_PGT_SIZE;
 		}
 		memset(pgt_data.pgt_buf, 0, pgt_data.pgt_buf_size);
 		if ((unsigned long)p4d_offset(__unsafe_forge_single(pgd_t *, top_level_pgt), 0) !=
-		    (unsigned long)_pgtable)
+		    (unsigned long)&_pgtable)
 			top_level_pgt = (unsigned long)alloc_pgt_page(&pgt_data);
 	}
 #else
@@ -203,7 +203,7 @@ void initialize_identity_maps(void *_Unchecked rmode)
 	 * explicitly here in case the compressed kernel does not touch them,
 	 * or does not touch all the pages covering them.
 	 */
-	kernel_add_identity_map((unsigned long)_head, (unsigned long)_end);
+	kernel_add_identity_map((unsigned long)&_head, (unsigned long)&_end);
 	__unsafe { boot_params_ptr = __unsafe_forge_single(struct boot_params *, rmode); }
 	kernel_add_identity_map((unsigned long)boot_params_ptr,
 				(unsigned long)boot_params_ptr + sizeof(*boot_params_ptr));
@@ -399,7 +399,7 @@ static void do_pf_error(const char *msg, unsigned long error_code,
 	error_putstr("\nCR2: 0x");
 	error_puthex(address);
 	error_putstr("\nRIP relative to _head: 0x");
-	error_puthex(ip - (unsigned long)_head);
+	error_puthex(ip - (unsigned long)&_head);
 	error_putstr("\n");
 
 	error("Stopping.\n");

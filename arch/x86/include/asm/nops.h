@@ -83,7 +83,7 @@
 #define ASM_NOP8 _ASM_BYTES(BYTES_NOP8)
 
 #ifndef __ASSEMBLER__
-extern const unsigned char * const x86_nops[ASM_NOP_MAX + 1];
+extern const unsigned char *__safec_nullable const x86_nops[ASM_NOP_MAX + 1];
 #endif
 
 #endif /* _ASM_X86_NOPS_H */

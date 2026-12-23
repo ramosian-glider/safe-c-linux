@@ -1986,16 +1986,22 @@ static inline int is_vmalloc_or_module_addr(const void *x)
  */
 static inline int folio_entire_mapcount(const struct folio *folio)
 {
+	int mapcount;
+
 	VM_BUG_ON_FOLIO(!folio_test_large(folio), folio);
 	if (!IS_ENABLED(CONFIG_64BIT) && unlikely(folio_large_order(folio) == 1))
 		return 0;
-	return atomic_read(&folio->_entire_mapcount) + 1;
+	__unsafe { mapcount = atomic_read(&folio->_entire_mapcount) + 1; }
+	return mapcount;
 }
 
 static inline int folio_large_mapcount(const struct folio *folio)
 {
+	int mapcount;
+
 	VM_WARN_ON_FOLIO(!folio_test_large(folio), folio);
-	return atomic_read(&folio->_large_mapcount) + 1;
+	__unsafe { mapcount = atomic_read(&folio->_large_mapcount) + 1; }
+	return mapcount;
 }
 
 /**
@@ -2931,8 +2937,12 @@ static inline bool folio_has_pincount(const struct folio *folio)
  */
 static inline bool folio_maybe_dma_pinned(struct folio *folio)
 {
-	if (folio_has_pincount(folio))
-		return atomic_read(&folio->_pincount) > 0;
+	if (folio_has_pincount(folio)) {
+		int pincount;
+
+		__unsafe { pincount = atomic_read(&folio->_pincount); }
+		return pincount > 0;
+	}
 
 	/*
 	 * Use unsigned math so even an unexpected negative refcount is
@@ -3208,7 +3218,12 @@ static inline bool folio_maybe_mapped_shared(struct folio *folio)
 	 */
 	if (mapcount <= 1)
 		return false;
-	return test_bit(FOLIO_MM_IDS_SHARED_BITNUM, &folio->_mm_ids);
+	{
+		bool shared;
+
+		__unsafe { shared = test_bit(FOLIO_MM_IDS_SHARED_BITNUM, &folio->_mm_ids); }
+		return shared;
+	}
 }
 
 /**
@@ -4138,9 +4153,9 @@ static inline void pagetable_dtor(struct ptdesc *ptdesc)
 {
 	struct folio *folio = __safec_mm_ptdesc_folio(ptdesc);
 
-	ptlock_free(ptdesc);
 	__folio_clear_pgtable(folio);
 	lruvec_stat_sub_folio(folio, NR_PAGETABLE);
+	ptlock_free(ptdesc);
 }
 
 /**

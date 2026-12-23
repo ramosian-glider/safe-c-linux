@@ -113,8 +113,8 @@ extern int sysctl_min_slab_ratio;
  * represents the length of the range being copied as specified by the user.
  */
 struct pagetable_move_control {
-	struct vm_area_struct *_Unchecked old; /* Source VMA. */
-	struct vm_area_struct *_Unchecked new; /* Destination VMA. */
+	struct vm_area_struct *_Unchecked __safec_nullable old; /* Source VMA. */
+	struct vm_area_struct *_Unchecked __safec_nullable new; /* Destination VMA. */
 	unsigned long old_addr; /* Address from which the move begins. */
 	unsigned long old_end; /* Exclusive address at which old range ends. */
 	unsigned long new_addr; /* Address to move page tables to. */
@@ -207,9 +207,12 @@ void page_writeback_init(void);
  */
 static inline int folio_nr_pages_mapped(const struct folio *folio)
 {
+	int mapped;
+
 	if (IS_ENABLED(CONFIG_NO_PAGE_MAPCOUNT))
 		return -1;
-	return atomic_read(&folio->_nr_pages_mapped) & FOLIO_PAGES_MAPPED;
+	__unsafe { mapped = atomic_read(&folio->_nr_pages_mapped); }
+	return mapped & FOLIO_PAGES_MAPPED;
 }
 
 /*
@@ -824,19 +827,12 @@ int folio_unmap_invalidate(struct address_space *mapping, struct folio *folio,
 
 void page_cache_ra_order(struct readahead_control *, struct file_ra_state *);
 void force_page_cache_ra(struct readahead_control *, unsigned long nr);
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline void force_page_cache_readahead(struct address_space *mapping,
 		struct file *file, pgoff_t index, unsigned long nr_to_read)
 {
 	DEFINE_READAHEAD(ractl, file, &file->f_ra, mapping, index);
 	force_page_cache_ra(&ractl, nr_to_read);
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 /*
  * Take two page table locks at the same level in address order such that
@@ -1056,17 +1052,19 @@ static inline void prep_compound_head(struct page *page, unsigned int order)
 #endif
 
 	folio_set_order(folio, order);
-	atomic_set(&folio->_large_mapcount, -1);
+	__unsafe { atomic_set(&folio->_large_mapcount, -1); }
 	if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT))
-		atomic_set(&folio->_nr_pages_mapped, 0);
+		__unsafe { atomic_set(&folio->_nr_pages_mapped, 0); }
 	if (IS_ENABLED(CONFIG_MM_ID)) {
 		folio->_mm_ids = 0;
 		folio->_mm_id_mapcount[0] = -1;
 		folio->_mm_id_mapcount[1] = -1;
 	}
 	if (IS_ENABLED(CONFIG_64BIT) || order > 1) {
-		atomic_set(&folio->_pincount, 0);
-		atomic_set(&folio->_entire_mapcount, -1);
+		__unsafe {
+			atomic_set(&folio->_pincount, 0);
+			atomic_set(&folio->_entire_mapcount, -1);
+		}
 	}
 	if (order > 1) {
 		__unsafe { INIT_LIST_HEAD(&folio->_deferred_list); }
@@ -1858,7 +1856,7 @@ static inline int io_remap_pfn_range_prepare(struct vm_area_desc *desc)
 		return err;
 
 	/* Remap does the actual work. */
-	action->type = MMAP_REMAP_PFN;
+	desc->action.type = MMAP_REMAP_PFN;
 	return 0;
 }
 
@@ -1998,8 +1996,6 @@ struct mm_percpu_wq_box {
 __unsafe extern struct mm_percpu_wq_box __mm_percpu_wq_box;
 #define mm_percpu_wq (__mm_percpu_wq_box.ptr)
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct workqueue_struct *_Static __safec_nullable
 __mm_percpu_wq_get(void)
 {
@@ -2013,7 +2009,6 @@ __mm_percpu_wq_set(struct workqueue_struct *__safec_nullable wq)
 	__mm_percpu_wq_box.ptr =
 		__unsafe_forge_single(struct workqueue_struct *_Unchecked __safec_nullable, wq);
 }
-#pragma clang diagnostic pop
 #else
 extern struct workqueue_struct *mm_percpu_wq;
 #endif

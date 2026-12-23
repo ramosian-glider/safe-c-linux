@@ -133,9 +133,10 @@ namei_take_delayed_filename(struct delayed_filename *v)
 }
 
 __unsafe static __always_inline void
-namei_set_delayed_filename(struct delayed_filename *v, struct filename *name)
+namei_set_delayed_filename(struct delayed_filename *v,
+			   const struct filename *name)
 {
-	v->__incomplete_filename = name;
+	v->__incomplete_filename = (struct filename *)name;
 }
 
 #define namei_dentry_is_err(p)			IS_ERR(p)
@@ -226,9 +227,9 @@ __unsafe static __always_inline void namei_path_init(struct path *dst, struct vf
 	dst->dentry = dentry;
 }
 
-__unsafe static __always_inline void namei_path_set_dentry(struct path *path, struct dentry *__safec_nullable dentry)
+__unsafe static __always_inline void namei_path_set_dentry(const struct path *path, const struct dentry *__safec_nullable dentry)
 {
-	path->dentry = dentry;
+	((struct path *)path)->dentry = (struct dentry *)dentry;
 }
 
 #define namei_dentry_ptr_err_or_zero(p)		PTR_ERR_OR_ZERO(p)
@@ -352,21 +353,23 @@ struct namei_symlink_state {
 
 __unsafe static __always_inline int
 namei_symlink_write_begin(const struct address_space_operations *aops,
-			  struct address_space *mapping, loff_t pos,
+			  const struct address_space *mapping, loff_t pos,
 			  unsigned int len, struct namei_symlink_state *st)
 {
-	return aops->write_begin(0, mapping, pos, len, &st->folio, &st->fsdata);
+	return aops->write_begin(0, (struct address_space *)mapping, pos, len,
+				 &st->folio, &st->fsdata);
 }
 
 __unsafe static __always_inline int
 namei_symlink_write_end(const struct address_space_operations *aops,
-			struct address_space *mapping, loff_t pos,
+			const struct address_space *mapping, loff_t pos,
 			unsigned int len, struct namei_symlink_state *st,
 			const char *symname)
 {
 	memcpy(__unsafe_forge_bidi_indexable(void *, folio_address(st->folio), len),
 	       __unsafe_forge_bidi_indexable(const void *, symname, len), len);
-	return aops->write_end(0, mapping, pos, len, len, st->folio, st->fsdata);
+	return aops->write_end(0, (struct address_space *)mapping, pos, len, len,
+			       st->folio, st->fsdata);
 }
 
 __unsafe static __always_inline void namei_inode_lock(struct inode *inode)
@@ -408,9 +411,9 @@ namei_inode_rwsem_down_write_killable_nested(struct inode *inode, unsigned int s
 }
 
 __unsafe static __always_inline struct dentry *_Static
-namei_dentry_static(struct dentry *d)
+namei_dentry_static(const struct dentry *d)
 {
-	return d;
+	return (struct dentry *)d;
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable _Static
@@ -420,9 +423,9 @@ namei_dentry_nullable_static(struct dentry *__safec_nullable d)
 }
 
 __unsafe static __always_inline struct file *_Static
-namei_file_static(struct file *f)
+namei_file_static(const struct file *f)
 {
-	return f;
+	return (struct file *)f;
 }
 
 __unsafe static __always_inline struct file *_Static
@@ -439,9 +442,9 @@ namei_linkat_empty_cred_ok(const struct file *file)
 }
 
 __unsafe static __always_inline struct vfsmount *_Static
-namei_mnt_static(struct vfsmount *m)
+namei_mnt_static(const struct vfsmount *m)
 {
-	return m;
+	return (struct vfsmount *)m;
 }
 
 __unsafe static __always_inline const char *__safec_nullable _Static __null_terminated
@@ -499,9 +502,9 @@ __unsafe static __always_inline bool namei_has_unmapped_id(const struct mnt_idma
 	return HAS_UNMAPPED_ID(idmap, inode);
 }
 
-__unsafe static __always_inline struct dentry *namei_dget(struct dentry *dentry)
+__unsafe static __always_inline struct dentry *namei_dget(const struct dentry *dentry)
 {
-	return dget(dentry);
+	return dget((struct dentry *)dentry);
 }
 
 __unsafe static __always_inline struct mount *namei_real_mount(struct vfsmount *mnt)
@@ -549,10 +552,11 @@ __unsafe static __always_inline bool namei_d_is_dir(const struct dentry *dentry)
 	return d_is_dir(dentry);
 }
 
-__unsafe static __always_inline bool namei_fsuidgid_has_mapping(struct super_block *sb,
-								const struct mnt_idmap *idmap)
+__unsafe static __always_inline bool
+namei_fsuidgid_has_mapping(const struct super_block *sb,
+			   const struct mnt_idmap *idmap)
 {
-	return fsuidgid_has_mapping(sb, idmap);
+	return fsuidgid_has_mapping((struct super_block *)sb, idmap);
 }
 
 __unsafe static __always_inline const struct mnt_idmap *_Static
@@ -571,9 +575,10 @@ __unsafe static __always_inline void namei_dont_mount(struct dentry *dentry)
 	dont_mount(dentry);
 }
 
-__unsafe static __always_inline int namei_get_write_access(struct inode *inode)
+__unsafe static __always_inline int
+namei_get_write_access(const struct inode *inode)
 {
-	return get_write_access(inode);
+	return get_write_access((struct inode *)inode);
 }
 
 static __always_inline struct file *
@@ -636,9 +641,10 @@ namei_path_is_under(const struct path *p1, const struct path *p2)
 }
 
 __unsafe static __always_inline void
-namei_path_set_mnt(struct path *path, struct vfsmount *__safec_nullable mnt)
+namei_path_set_mnt(const struct path *path,
+		   const struct vfsmount *__safec_nullable mnt)
 {
-	path->mnt = mnt;
+	((struct path *)path)->mnt = (struct vfsmount *)mnt;
 }
 
 __unsafe static __always_inline struct dentry *namei_mnt_mountpoint(struct mount *mnt)
@@ -739,18 +745,375 @@ namei_file_dentry(const struct file *file)
 }
 
 __unsafe static __always_inline void
-namei_file_set_f_path(struct file *file, struct vfsmount *__safec_nullable mnt,
-		      struct dentry *__safec_nullable dentry)
+namei_file_set_f_path(const struct file *file,
+		      const struct vfsmount *__safec_nullable mnt,
+		      const struct dentry *__safec_nullable dentry)
 {
-	file->__f_path.mnt = mnt;
-	file->__f_path.dentry = dentry;
+	struct file *mut_file = (struct file *)file;
+
+	mut_file->__f_path.mnt = (struct vfsmount *)mnt;
+	mut_file->__f_path.dentry = (struct dentry *)dentry;
 }
 
 __unsafe static __always_inline void
-namei_file_set_path_dentry_not_set(struct file *file, struct vfsmount *__safec_nullable mnt)
+namei_file_set_path_dentry_not_set(struct file *file,
+				   const struct vfsmount *__safec_nullable mnt)
 {
 	file->__f_path.dentry = __unsafe_forge_single(struct dentry *, -1UL);
-	file->__f_path.mnt = mnt;
+	file->__f_path.mnt = (struct vfsmount *)mnt;
+}
+
+__unsafe static __always_inline void
+namei_dput_c(const struct dentry *__safec_nullable dentry)
+{
+	dput((struct dentry *)dentry);
+}
+
+__unsafe static __always_inline struct vfsmount *
+namei_mntget_c(const struct vfsmount *mnt)
+{
+	return mntget((struct vfsmount *)mnt);
+}
+
+__unsafe static __always_inline void
+namei_mntput_c(const struct vfsmount *__safec_nullable mnt)
+{
+	mntput((struct vfsmount *)mnt);
+}
+
+__unsafe static __always_inline void
+namei_mnt_drop_write_c(const struct vfsmount *mnt)
+{
+	mnt_drop_write((struct vfsmount *)mnt);
+}
+
+__unsafe static __always_inline void
+namei_putname_c(const struct filename *__safec_nullable name)
+{
+	putname((struct filename *)name);
+}
+
+__unsafe static __always_inline int
+namei_inode_permission_c(const struct mnt_idmap *idmap,
+			 const struct inode *inode, int mask)
+{
+	return inode_permission(idmap, (struct inode *)inode, mask);
+}
+
+__unsafe static __always_inline void
+namei_audit_inode_c(const struct filename *__safec_nullable name,
+		    const struct dentry *dentry, unsigned int flags)
+{
+	audit_inode((struct filename *)name, dentry, flags);
+}
+
+__unsafe static __always_inline struct mount *__safec_nullable
+namei_lookup_mnt_c(const struct vfsmount *mnt, const struct dentry *dentry)
+{
+	return __lookup_mnt((struct vfsmount *)mnt, (struct dentry *)dentry);
+}
+
+__unsafe static __always_inline void
+namei_fsnotify_mkdir_c(const struct inode *dir, const struct dentry *dentry)
+{
+	fsnotify_mkdir((struct inode *)dir, (struct dentry *)dentry);
+}
+
+__unsafe static __always_inline const char *__null_terminated
+namei_get_link_c(const struct inode_operations *op,
+		 const struct dentry *__safec_nullable dentry,
+		 const struct inode *inode, struct delayed_call *done)
+{
+	return op->get_link((struct dentry *)dentry, (struct inode *)inode, done);
+}
+
+__unsafe static __always_inline void
+namei_fput_c(const struct file *file)
+{
+	fput((struct file *)file);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+namei_d_alloc_c(const struct dentry *parent, const struct qstr *name)
+{
+	return d_alloc((struct dentry *)parent, name);
+}
+
+__unsafe static __always_inline int
+namei_security_inode_create_c(const struct mnt_idmap *idmap,
+			      const struct inode *dir,
+			      const struct dentry *dentry, umode_t mode)
+{
+	return security_inode_create(idmap, (struct inode *)dir,
+				     (struct dentry *)dentry, mode);
+}
+
+__unsafe static __always_inline void
+namei_audit_inode_child_c(const struct inode *parent,
+			  const struct dentry *dentry,
+			  const unsigned char type)
+{
+	audit_inode_child((struct inode *)parent, dentry, type);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+namei_lookup_fn_c(struct dentry *(*lookup)(struct inode *, struct dentry *, unsigned int),
+		  const struct inode *dir, const struct dentry *dentry,
+		  unsigned int flags)
+{
+	return lookup((struct inode *)dir, (struct dentry *)dentry, flags);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+namei_inode_lookup_c(const struct inode_operations *op,
+		     const struct inode *dir, const struct dentry *dentry,
+		     unsigned int flags)
+{
+	return op->lookup((struct inode *)dir, (struct dentry *)dentry, flags);
+}
+
+__unsafe static __always_inline int
+namei_security_inode_follow_link_c(const struct dentry *dentry,
+				   const struct inode *inode, bool rcu)
+{
+	return security_inode_follow_link((struct dentry *)dentry,
+					  (struct inode *)inode, rcu);
+}
+
+__unsafe static __always_inline int
+namei_inode_create_c(const struct inode_operations *op,
+		     const struct mnt_idmap *idmap, const struct inode *dir,
+		     const struct dentry *dentry, umode_t mode)
+{
+	return op->create(idmap, (struct inode *)dir, (struct dentry *)dentry,
+			  mode);
+}
+
+__unsafe static __always_inline int
+namei_do_truncate_c(const struct mnt_idmap *idmap, const struct dentry *dentry,
+		    loff_t length, unsigned int time_attrs,
+		    const struct file *filp)
+{
+	return do_truncate(idmap, (struct dentry *)dentry, length, time_attrs,
+			   (struct file *)filp);
+}
+
+__unsafe static __always_inline struct dentry *
+namei_path_set_mnt_and_dentry(const struct path *path,
+			      const struct mount *mounted)
+{
+	struct path *mut_path = (struct path *)path;
+	struct vfsmount *m = &((struct mount *)mounted)->mnt;
+	struct dentry *root = m->mnt_root;
+
+	mut_path->mnt = m;
+	mut_path->dentry = root;
+	return root;
+}
+
+__unsafe static __always_inline void
+namei_fsnotify_create_c(const struct inode *dir, const struct dentry *dentry)
+{
+	fsnotify_create((struct inode *)dir, (struct dentry *)dentry);
+}
+
+__unsafe static __always_inline const char *__safec_nullable _Static __null_terminated
+namei_call_get_link_c(const char *(*get)(struct dentry *, struct inode *, struct delayed_call *),
+		      const struct dentry *__safec_nullable dentry,
+		      const struct inode *inode, struct delayed_call *done)
+{
+	return get((struct dentry *)dentry, (struct inode *)inode, done);
+}
+
+__unsafe static __always_inline int
+namei_inode_tmpfile_c(const struct inode_operations *op,
+		      const struct mnt_idmap *idmap, const struct inode *dir,
+		      const struct file *file, umode_t mode)
+{
+	return op->tmpfile(idmap, (struct inode *)dir, (struct file *)file,
+			   mode);
+}
+
+__unsafe static __always_inline void
+namei_end_dirop_and_iput(const struct dentry *dentry, const struct inode *inode)
+{
+	end_dirop((struct dentry *)dentry);
+	iput((struct inode *)inode);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable _Static
+namei_lookup_done_and_finish(const struct dentry *dentry,
+			     const struct dentry *__safec_nullable old)
+{
+	d_lookup_done((struct dentry *)dentry);
+	if (unlikely(old)) {
+		dput((struct dentry *)dentry);
+		return (struct dentry *)old;
+	}
+	return NULL;
+}
+
+__unsafe static __always_inline struct dentry *_Static
+namei_drop_write_and_put_ret_dentry(const struct path *path, bool drop_write,
+				    const struct dentry *dentry)
+{
+	struct path *mut_path = (struct path *)path;
+
+	if (drop_write && mut_path->mnt)
+		mnt_drop_write(mut_path->mnt);
+	path_put(mut_path);
+	return (struct dentry *)dentry;
+}
+
+__unsafe static __always_inline int
+namei_vfs_rmdir_c(const struct mnt_idmap *idmap, const struct inode *dir,
+		  const struct dentry *dentry,
+		  struct delegated_inode *delegated_inode)
+{
+	return vfs_rmdir(idmap, (struct inode *)dir, (struct dentry *)dentry,
+			 delegated_inode);
+}
+
+__unsafe static __always_inline int
+namei_vfs_unlink_c(const struct mnt_idmap *idmap, const struct inode *dir,
+		   const struct dentry *dentry,
+		   struct delegated_inode *delegated_inode)
+{
+	return vfs_unlink(idmap, (struct inode *)dir, (struct dentry *)dentry,
+			  delegated_inode);
+}
+
+__unsafe static __always_inline struct dentry *_Static
+namei_path_put_ret_dentry(const struct path *path, const struct dentry *dentry)
+{
+	path_put((struct path *)path);
+	return (struct dentry *)dentry;
+}
+
+__unsafe static __always_inline void
+namei_dput_and_set_path_dentry(const struct path *path,
+			       const struct dentry *old_dentry,
+			       const struct dentry *new_dentry)
+{
+	dput((struct dentry *)old_dentry);
+	((struct path *)path)->dentry = (struct dentry *)new_dentry;
+}
+
+__unsafe static __always_inline void
+namei_follow_up_replace(const struct path *path,
+			const struct vfsmount *path_mnt,
+			const struct mount *mnt)
+{
+	struct path *mut_path = (struct path *)path;
+	struct mount *parent = ((struct mount *)mnt)->mnt_parent;
+	struct dentry *mountpoint = ((struct mount *)mnt)->mnt_mountpoint;
+
+	dput(mut_path->dentry);
+	mut_path->dentry = mountpoint;
+	mntput((struct vfsmount *)path_mnt);
+	mut_path->mnt = &parent->mnt;
+}
+
+__unsafe static __always_inline void
+namei_follow_mount_step(const struct path *path, const struct vfsmount *mounted,
+			bool need_mntput)
+{
+	struct path *mut_path = (struct path *)path;
+
+	dput(mut_path->dentry);
+	if (need_mntput)
+		mntput(mut_path->mnt);
+	mut_path->mnt = (struct vfsmount *)mounted;
+}
+
+__unsafe static __always_inline void
+namei_follow_down_put_old(struct path *path,
+			  const struct vfsmount *__safec_nullable old_mnt)
+{
+	if (path->mnt != old_mnt)
+		mntput((struct vfsmount *)old_mnt);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable _Static
+namei_lock_two_inodes_ret(const struct dentry *p2, const struct dentry *p1,
+			  const struct dentry *p)
+{
+	inode_lock_nested(d_inode(p2), I_MUTEX_PARENT);
+	inode_lock_nested(d_inode(p1), I_MUTEX_PARENT2);
+	return (struct dentry *)p;
+}
+
+__unsafe static __always_inline int
+namei_atomic_open_c(const struct inode_operations *op,
+		    const struct inode *dir_inode, const struct dentry *dentry,
+		    struct file *file, unsigned open_flag, umode_t mode)
+{
+	return op->atomic_open((struct inode *)dir_inode,
+			       (struct dentry *)dentry, file, open_flag, mode);
+}
+
+__unsafe static __always_inline int
+namei_vfs_tmpfile_c(const struct mnt_idmap *idmap,
+		    const struct path *parentpath, const struct file *file,
+		    umode_t mode)
+{
+	return vfs_tmpfile(idmap, parentpath, (struct file *)file, mode);
+}
+
+__unsafe static __always_inline int
+namei_security_path_rmdir_c(const struct path *dir, const struct dentry *dentry)
+{
+	return security_path_rmdir(dir, (struct dentry *)dentry);
+}
+
+__unsafe static __always_inline int
+namei_security_path_unlink_c(const struct path *dir, const struct dentry *dentry)
+{
+	return security_path_unlink(dir, (struct dentry *)dentry);
+}
+
+__unsafe static __always_inline int
+namei_security_path_rename_c(const struct path *old_dir,
+			     const struct dentry *old_dentry,
+			     const struct path *new_dir,
+			     const struct dentry *new_dentry,
+			     unsigned int flags)
+{
+	return security_path_rename(old_dir, (struct dentry *)old_dentry,
+				    new_dir, (struct dentry *)new_dentry, flags);
+}
+
+__unsafe static __always_inline int
+namei_filename_lookup_c(int dfd, const struct filename *__safec_nullable name,
+			unsigned int flags, struct path *path,
+			struct path *__safec_nullable root)
+{
+	return filename_lookup(dfd, (struct filename *)name, flags, path, root);
+}
+
+__unsafe static __always_inline bool
+namei_legitimize_dentry_get(struct path *path, unsigned int seq)
+{
+	struct dentry *__safec_nullable dentry = path->dentry;
+
+	if (unlikely(!dentry || !lockref_get_not_dead(&dentry->d_lockref))) {
+		path->dentry = NULL;
+		return false;
+	}
+	return !read_seqcount_retry(&dentry->d_seq, seq);
+}
+
+__unsafe static __always_inline bool
+namei_parent_get_not_dead(struct dentry *__safec_nullable parent)
+{
+	return parent && lockref_get_not_dead(&parent->d_lockref);
+}
+
+__unsafe static __always_inline bool
+namei_d_unhashed_or_wrong_parent(const struct dentry *dentry,
+				 const struct dentry *__safec_nullable old_parent)
+{
+	return d_unhashed(dentry) || (old_parent && old_parent != dentry->d_parent);
 }
 
 __unsafe static __always_inline bool
@@ -798,12 +1161,14 @@ namei_rd_delegated_inode(const struct renamedata *rd)
 }
 
 __unsafe static __always_inline void
-namei_rd_set(struct renamedata *rd, struct dentry *old_dentry,
-	     struct dentry *new_dentry, struct dentry *old_parent)
+namei_rd_set(const struct renamedata *rd, const struct dentry *old_dentry,
+	     const struct dentry *new_dentry, const struct dentry *old_parent)
 {
-	rd->old_dentry = old_dentry;
-	rd->new_dentry = new_dentry;
-	rd->old_parent = old_parent;
+	struct renamedata *mut_rd = (struct renamedata *)rd;
+
+	mut_rd->old_dentry = (struct dentry *)old_dentry;
+	mut_rd->new_dentry = (struct dentry *)new_dentry;
+	mut_rd->old_parent = (struct dentry *)old_parent;
 }
 
 /* [Feb-1997 T. Schoebel-Theuer]
@@ -1038,7 +1403,7 @@ struct filename *__getname_maybe_null(const char __user *pathname)
 	name = getname_flags(pathname, LOOKUP_EMPTY);
 	/* empty pathname translates to NULL */
 	if (!namei_filename_is_err(name) && !(namei_filename_name(name)[0])) {
-		putname(name);
+		namei_putname_c(name);
 		return namei_null_filename();
 	}
 	return name;
@@ -1408,6 +1773,13 @@ static int sb_permission(struct super_block *sb, struct inode *inode, int mask)
 	return 0;
 }
 
+__unsafe static __always_inline int
+namei_sb_permission_c(const struct super_block *sb, const struct inode *inode,
+		      int mask)
+{
+	return sb_permission((struct super_block *)sb, (struct inode *)inode, mask);
+}
+
 /**
  * inode_permission - Check for access rights to a given inode
  * @idmap:	idmap of the mount the inode was found from
@@ -1425,7 +1797,7 @@ int inode_permission(const struct mnt_idmap *idmap,
 {
 	int retval;
 
-	retval = sb_permission(namei_inode_sb(inode), inode, mask);
+	retval = namei_sb_permission_c(namei_inode_sb(inode), inode, mask);
 	if (unlikely(retval))
 		return retval;
 
@@ -1511,7 +1883,7 @@ void path_get(const struct path *path)
 	struct dentry *__safec_nullable dentry = namei_path_dentry(path);
 
 	if (mnt)
-		mntget(mnt);
+		namei_mntget_c(mnt);
 	if (dentry)
 		namei_dget(dentry);
 }
@@ -1525,8 +1897,8 @@ EXPORT_SYMBOL(path_get);
  */
 void path_put(const struct path *path)
 {
-	dput(namei_path_dentry(path));
-	mntput(namei_path_mnt(path));
+	namei_dput_c(namei_path_dentry(path));
+	namei_mntput_c(namei_path_mnt(path));
 }
 EXPORT_SYMBOL(path_put);
 
@@ -1748,6 +2120,23 @@ static inline void set_nameidata(struct nameidata *p, int dfd,
 	}
 }
 
+__unsafe static __always_inline void
+namei_set_nameidata_c(struct nameidata *p, int dfd,
+		      const struct filename *__safec_nullable name,
+		      const struct path *__safec_nullable root)
+{
+	set_nameidata(p, dfd, (struct filename *)name, root);
+}
+
+__unsafe static __always_inline void
+namei_step_into_commit(struct nameidata *nd, struct dentry *dentry,
+		       unsigned int next_seq)
+{
+	nd->path.dentry = dentry;
+	nd->inode = dentry->d_inode;
+	nd->seq = next_seq;
+}
+
 static void restore_nameidata(void)
 {
 	namei_pop_nd();
@@ -1776,6 +2165,12 @@ static bool path_connected(struct vfsmount *mnt, struct dentry *dentry)
 		return true;
 
 	return is_subdir(dentry, namei_mnt_root(mnt));
+}
+
+__unsafe static __always_inline bool
+namei_path_connected_c(const struct vfsmount *mnt, const struct dentry *dentry)
+{
+	return path_connected((struct vfsmount *)mnt, (struct dentry *)dentry);
 }
 
 static void drop_links(struct nameidata *nd)
@@ -1833,11 +2228,9 @@ static bool __legitimize_path(struct path *path, unsigned seq, unsigned mseq)
 		namei_path_set_dentry(path, 0);
 		return false;
 	}
-	if (unlikely(!lockref_get_not_dead(&dentry->d_lockref))) {
-		namei_path_set_dentry(path, 0);
+	if (!namei_legitimize_dentry_get(path, seq))
 		return false;
-	}
-	return !read_seqcount_retry(&dentry->d_seq, seq);
+	return true;
 
 out_null:
 	namei_path_clear(path);
@@ -1850,6 +2243,13 @@ static inline bool legitimize_path(const struct nameidata *nd,
 	return __legitimize_path(path, seq, nd->m_seq);
 }
 
+__unsafe static __always_inline bool
+namei_legitimize_path_c(const struct nameidata *nd, const struct path *path,
+			unsigned seq)
+{
+	return legitimize_path(nd, (struct path *)path, seq);
+}
+
 static bool legitimize_links(struct nameidata *nd)
 {
 	int i;
@@ -1858,7 +2258,7 @@ static bool legitimize_links(struct nameidata *nd)
 
 	for (i = 0; i < nd->depth; i++) {
 		struct saved *last = nd_stack_slot(nd, i);
-		if (unlikely(!legitimize_path(nd, &last->link, last->seq))) {
+		if (unlikely(!namei_legitimize_path_c(nd, &last->link, last->seq))) {
 			drop_links(nd);
 			nd->depth = i + 1;
 			return false;
@@ -1873,7 +2273,7 @@ static bool legitimize_root(struct nameidata *nd)
 	if (!namei_path_mnt(&nd->root) || (nd->state & ND_ROOT_PRESET))
 		return true;
 	nd->state |= ND_ROOT_GRABBED;
-	return legitimize_path(nd, &nd->root, nd->root_seq);
+	return namei_legitimize_path_c(nd, &nd->root, nd->root_seq);
 }
 
 /*
@@ -1914,7 +2314,7 @@ static bool try_to_unlazy(struct nameidata *nd)
 	parent = namei_path_dentry(&nd->path);
 	if (unlikely(!parent))
 		goto out1;
-	if (unlikely(!legitimize_path(nd, &nd->path, nd->seq)))
+	if (unlikely(!namei_legitimize_path_c(nd, &nd->path, nd->seq)))
 		goto out;
 	if (unlikely(!legitimize_root(nd)))
 		goto out;
@@ -1971,7 +2371,8 @@ static bool try_to_unlazy_next(struct nameidata *nd, struct dentry *dentry)
 			goto out2;
 		goto out1;
 	}
-	if (unlikely(!parent || !lockref_get_not_dead(&parent->d_lockref)))
+	parent = namei_path_dentry(&nd->path);
+	if (unlikely(!namei_parent_get_not_dead(parent)))
 		goto out1;
 
 	/*
@@ -2311,7 +2712,7 @@ static inline int may_follow_link(struct nameidata *nd, const struct inode *inod
 
 	link_dentry = namei_nd_first_link_dentry(nd);
 	if (likely(link_dentry))
-		audit_inode(namei_nd_name(nd), link_dentry, 0);
+		namei_audit_inode_c(namei_nd_name(nd), link_dentry, 0);
 	audit_log_path_denied(AUDIT_ANOM_LINK, "follow_link");
 	return -EACCES;
 }
@@ -2372,6 +2773,13 @@ static bool safe_hardlink_source(const struct mnt_idmap *idmap,
  *
  * Returns 0 if successful, -ve on error.
  */
+__unsafe static __always_inline bool
+namei_safe_hardlink_source_c(const struct mnt_idmap *idmap,
+			     const struct inode *inode)
+{
+	return safe_hardlink_source(idmap, (struct inode *)inode);
+}
+
 int may_linkat(const struct mnt_idmap *idmap, const struct path *link)
 {
 	struct dentry *__safec_nullable dentry = namei_path_dentry(link);
@@ -2392,7 +2800,7 @@ int may_linkat(const struct mnt_idmap *idmap, const struct path *link)
 	/* Source inode owner (or CAP_FOWNER) can hardlink all they like,
 	 * otherwise, it must be a safe source.
 	 */
-	if (safe_hardlink_source(idmap, inode) ||
+	if (namei_safe_hardlink_source_c(idmap, inode) ||
 	    inode_owner_or_capable(idmap, inode))
 		return 0;
 
@@ -2503,30 +2911,40 @@ int follow_up(struct path *path)
 	mntget(namei_mnt_mnt(parent));
 	mountpoint = namei_dget(namei_mnt_mountpoint(mnt));
 	read_sequnlock_excl(&mount_lock);
-	dput(namei_path_dentry(path));
-	namei_path_set_dentry(path, mountpoint);
-	mntput(path_mnt);
-	namei_path_set_mnt(path, namei_mnt_mnt(parent));
+	namei_follow_up_replace(path, path_mnt, mnt);
 	return 1;
 }
 EXPORT_SYMBOL(follow_up);
+
+__unsafe static __always_inline int
+namei_choose_mountpoint_rcu_step(struct mount *m, const struct path *root,
+				 struct path *path, unsigned *seqp)
+{
+	struct mount *pm = m->mnt_parent;
+	struct dentry *mountpoint = m->mnt_mountpoint;
+
+	if (unlikely(root->dentry == mountpoint && root->mnt == &pm->mnt))
+		return 1;
+	if (mountpoint != pm->mnt.mnt_root) {
+		path->mnt = &pm->mnt;
+		path->dentry = mountpoint;
+		*seqp = read_seqcount_begin(&mountpoint->d_seq);
+		return 2;
+	}
+	return 0;
+}
 
 static bool choose_mountpoint_rcu(struct mount *m, const struct path *root,
 				  struct path *path, unsigned *seqp)
 {
 	while (namei_mnt_has_parent(m)) {
-		struct dentry *mountpoint = namei_mnt_mountpoint(m);
+		int step = namei_choose_mountpoint_rcu_step(m, root, path, seqp);
 
-		m = namei_mnt_parent(m);
-		if (unlikely(namei_path_dentry(root) == mountpoint &&
-			     namei_path_mnt(root) == namei_mnt_mnt(m)))
+		if (step == 1)
 			break;
-		if (mountpoint != namei_mnt_root(namei_mnt_mnt(m))) {
-			namei_path_set_mnt(path, namei_mnt_mnt(m));
-			namei_path_set_dentry(path, mountpoint);
-			*seqp = read_seqcount_begin(&mountpoint->d_seq);
+		if (step == 2)
 			return true;
-		}
+		m = namei_mnt_parent(m);
 	}
 	return false;
 }
@@ -2561,6 +2979,14 @@ static bool choose_mountpoint(struct mount *m, const struct path *root,
  * - return -EISDIR to tell follow_managed() to stop and return the path we
  *   were called with.
  */
+__unsafe static __always_inline int
+namei_follow_automount_call(const struct dentry_operations *d_op,
+			    const struct path *path)
+{
+	return finish_automount(d_op->d_automount((struct path *)path),
+				(struct path *)path);
+}
+
 static int follow_automount(struct path *path, int *__safec_nullable count, unsigned lookup_flags)
 {
 	struct dentry *__safec_nullable dentry = namei_path_dentry(path);
@@ -2596,7 +3022,7 @@ static int follow_automount(struct path *path, int *__safec_nullable count, unsi
 	if (!d_op || !d_op->d_automount)
 		return -EISDIR;
 
-	return finish_automount(d_op->d_automount(path), path);
+	return namei_follow_automount_call(d_op, path);
 }
 
 /*
@@ -2605,8 +3031,9 @@ static int follow_automount(struct path *path, int *__safec_nullable count, unsi
  * positive right under us.  Use of smp_load_acquire() provides a barrier
  * sufficient for ->d_inode and ->d_flags consistency.
  */
-static int __traverse_mounts(struct path *path, unsigned flags, bool *jumped,
-			     int *__safec_nullable count, unsigned lookup_flags)
+__unsafe static __always_inline int
+namei_traverse_mounts_impl(struct path *path, unsigned flags, bool *jumped,
+			   int *__safec_nullable count, unsigned lookup_flags)
 {
 	struct vfsmount *__safec_nullable mnt = namei_path_mnt(path);
 	bool need_mntput = false;
@@ -2648,10 +3075,7 @@ static int __traverse_mounts(struct path *path, unsigned flags, bool *jumped,
 			if (mounted) {		// ... in our namespace
 				struct dentry *root;
 
-				dput(namei_path_dentry(path));
-				if (need_mntput)
-					mntput(namei_path_mnt(path));
-				namei_path_set_mnt(path, mounted);
+				namei_follow_mount_step(path, mounted, need_mntput);
 				root = namei_dget(namei_mnt_root(mounted));
 				namei_path_set_dentry(path, root);
 				// here we know it's positive
@@ -2692,6 +3116,13 @@ static int __traverse_mounts(struct path *path, unsigned flags, bool *jumped,
 	return ret;
 }
 
+static int __traverse_mounts(struct path *path, unsigned flags, bool *jumped,
+			     int *__safec_nullable count, unsigned lookup_flags)
+{
+	return namei_traverse_mounts_impl(path, flags, jumped, count,
+					  lookup_flags);
+}
+
 static inline int traverse_mounts(struct path *path, bool *jumped,
 				  int *__safec_nullable count, unsigned lookup_flags)
 {
@@ -2720,9 +3151,7 @@ int follow_down_one(struct path *path)
 
 	mounted = lookup_mnt(path);
 	if (mounted) {
-		dput(namei_path_dentry(path));
-		mntput(namei_path_mnt(path));
-		namei_path_set_mnt(path, mounted);
+		namei_follow_mount_step(path, mounted, true);
 		namei_path_set_dentry(path, namei_dget(namei_mnt_root(mounted)));
 		return 1;
 	}
@@ -2735,15 +3164,21 @@ EXPORT_SYMBOL(follow_down_one);
  * point, the filesystem owning that dentry may be queried as to whether the
  * caller is permitted to proceed or not.
  */
-int follow_down(struct path *path, unsigned int flags)
+__unsafe static __always_inline int
+namei_follow_down_impl(struct path *path, unsigned int flags)
 {
-	struct vfsmount *__safec_nullable mnt = namei_path_mnt(path);
+	struct vfsmount *__safec_nullable mnt = path->mnt;
 	bool jumped;
 	int ret = traverse_mounts(path, &jumped, NULL, flags);
 
-	if (namei_path_mnt(path) != mnt)
+	if (path->mnt != mnt)
 		mntput(mnt);
 	return ret;
+}
+
+int follow_down(struct path *path, unsigned int flags)
+{
+	return namei_follow_down_impl(path, flags);
 }
 EXPORT_SYMBOL(follow_down);
 
@@ -2787,12 +3222,10 @@ static bool __follow_mount_rcu(struct nameidata *nd, struct path *path)
 
 			if (unlikely(!mnt))
 				return false;
-			mounted = __lookup_mnt(mnt, dentry);
+			mounted = namei_lookup_mnt_c(mnt, dentry);
 			if (mounted) {
-				struct dentry *root = namei_mnt_root(namei_mnt_mnt(mounted));
+				struct dentry *root = namei_path_set_mnt_and_dentry(path, mounted);
 
-				namei_path_set_mnt(path, namei_mnt_mnt(mounted));
-				namei_path_set_dentry(path, root);
 				dentry = root;
 				nd->state |= ND_JUMPED;
 				nd->next_seq = read_seqcount_begin(&root->d_seq);
@@ -2846,13 +3279,21 @@ static inline int handle_mounts(struct nameidata *nd, struct dentry *dentry,
  * This looks up the name in dcache and possibly revalidates the found dentry.
  * NULL is returned if the dentry does not exist in the cache.
  */
+__unsafe static __always_inline int
+namei_d_revalidate_c(const struct inode *dir, const struct qstr *name,
+		     const struct dentry *dentry, unsigned int flags)
+{
+	return d_revalidate((struct inode *)dir, name, (struct dentry *)dentry,
+			    flags);
+}
+
 static struct dentry *__safec_nullable lookup_dcache(const struct qstr *name,
 				    struct dentry *dir,
 				    unsigned int flags)
 {
 	struct dentry *dentry = d_lookup(dir, name);
 	if (dentry) {
-		int error = d_revalidate(namei_d_inode(dir), name, dentry, flags);
+		int error = namei_d_revalidate_c(namei_d_inode(dir), name, dentry, flags);
 		if (unlikely(error <= 0)) {
 			if (!error)
 				d_invalidate(dentry);
@@ -2888,6 +3329,20 @@ static struct dentry *_Static lookup_one_finish(struct dentry *dentry,
  * Will return -ENOENT if name isn't found and LOOKUP_CREATE wasn't passed.
  * Will return -EEXIST if name is found and LOOKUP_EXCL was passed.
  */
+__unsafe static __always_inline struct dentry *_Static
+namei_lookup_one_finish_c(const struct dentry *dentry, unsigned int flags)
+{
+	return lookup_one_finish((struct dentry *)dentry, flags);
+}
+
+__unsafe static __always_inline struct dentry *_Static
+namei_dput_and_finish_old(const struct dentry *dentry,
+			  const struct dentry *old, unsigned int flags)
+{
+	dput((struct dentry *)dentry);
+	return lookup_one_finish((struct dentry *)old, flags);
+}
+
 static struct dentry *lookup_one_qstr_excl(const struct qstr *name,
 					   struct dentry *base, unsigned int flags)
 {
@@ -2897,7 +3352,7 @@ static struct dentry *lookup_one_qstr_excl(const struct qstr *name,
 
 	dentry = lookup_dcache(name, base, flags);
 	if (dentry)
-		return lookup_one_finish(dentry, flags);
+		return namei_lookup_one_finish_c(dentry, flags);
 
 	/* Don't create child dentry for a dead directory. */
 	dir = namei_d_inode(base);
@@ -2913,11 +3368,10 @@ static struct dentry *lookup_one_qstr_excl(const struct qstr *name,
 	if (unlikely(!dentry))
 		return namei_dentry_err(-ENOMEM);
 
-	old = lookup(dir, dentry, flags);
-	if (unlikely(old)) {
-		dput(dentry);
-		return lookup_one_finish(old, flags);
-	}
+	dir = namei_d_inode(base);
+	old = namei_lookup_fn_c(lookup, dir, dentry, flags);
+	if (unlikely(old))
+		return namei_dput_and_finish_old(dentry, old, flags);
 	return lookup_one_finish(dentry, flags);
 }
 
@@ -2955,15 +3409,15 @@ lookup_fast_rcu(struct nameidata *nd, struct dentry *parent)
 	if (read_seqcount_retry(&parent->d_seq, nd->seq))
 		return namei_dentry_err(-ECHILD);
 
-	status = d_revalidate(namei_nd_inode(nd), &nd->last, dentry, nd->flags);
+	status = namei_d_revalidate_c(namei_nd_inode(nd), &nd->last, dentry, nd->flags);
 	if (likely(status > 0))
 		return namei_dentry_static(dentry);
 	if (!try_to_unlazy_next(nd, dentry))
 		return namei_dentry_err(-ECHILD);
 	if (status == -ECHILD)
 		/* we'd been told to redo it in non-rcu mode */
-		status = d_revalidate(namei_nd_inode(nd), &nd->last,
-				      dentry, nd->flags);
+		status = namei_d_revalidate_c(namei_nd_inode(nd), &nd->last,
+					      dentry, nd->flags);
 	if (unlikely(status <= 0)) {
 		if (!status)
 			d_invalidate(dentry);
@@ -2993,7 +3447,7 @@ static struct dentry *__safec_nullable _Static lookup_fast(struct nameidata *nd)
 	dentry = __d_lookup(parent, &nd->last);
 	if (unlikely(!dentry))
 		return NULL;
-	status = d_revalidate(namei_nd_inode(nd), &nd->last, dentry, nd->flags);
+	status = namei_d_revalidate_c(namei_nd_inode(nd), &nd->last, dentry, nd->flags);
 	if (unlikely(status <= 0)) {
 		if (!status)
 			d_invalidate(dentry);
@@ -3019,7 +3473,7 @@ again:
 	if (namei_dentry_is_err(dentry))
 		return namei_dentry_static(dentry);
 	if (unlikely(!namei_d_in_lookup(dentry))) {
-		int error = d_revalidate(inode, name, dentry, flags);
+		int error = namei_d_revalidate_c(namei_d_inode(dir), name, dentry, flags);
 		if (unlikely(error <= 0)) {
 			if (!error) {
 				d_invalidate(dentry);
@@ -3029,16 +3483,19 @@ again:
 			dput(dentry);
 			return namei_dentry_err(error);
 		}
-	} else if (unlikely(!namei_inode_op(inode)->lookup)) {
+	} else if (unlikely(!namei_inode_op(namei_d_inode(dir))->lookup)) {
 		namei_d_lookup_done(dentry);
 		dput(dentry);
 		return namei_dentry_err(-ENOTDIR);
 	} else {
-		old = namei_inode_op(inode)->lookup(inode, dentry, flags);
-		namei_d_lookup_done(dentry);
-		if (unlikely(old)) {
-			dput(dentry);
-			return namei_dentry_static(old);
+		inode = namei_d_inode(dir);
+		old = namei_inode_lookup_c(namei_inode_op(inode), inode, dentry, flags);
+		{
+			struct dentry *__safec_nullable finished =
+				namei_lookup_done_and_finish(dentry, old);
+
+			if (unlikely(finished))
+				return namei_dentry_static(finished);
 		}
 	}
 	return namei_dentry_static(dentry);
@@ -3052,7 +3509,7 @@ static noinline struct dentry *_Static lookup_slow(const struct qstr *name,
 	struct dentry *res;
 	namei_inode_lock_shared(inode);
 	res = __lookup_slow(name, dir, flags | LOOKUP_SHARED);
-	namei_inode_unlock_shared(inode);
+	namei_inode_unlock_shared(namei_d_inode(dir));
 	return namei_dentry_static(res);
 }
 
@@ -3066,7 +3523,7 @@ static struct dentry *lookup_slow_killable(const struct qstr *name,
 	if (namei_inode_lock_shared_killable(inode))
 		return namei_dentry_err(-EINTR);
 	res = __lookup_slow(name, dir, flags | LOOKUP_SHARED);
-	namei_inode_unlock_shared(inode);
+	namei_inode_unlock_shared(namei_d_inode(dir));
 	return namei_dentry_static(res);
 }
 
@@ -3147,10 +3604,12 @@ static noinline const char *__safec_nullable _Static pick_link(struct nameidata 
 	} else {
 		if (mnt && mnt == namei_path_mnt(&nd->path))
 			mntget(mnt);
+		dentry = namei_path_dentry(link);
 		if (unlikely(!dentry)) {
 			path_put(link);
 			return namei_str_err(-ENOENT);
 		}
+		mnt = namei_path_mnt(link);
 		if (unlikely(!mnt)) {
 			path_put(link);
 			return namei_str_err(-ENOENT);
@@ -3174,6 +3633,9 @@ static noinline const char *__safec_nullable _Static pick_link(struct nameidata 
 			return namei_str_err(error);
 	}
 
+	mnt = namei_path_mnt(link);
+	if (unlikely(!mnt))
+		return namei_str_err(-ENOENT);
 	if (unlikely(nd->flags & LOOKUP_NO_SYMLINKS) ||
 			unlikely(mnt->mnt_flags & MNT_NOSYMFOLLOW))
 		return namei_str_err(-ELOOP);
@@ -3189,8 +3651,12 @@ static noinline const char *__safec_nullable _Static pick_link(struct nameidata 
 		cond_resched();
 	}
 
-	error = security_inode_follow_link(dentry, inode,
-					   nd->flags & LOOKUP_RCU);
+	dentry = namei_path_dentry(link);
+	if (unlikely(!dentry))
+		return namei_str_err(-ENOENT);
+	inode = namei_d_inode(dentry);
+	error = namei_security_inode_follow_link_c(dentry, inode,
+						   nd->flags & LOOKUP_RCU);
 	if (unlikely(error))
 		return namei_str_err(error);
 
@@ -3209,10 +3675,10 @@ static noinline const char *__safec_nullable _Static pick_link(struct nameidata 
 			is_echild = (res == namei_str_err(-ECHILD));
 			if (is_echild && try_to_unlazy(nd)) {
 				last = nd_stack_slot(nd, nd->depth - 1);
-				res = namei_str_nullable_static(get(dentry, inode, &last->done));
+				res = namei_str_nullable_static(namei_call_get_link_c(get, dentry, inode, &last->done));
 			}
 		} else {
-			res = namei_str_nullable_static(get(dentry, inode, &last->done));
+			res = namei_str_nullable_static(namei_call_get_link_c(get, dentry, inode, &last->done));
 		}
 		if (!res)
 			goto all_done;
@@ -3241,6 +3707,14 @@ all_done: // pure jump
  *
  * NOTE: dentry must be what nd->next_seq had been sampled from.
  */
+__unsafe static __always_inline const char *__safec_nullable _Static
+namei_pick_link_c(const struct nameidata *nd, const struct path *link,
+		  const struct inode *inode, int flags)
+{
+	return pick_link((struct nameidata *)nd, (struct path *)link,
+			 (struct inode *)inode, flags);
+}
+
 static noinline const char *__safec_nullable _Static step_into_slowpath(struct nameidata *nd, int flags,
 		     struct dentry *dentry)
 {
@@ -3293,7 +3767,7 @@ static noinline const char *__safec_nullable _Static step_into_slowpath(struct n
 		if (unlikely(!inode))
 			return namei_str_err(-ENOENT);
 	}
-	return pick_link(nd, &path, inode, flags);
+	return namei_pick_link_c(nd, &path, inode, flags);
 }
 
 static __always_inline const char *__safec_nullable _Static step_into(struct nameidata *nd, int flags,
@@ -3312,10 +3786,7 @@ static __always_inline const char *__safec_nullable _Static step_into(struct nam
 			return namei_str_err(-ECHILD);
 		if (unlikely(!inode))
 			return namei_str_err(-ENOENT);
-		namei_nd_set_path_dentry(nd, dentry);
-		/* nd->path.mnt remains unchanged as no mount point was crossed */
-		namei_nd_set_inode(nd, inode);
-		nd->seq = nd->next_seq;
+		namei_step_into_commit(nd, dentry, nd->next_seq);
 		return NULL;
 	}
 	return step_into_slowpath(nd, flags, dentry);
@@ -3339,6 +3810,9 @@ static struct dentry *_Static follow_dotdot_rcu(struct nameidata *nd)
 	if (unlikely(!pm))
 		return namei_dentry_err(-ENOENT);
 	dentry = namei_dentry_static(pd);
+	pm = namei_path_mnt(&nd->path);
+	if (unlikely(!pm))
+		return namei_dentry_err(-ENOENT);
 	mnt = namei_mnt_static(pm);
 	if (unlikely(dentry == namei_mnt_root(mnt))) {
 		struct dentry *__safec_nullable path_dentry;
@@ -3366,6 +3840,9 @@ static struct dentry *_Static follow_dotdot_rcu(struct nameidata *nd)
 			return namei_dentry_err(-ECHILD);
 		/* we know that mountpoint was pinned */
 		dentry = namei_dentry_static(path_dentry);
+		path_mnt = namei_path_mnt(&nd->path);
+		if (unlikely(!path_mnt))
+			return namei_dentry_err(-ENOENT);
 		mnt = namei_mnt_static(path_mnt);
 	}
 	old = dentry;
@@ -3407,6 +3884,9 @@ static struct dentry *_Static follow_dotdot(struct nameidata *nd)
 	if (unlikely(!pm))
 		return namei_dentry_err(-ENOENT);
 	dentry = namei_dentry_static(pd);
+	pm = namei_path_mnt(&nd->path);
+	if (unlikely(!pm))
+		return namei_dentry_err(-ENOENT);
 	mnt = namei_mnt_static(pm);
 	if (unlikely(dentry == namei_mnt_root(mnt))) {
 		struct dentry *__safec_nullable path_dentry;
@@ -3427,6 +3907,9 @@ static struct dentry *_Static follow_dotdot(struct nameidata *nd)
 		if (unlikely(nd->flags & LOOKUP_NO_XDEV))
 			return namei_dentry_err(-EXDEV);
 		dentry = namei_dentry_static(path_dentry);
+		path_mnt = namei_path_mnt(&nd->path);
+		if (unlikely(!path_mnt))
+			return namei_dentry_err(-ENOENT);
 		mnt = namei_mnt_static(path_mnt);
 	}
 	/* rare case of legitimate dget_parent()... */
@@ -4284,6 +4767,15 @@ static int filename_parentat(int dfd, struct filename *name,
 	return __filename_parentat(dfd, name, flags, parent, last, type, NULL);
 }
 
+__unsafe static __always_inline int
+namei_filename_parentat_c(int dfd, const struct filename *__safec_nullable name,
+			  unsigned int flags, struct path *parent,
+			  struct qstr *last, enum last_type *type)
+{
+	return filename_parentat(dfd, (struct filename *)name, flags, parent,
+				 last, type);
+}
+
 static struct dentry *__start_dirop(struct dentry *parent, struct qstr *name,
 				    unsigned int lookup_flags,
 				    unsigned int state)
@@ -4301,7 +4793,7 @@ static struct dentry *__start_dirop(struct dentry *parent, struct qstr *name,
 	}
 	dentry = lookup_one_qstr_excl(name, parent, lookup_flags);
 	if (namei_dentry_is_err(dentry)) {
-		namei_inode_unlock(dir);
+		namei_inode_unlock(namei_d_inode(parent));
 		return namei_dentry_err(namei_dentry_ptr_err(dentry));
 	}
 	return namei_dentry_static(dentry);
@@ -4355,9 +4847,9 @@ struct dentry *start_removing_path(const char *name, struct path *path)
 	int error;
 
 	filename = getname_kernel(name);
-	error = filename_parentat(AT_FDCWD, filename, 0, &parent_path, &last,
+	error = namei_filename_parentat_c(AT_FDCWD, filename, 0, &parent_path, &last,
 			&type);
-	putname(filename);
+	namei_putname_c(filename);
 	if (error)
 		return namei_dentry_err(error);
 	if (unlikely(type != LAST_NORM)) {
@@ -4376,6 +4868,13 @@ struct dentry *start_removing_path(const char *name, struct path *path)
 	}
 	/* don't fail immediately if it's r/o, at least try to report other errors */
 	error = mnt_want_write(mnt);
+	parent = namei_path_dentry(&parent_path);
+	if (unlikely(!parent)) {
+		if (!error)
+			mnt_drop_write(mnt);
+		path_put(&parent_path);
+		return namei_dentry_err(-ENOENT);
+	}
 	d = start_dirop(parent, &last, 0);
 	if (namei_dentry_is_err(d)) {
 		int err = namei_dentry_ptr_err(d);
@@ -4392,8 +4891,11 @@ fail:
 	end_dirop(d);
 	d = namei_dentry_err(error);
 drop:
-	if (!error)
-		mnt_drop_write(mnt);
+	if (!error) {
+		mnt = namei_path_mnt(&parent_path);
+		if (likely(mnt))
+			mnt_drop_write(mnt);
+	}
 	path_put(&parent_path);
 	return d;
 }
@@ -4422,8 +4924,8 @@ struct dentry *kern_path_parent(const char *name, struct path *path)
 	int error;
 
 	filename = getname_kernel(name);
-	error = filename_parentat(AT_FDCWD, filename, 0, &parent_path, &last, &type);
-	putname(filename);
+	error = namei_filename_parentat_c(AT_FDCWD, filename, 0, &parent_path, &last, &type);
+	namei_putname_c(filename);
 	if (error)
 		return namei_dentry_err(error);
 	if (unlikely(type != LAST_NORM)) {
@@ -4450,9 +4952,9 @@ struct dentry *kern_path_parent(const char *name, struct path *path)
 int kern_path(const char *name, unsigned int flags, struct path *path)
 {
 	struct filename *filename = getname_kernel(name);
-	int err = filename_lookup(AT_FDCWD, filename, flags, path, NULL);
+	int err = namei_filename_lookup_c(AT_FDCWD, filename, flags, path, NULL);
 
-	putname(filename);
+	namei_putname_c(filename);
 	return err;
 }
 EXPORT_SYMBOL(kern_path);
@@ -4500,8 +5002,8 @@ int vfs_path_lookup(struct dentry *dentry, struct vfsmount *mnt,
 
 	namei_path_init(&root, mnt, dentry);
 	/* the first argument of filename_lookup() is ignored with root */
-	err = filename_lookup(AT_FDCWD, filename, flags, path, &root);
-	putname(filename);
+	err = namei_filename_lookup_c(AT_FDCWD, filename, flags, path, &root);
+	namei_putname_c(filename);
 	return err;
 }
 EXPORT_SYMBOL(vfs_path_lookup);
@@ -4535,6 +5037,13 @@ static int lookup_one_common(const struct mnt_idmap *idmap,
 	if (err < 0)
 		return err;
 	return inode_permission(idmap, namei_d_inode(base), MAY_EXEC);
+}
+
+__unsafe static __always_inline int
+namei_lookup_one_common_c(const struct mnt_idmap *idmap, struct qstr *name,
+			  const struct dentry *base)
+{
+	return lookup_one_common(idmap, name, (struct dentry *)base);
 }
 
 /**
@@ -4694,7 +5203,7 @@ struct dentry *lookup_one_positive_killable(const struct mnt_idmap *idmap,
 	if (!ret)
 		ret = lookup_slow_killable(name, base, 0);
 	if (!namei_dentry_is_err(ret) && d_flags_negative(smp_load_acquire(&ret->d_flags))) {
-		dput(ret);
+		namei_dput_c(ret);
 		ret = namei_dentry_err(-ENOENT);
 	}
 	return namei_dentry_static(ret);
@@ -4729,7 +5238,7 @@ struct dentry *lookup_one_positive_unlocked(const struct mnt_idmap *idmap,
 	struct dentry *__single ret = lookup_one_unlocked(idmap, name, base);
 
 	if (!namei_dentry_is_err(ret) && d_flags_negative(smp_load_acquire(&ret->d_flags))) {
-		dput(ret);
+		namei_dput_c(ret);
 		ret = namei_dentry_err(-ENOENT);
 	}
 	return namei_dentry_static(ret);
@@ -4789,7 +5298,7 @@ struct dentry *lookup_noperm_positive_unlocked(struct qstr *name,
 
 	ret = lookup_noperm_unlocked(name, base);
 	if (!namei_dentry_is_err(ret) && d_flags_negative(smp_load_acquire(&ret->d_flags))) {
-		dput(ret);
+		namei_dput_c(ret);
 		ret = namei_dentry_err(-ENOENT);
 	}
 	return namei_dentry_static(ret);
@@ -5044,13 +5553,13 @@ int path_pts(struct path *path)
 	if (unlikely(!mnt))
 		return -ENOENT;
 	parent = dget_parent(dentry);
+	mnt = namei_path_mnt(path);
 
-	if (unlikely(!path_connected(mnt, parent))) {
+	if (unlikely(!mnt || !namei_path_connected_c(mnt, parent))) {
 		dput(parent);
 		return -ENOENT;
 	}
-	dput(dentry);
-	namei_path_set_dentry(path, parent);
+	namei_dput_and_set_path_dentry(path, dentry, parent);
 	child = namei_lookup_pts(parent);
 	if (namei_dentry_is_err_or_null(child))
 		return -ENOENT;
@@ -5066,9 +5575,9 @@ int user_path_at(int dfd, const char __user *name, unsigned flags,
 		 struct path *path)
 {
 	struct filename *filename = getname_flags(name, flags);
-	int err = filename_lookup(dfd, filename, flags, path, NULL);
+	int err = namei_filename_lookup_c(dfd, filename, flags, path, NULL);
 
-	putname(filename);
+	namei_putname_c(filename);
 	return err;
 }
 EXPORT_SYMBOL(user_path_at);
@@ -5186,9 +5695,7 @@ static struct dentry *__safec_nullable lock_two_directories(struct dentry *p1, s
 		p = r;
 	if (r == p2) {
 		// p is a child of p2 and an ancestor of p1 or p1 itself
-		namei_inode_lock_nested(namei_d_inode(p2), I_MUTEX_PARENT);
-		namei_inode_lock_nested(namei_d_inode(p1), I_MUTEX_PARENT2);
-		return p;
+		return namei_lock_two_inodes_ret(p2, p1, p);
 	}
 	// p is the root of connected component that contains p1
 	// p2 does not occur on the path from p to p1
@@ -5196,9 +5703,7 @@ static struct dentry *__safec_nullable lock_two_directories(struct dentry *p1, s
 		q = r;
 	if (r == p1) {
 		// q is a child of p1 and an ancestor of p2 or p2 itself
-		namei_inode_lock_nested(namei_d_inode(p1), I_MUTEX_PARENT);
-		namei_inode_lock_nested(namei_d_inode(p2), I_MUTEX_PARENT2);
-		return namei_dentry_nullable_static(q);
+		return namei_lock_two_inodes_ret(p1, p2, q);
 	} else if (likely(r == p)) {
 		// both p2 and p1 are descendents of p
 		namei_inode_lock_nested(namei_d_inode(p1), I_MUTEX_PARENT);
@@ -5222,6 +5727,12 @@ static struct dentry *__safec_nullable lock_rename(struct dentry *p1, struct den
 
 	mutex_lock(&namei_d_sb(p1)->s_vfs_rename_mutex);
 	return lock_two_directories(p1, p2);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+namei_lock_rename_c(const struct dentry *p1, const struct dentry *p2)
+{
+	return lock_rename((struct dentry *)p1, (struct dentry *)p2);
 }
 
 /*
@@ -5274,6 +5785,12 @@ static void unlock_rename(struct dentry *p1, struct dentry *p2)
 	}
 }
 
+__unsafe static __always_inline void
+namei_unlock_rename_c(const struct dentry *p1, const struct dentry *p2)
+{
+	unlock_rename((struct dentry *)p1, (struct dentry *)p2);
+}
+
 /**
  * __start_renaming - lookup and lock names for rename
  * @rd:           rename data containing parents and flags, and
@@ -5295,36 +5812,30 @@ static void unlock_rename(struct dentry *p1, struct dentry *p2)
  *
  * Returns: zero or an error.
  */
-static int
-__start_renaming(struct renamedata *rd, int lookup_flags,
-		 struct qstr *old_last, struct qstr *new_last)
+__unsafe static __always_inline int
+namei_start_renaming_locked(struct renamedata *rd, int lookup_flags,
+			    int target_flags, struct qstr *old_last,
+			    struct qstr *new_last)
 {
 	struct dentry *__single __safec_nullable trap;
-	struct dentry *old_parent = namei_rd_old_parent(rd);
-	struct dentry *new_parent = namei_rd_new_parent(rd);
+	struct dentry *old_parent = rd->old_parent;
+	struct dentry *new_parent = rd->new_parent;
 	struct dentry *d1, *d2;
-	int target_flags = LOOKUP_RENAME_TARGET | LOOKUP_CREATE;
 	int err;
 
-	if (rd->flags & RENAME_EXCHANGE)
-		target_flags = 0;
-	if (rd->flags & RENAME_NOREPLACE)
-		target_flags |= LOOKUP_EXCL;
-
 	trap = lock_rename(old_parent, new_parent);
-	if (namei_dentry_is_err(trap))
-		return namei_dentry_ptr_err(trap);
+	if (IS_ERR(trap))
+		return PTR_ERR(trap);
 
-	d1 = lookup_one_qstr_excl(old_last, old_parent,
-				  lookup_flags);
-	err = namei_dentry_ptr_err(d1);
-	if (namei_dentry_is_err(d1))
+	d1 = lookup_one_qstr_excl(old_last, old_parent, lookup_flags);
+	err = PTR_ERR(d1);
+	if (IS_ERR(d1))
 		goto out_unlock;
 
 	d2 = lookup_one_qstr_excl(new_last, new_parent,
 				  lookup_flags | target_flags);
-	err = namei_dentry_ptr_err(d2);
-	if (namei_dentry_is_err(d2))
+	err = PTR_ERR(d2);
+	if (IS_ERR(d2))
 		goto out_dput_d1;
 
 	if (d1 == trap) {
@@ -5342,7 +5853,9 @@ __start_renaming(struct renamedata *rd, int lookup_flags,
 		goto out_dput_d2;
 	}
 
-	namei_rd_set(rd, d1, d2, namei_dget(old_parent));
+	rd->old_dentry = d1;
+	rd->new_dentry = d2;
+	rd->old_parent = dget(old_parent);
 	return 0;
 
 out_dput_d2:
@@ -5352,6 +5865,21 @@ out_dput_d1:
 out_unlock:
 	unlock_rename(old_parent, new_parent);
 	return err;
+}
+
+static int
+__start_renaming(struct renamedata *rd, int lookup_flags,
+		 struct qstr *old_last, struct qstr *new_last)
+{
+	int target_flags = LOOKUP_RENAME_TARGET | LOOKUP_CREATE;
+
+	if (rd->flags & RENAME_EXCHANGE)
+		target_flags = 0;
+	if (rd->flags & RENAME_NOREPLACE)
+		target_flags |= LOOKUP_EXCL;
+
+	return namei_start_renaming_locked(rd, lookup_flags, target_flags,
+					   old_last, new_last);
 }
 
 /**
@@ -5380,10 +5908,10 @@ int start_renaming(struct renamedata *rd, int lookup_flags,
 {
 	int err;
 
-	err = lookup_one_common(namei_rd_idmap(rd), old_last, namei_rd_old_parent(rd));
+	err = namei_lookup_one_common_c(namei_rd_idmap(rd), old_last, namei_rd_old_parent(rd));
 	if (err)
 		return err;
-	err = lookup_one_common(namei_rd_idmap(rd), new_last, namei_rd_new_parent(rd));
+	err = namei_lookup_one_common_c(namei_rd_idmap(rd), new_last, namei_rd_new_parent(rd));
 	if (err)
 		return err;
 	return __start_renaming(rd, lookup_flags, old_last, new_last);
@@ -5410,13 +5938,13 @@ __start_renaming_dentry(struct renamedata *rd, int lookup_flags,
 	trap = lock_rename_child(old_dentry, new_parent);
 	if (namei_dentry_is_err(trap))
 		return namei_dentry_ptr_err(trap);
-	if (namei_d_unhashed(old_dentry) ||
-	    (old_parent && old_parent != namei_d_parent(old_dentry))) {
+	if (namei_d_unhashed_or_wrong_parent(old_dentry, namei_rd_old_parent(rd))) {
 		/* dentry was removed, or moved and explicit parent requested */
 		err = -EINVAL;
 		goto out_unlock;
 	}
 
+	new_parent = namei_rd_new_parent(rd);
 	d2 = lookup_one_qstr_excl(new_last, new_parent,
 				  lookup_flags | target_flags);
 	err = namei_dentry_ptr_err(d2);
@@ -5478,7 +6006,7 @@ int start_renaming_dentry(struct renamedata *rd, int lookup_flags,
 {
 	int err;
 
-	err = lookup_one_common(namei_rd_idmap(rd), new_last, namei_rd_new_parent(rd));
+	err = namei_lookup_one_common_c(namei_rd_idmap(rd), new_last, namei_rd_new_parent(rd));
 	if (err)
 		return err;
 	return __start_renaming_dentry(rd, lookup_flags, old_dentry, new_last);
@@ -5499,8 +6027,7 @@ start_renaming_two_dentries(struct renamedata *rd,
 	if (namei_dentry_is_err(trap))
 		return namei_dentry_ptr_err(trap);
 	err = -EINVAL;
-	if (namei_d_unhashed(old_dentry) ||
-	    (old_parent && old_parent != namei_d_parent(old_dentry)))
+	if (namei_d_unhashed_or_wrong_parent(old_dentry, namei_rd_old_parent(rd)))
 		/* old_dentry was removed, or moved and explicit parent requested */
 		goto out_unlock;
 	if (namei_d_unhashed(new_dentry) ||
@@ -5537,7 +6064,7 @@ EXPORT_SYMBOL(start_renaming_two_dentries);
 
 void end_renaming(struct renamedata *rd)
 {
-	unlock_rename(namei_rd_old_parent(rd), namei_rd_new_parent(rd));
+	namei_unlock_rename_c(namei_rd_old_parent(rd), namei_rd_new_parent(rd));
 	dput(namei_rd_old_dentry(rd));
 	dput(namei_rd_new_dentry(rd));
 	dput(namei_rd_old_parent(rd));
@@ -5594,13 +6121,20 @@ static inline umode_t vfs_prepare_mode(const struct mnt_idmap *idmap,
  * On non-idmapped mounts or if permission checking is to be performed on the
  * raw inode simply pass @nop_mnt_idmap.
  */
+__unsafe static __always_inline int
+namei_may_create_dentry_c(const struct mnt_idmap *idmap,
+			  const struct inode *dir, const struct dentry *dentry)
+{
+	return may_create_dentry(idmap, (struct inode *)dir, (struct dentry *)dentry);
+}
+
 int vfs_create(const struct mnt_idmap *idmap, struct dentry *dentry, umode_t mode,
 	       struct delegated_inode *di)
 {
 	struct inode *dir = namei_d_inode(namei_d_parent(dentry));
 	int error;
 
-	error = may_create_dentry(idmap, dir, dentry);
+	error = namei_may_create_dentry_c(idmap, dir, dentry);
 	if (error)
 		return error;
 
@@ -5608,15 +6142,15 @@ int vfs_create(const struct mnt_idmap *idmap, struct dentry *dentry, umode_t mod
 		return -EACCES;	/* shouldn't it be ENOSYS? */
 
 	mode = vfs_prepare_mode(idmap, dir, mode, S_IALLUGO, S_IFREG);
-	error = security_inode_create(idmap, dir, dentry, mode);
+	error = namei_security_inode_create_c(idmap, dir, dentry, mode);
 	if (error)
 		return error;
 	error = try_break_deleg(dir, LEASE_BREAK_DIR_CREATE, di);
 	if (error)
 		return error;
-	error = namei_inode_op(dir)->create(idmap, dir, dentry, mode);
+	error = namei_inode_create_c(namei_inode_op(dir), idmap, dir, dentry, mode);
 	if (!error)
-		fsnotify_create(dir, dentry);
+		namei_fsnotify_create_c(dir, dentry);
 	return error;
 }
 EXPORT_SYMBOL(vfs_create);
@@ -5627,18 +6161,18 @@ int vfs_mkobj(struct dentry *dentry, umode_t mode,
 {
 	struct inode *dir = namei_d_inode(namei_d_parent(dentry));
 	const struct mnt_idmap *idmap = namei_nop_mnt_idmap();
-	int error = may_create_dentry(idmap, dir, dentry);
+	int error = namei_may_create_dentry_c(idmap, dir, dentry);
 	if (error)
 		return error;
 
 	mode &= S_IALLUGO;
 	mode |= S_IFREG;
-	error = security_inode_create(idmap, dir, dentry, mode);
+	error = namei_security_inode_create_c(idmap, dir, dentry, mode);
 	if (error)
 		return error;
 	error = f(dentry, mode, arg);
 	if (!error)
-		fsnotify_create(dir, dentry);
+		namei_fsnotify_create_c(namei_d_inode(namei_d_parent(dentry)), dentry);
 	return error;
 }
 EXPORT_SYMBOL(vfs_mkobj);
@@ -5695,7 +6229,7 @@ static int may_open(const struct mnt_idmap *idmap, const struct path *path,
 		VFS_BUG_ON_INODE(!IS_ANON_FILE(inode), inode);
 	}
 
-	error = inode_permission(idmap, inode, MAY_OPEN | acc_mode);
+	error = namei_inode_permission_c(idmap, inode, MAY_OPEN | acc_mode);
 	if (error)
 		return error;
 
@@ -5732,11 +6266,18 @@ static int handle_truncate(const struct mnt_idmap *idmap, struct file *filp)
 
 	error = security_file_truncate(filp);
 	if (!error) {
-		error = do_truncate(idmap, dentry, 0,
-				    ATTR_MTIME|ATTR_CTIME|ATTR_OPEN,
-				    filp);
+		path = namei_file_f_path(filp);
+		dentry = namei_path_dentry(path);
+		if (unlikely(!dentry))
+			error = -ENOENT;
+		else
+			error = namei_do_truncate_c(idmap, dentry, 0,
+						    ATTR_MTIME|ATTR_CTIME|ATTR_OPEN,
+						    filp);
 	}
-	namei_put_write_access(inode);
+	dentry = namei_path_dentry(namei_file_f_path(filp));
+	if (likely(dentry))
+		namei_put_write_access(namei_d_inode(dentry));
 	return error;
 }
 
@@ -5763,12 +6304,19 @@ static int may_o_create(const struct mnt_idmap *idmap,
 	if (!namei_fsuidgid_has_mapping(namei_d_sb(dir_dentry), idmap))
 		return -EOVERFLOW;
 
-	error = inode_permission(idmap, namei_d_inode(dir_dentry),
+	error = namei_inode_permission_c(idmap, namei_d_inode(dir_dentry),
 				 MAY_WRITE | MAY_EXEC);
 	if (error)
 		return error;
 
-	return security_inode_create(idmap, namei_d_inode(dir_dentry), dentry, mode);
+	return namei_security_inode_create_c(idmap, namei_d_inode(dir_dentry), dentry, mode);
+}
+
+__unsafe static __always_inline int
+namei_may_o_create_c(const struct mnt_idmap *idmap, const struct path *dir,
+		     const struct dentry *dentry, umode_t mode)
+{
+	return may_o_create(idmap, dir, (struct dentry *)dentry, mode);
 }
 
 /**
@@ -5812,8 +6360,9 @@ static struct dentry *atomic_open(const struct path *path, struct dentry *dentry
 		return namei_dentry_err(-EINVAL);
 
 	namei_file_set_path_dentry_not_set(file, namei_path_mnt(path));
-	error = namei_inode_op(dir_inode)->atomic_open(dir_inode, dentry, file,
-				       open_to_namei_flags(open_flag), mode);
+	error = namei_atomic_open_c(namei_inode_op(dir_inode), dir_inode,
+				    dentry, file,
+				    open_to_namei_flags(open_flag), mode);
 	namei_d_lookup_done(dentry);
 
 	if (!error) {
@@ -5866,7 +6415,7 @@ static struct dentry *atomic_open(const struct path *path, struct dentry *dentry
 			 * either way it should only mean the child doesn't exist,
 			 * so a refused create is safe to record here.
 			 */
-			audit_inode_child(dir_inode, dentry, AUDIT_TYPE_CHILD_CREATE);
+			namei_audit_inode_child_c(dir_inode, dentry, AUDIT_TYPE_CHILD_CREATE);
 			error = create_error;
 		}
 		dput(dentry);
@@ -5889,6 +6438,90 @@ static struct dentry *atomic_open(const struct path *path, struct dentry *dentry
  *
  * Returns ERR_PTR() on failure.
  */
+__unsafe static __always_inline struct dentry *
+namei_call_atomic_open_c(const struct path *path, const struct dentry *dentry,
+			 const struct file *file, int open_flag, umode_t mode,
+			 int create_error)
+{
+	return atomic_open(path, (struct dentry *)dentry, (struct file *)file,
+			   open_flag, mode, create_error);
+}
+
+__unsafe static __always_inline struct dentry *
+namei_lookup_open_finish(const struct dentry *dentry,
+			 const struct dentry *__safec_nullable res,
+			 int *error)
+{
+	struct dentry *mut_dentry = (struct dentry *)dentry;
+	struct dentry *__safec_nullable mut_res = (struct dentry *)res;
+
+	d_lookup_done(mut_dentry);
+	if (unlikely(mut_res)) {
+		if (IS_ERR(mut_res)) {
+			*error = PTR_ERR(mut_res);
+			return NULL;
+		}
+		dput(mut_dentry);
+		return mut_res;
+	}
+	return mut_dentry;
+}
+
+__unsafe static __always_inline int
+namei_lookup_open_create(const struct inode *dir_inode,
+			 const struct mnt_idmap *idmap,
+			 const struct dentry *dentry, const struct file *file,
+			 umode_t mode, struct delegated_inode *delegated_inode)
+{
+	struct inode *mut_dir = (struct inode *)dir_inode;
+	int error = try_break_deleg(mut_dir, LEASE_BREAK_DIR_CREATE,
+				    delegated_inode);
+
+	if (error)
+		return error;
+
+	((struct file *)file)->f_mode |= FMODE_CREATED;
+	if (!mut_dir->i_op->create)
+		return -EACCES;
+
+	return mut_dir->i_op->create(idmap, mut_dir, (struct dentry *)dentry,
+				     mode);
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable _Static
+namei_lookup_open_exit(const struct nameidata *nd, unsigned int shared_flag,
+		       bool got_write, struct delegated_inode *delegated_inode,
+		       const struct dentry *dentry, bool *do_retry)
+{
+	struct dentry *__safec_nullable dir = nd->path.dentry;
+	struct vfsmount *__safec_nullable mnt;
+
+	if (likely(dir)) {
+		struct inode *dir_inode = d_inode(dir);
+
+		if (shared_flag)
+			inode_unlock_shared(dir_inode);
+		else
+			inode_unlock(dir_inode);
+	}
+	*do_retry = false;
+	if (got_write) {
+		mnt = nd->path.mnt;
+		if (likely(mnt))
+			mnt_drop_write(mnt);
+	}
+	if (is_delegated(delegated_inode)) {
+		int error = break_deleg_wait(delegated_inode);
+
+		if (!error) {
+			*do_retry = true;
+			return NULL;
+		}
+		return ERR_PTR(error);
+	}
+	return (struct dentry *)dentry;
+}
+
 static struct dentry *_Static lookup_open(struct nameidata *nd, struct file *file,
 				  const struct open_flags *op)
 {
@@ -5918,12 +6551,21 @@ retry:
 	shared_flag = (open_flag & O_CREAT) ? 0 : LOOKUP_SHARED;
 
 	if (open_flag & (O_CREAT | O_TRUNC | O_WRONLY | O_RDWR)) {
-		got_write = !mnt_want_write(mnt);
+		struct vfsmount *__safec_nullable wm = namei_path_mnt(&nd->path);
+
+		if (unlikely(!wm))
+			return namei_dentry_err(-ENOENT);
+		mnt = wm;
+		got_write = !mnt_want_write(wm);
 		/*
 		 * do _not_ fail yet - we might not need that or fail with
 		 * a different error; we'll be dropping this one anyway.
 		 */
 	}
+	dir = namei_path_dentry(&nd->path);
+	if (unlikely(!dir))
+		return namei_dentry_err(-ENOENT);
+	dir_inode = namei_d_inode(dir);
 	if (shared_flag)
 		namei_inode_lock_shared(dir_inode);
 	else
@@ -5945,7 +6587,7 @@ retry:
 		if (namei_d_in_lookup(dentry))
 			break;
 
-		error = d_revalidate(dir_inode, &nd->last, dentry, nd->flags);
+		error = namei_d_revalidate_c(namei_d_inode(dir), &nd->last, dentry, nd->flags);
 		if (likely(error > 0))
 			break;
 		if (error)
@@ -5960,7 +6602,7 @@ retry:
 	}
 
 	if (open_flag & O_CREAT)
-		audit_inode(namei_nd_name(nd), dir, AUDIT_INODE_PARENT);
+		namei_audit_inode_c(namei_nd_name(nd), dir, AUDIT_INODE_PARENT);
 
 	/*
 	 * Checking write permission is tricky, bacuse we don't know if we are
@@ -5973,24 +6615,42 @@ retry:
 	 */
 	if (unlikely(!got_write))
 		open_flag &= ~O_TRUNC;
+	mnt = namei_path_mnt(&nd->path);
+	if (unlikely(!mnt)) {
+		error = -ENOENT;
+		goto out;
+	}
 	idmap = namei_mnt_idmap(mnt);
 	if (open_flag & O_CREAT) {
 		if (open_flag & O_EXCL)
 			open_flag &= ~O_TRUNC;
+		dir = namei_path_dentry(&nd->path);
+		if (unlikely(!dir)) {
+			dentry = namei_dentry_err(-ENOENT);
+			goto out;
+		}
+		dir_inode = namei_d_inode(dir);
 		mode = vfs_prepare_mode(idmap, dir_inode, mode, mode, mode);
 		if (likely(got_write))
-			create_error = may_o_create(idmap, &nd->path,
-						    dentry, mode);
+			create_error = namei_may_o_create_c(idmap, &nd->path,
+							    dentry, mode);
 		else
 			create_error = -EROFS;
 	}
 	if (create_error)
 		open_flag &= ~O_CREAT;
+	dir = namei_path_dentry(&nd->path);
+	if (unlikely(!dir)) {
+		dentry = namei_dentry_err(-ENOENT);
+		goto out;
+	}
+	dir_inode = namei_d_inode(dir);
 	if (namei_inode_op(dir_inode)->atomic_open) {
 		if (nd->flags & LOOKUP_DIRECTORY)
 			open_flag |= O_DIRECTORY;
-		dentry = atomic_open(&nd->path, dentry, file, open_flag, mode,
-				     create_error);
+		dentry = namei_call_atomic_open_c(&nd->path, dentry, file,
+						  open_flag, mode,
+						  create_error);
 		goto out;
 	}
 
@@ -6002,16 +6662,15 @@ retry:
 			error = -ENOTDIR;
 			goto out_dput;
 		}
-		res = namei_inode_op(dir_inode)->lookup(dir_inode, dentry,
-					      nd->flags | shared_flag);
-		namei_d_lookup_done(dentry);
-		if (unlikely(res)) {
-			if (namei_dentry_is_err(res)) {
-				error = namei_dentry_ptr_err(res);
+		res = namei_inode_lookup_c(namei_inode_op(dir_inode), dir_inode,
+					   dentry, nd->flags | shared_flag);
+		{
+			struct dentry *__safec_nullable next =
+				namei_lookup_open_finish(dentry, res, &error);
+
+			if (!next)
 				goto out_dput;
-			}
-			dput(dentry);
-			dentry = res;
+			dentry = next;
 		}
 	}
 	if (namei_dentry_inode(dentry) || !(op->open_flag & O_CREAT)) {
@@ -6023,7 +6682,7 @@ retry:
 	}
 
 	/* Negative dentry with O_CREAT flag set */
-	audit_inode_child(dir_inode, dentry, AUDIT_TYPE_CHILD_CREATE);
+	namei_audit_inode_child_c(dir_inode, dentry, AUDIT_TYPE_CHILD_CREATE);
 
 	if (unlikely(create_error)) {
 		/* should have done a create, but we already errored */
@@ -6031,44 +6690,30 @@ retry:
 		goto out_dput;
 	}
 
-	error = try_break_deleg(dir_inode, LEASE_BREAK_DIR_CREATE, &delegated_inode);
-	if (error)
-		goto out_dput;
-
-	file->f_mode |= FMODE_CREATED;
-	if (!namei_inode_op(dir_inode)->create) {
-		error = -EACCES;
-		goto out_dput;
-	}
-
-	error = namei_inode_op(dir_inode)->create(idmap, dir_inode, dentry, mode);
+	error = namei_lookup_open_create(dir_inode, idmap, dentry, file, mode,
+					 &delegated_inode);
 	if (error)
 		goto out_dput;
 out:
 	if (!namei_dentry_is_err(dentry)) {
 		if (file->f_mode & FMODE_CREATED)
-			fsnotify_create(dir_inode, dentry);
+			namei_fsnotify_create_c(namei_d_inode(namei_d_parent(dentry)), dentry);
 		if (file->f_mode & FMODE_OPENED)
 			fsnotify_open(file);
 	}
-	if (shared_flag)
-		namei_inode_unlock_shared(dir_inode);
-	else
-		namei_inode_unlock(dir_inode);
+	{
+		bool do_retry;
+		struct dentry *__safec_nullable ret =
+			namei_lookup_open_exit(nd, shared_flag, got_write,
+					       &delegated_inode, dentry,
+					       &do_retry);
 
-	if (got_write)
-		mnt_drop_write(mnt);
-
-	if (is_delegated(&delegated_inode)) {
-		/* Must have come through out_dput: dentry is an ERR_PTR() */
-		error = break_deleg_wait(&delegated_inode);
-
-		if (!error)
+		if (do_retry)
 			goto retry;
-		dentry = namei_dentry_err(error);
+		if (!ret)
+			return namei_dentry_err(-ENOENT);
+		return namei_dentry_static(ret);
 	}
-
-	return namei_dentry_static(dentry);
 
 out_dput:
 	dput(dentry);
@@ -6294,7 +6939,7 @@ static int do_open(struct nameidata *nd,
 	if (unlikely(!path_mnt))
 		return -ENOENT;
 	if (!(file->f_mode & FMODE_CREATED))
-		audit_inode(namei_nd_name(nd), dentry, 0);
+		namei_audit_inode_c(namei_nd_name(nd), dentry, 0);
 	idmap = namei_mnt_idmap(path_mnt);
 	if (open_flag & O_CREAT) {
 		struct inode *__safec_nullable sticky_inode;
@@ -6346,9 +6991,13 @@ static int do_open(struct nameidata *nd,
 		WARN_ON(1);
 		error = -EINVAL;
 	}
-	if (do_truncate && mnt) {
-		mnt_drop_write(mnt);
-		mntput(mnt);
+	if (do_truncate) {
+		struct vfsmount *__safec_nullable m = namei_path_mnt(&nd->path);
+
+		if (m) {
+			mnt_drop_write(m);
+			mntput(m);
+		}
 	}
 	return error;
 }
@@ -6388,18 +7037,18 @@ int vfs_tmpfile(const struct mnt_idmap *idmap,
 		return -EOVERFLOW;
 
 	/* we want directory to be writable */
-	error = inode_permission(idmap, dir, MAY_WRITE | MAY_EXEC);
+	error = namei_inode_permission_c(idmap, dir, MAY_WRITE | MAY_EXEC);
 	if (error)
 		return error;
 	if (!namei_inode_op(dir)->tmpfile)
 		return -EOPNOTSUPP;
-	child = d_alloc(parent_dentry, &slash_name);
+	child = namei_d_alloc_c(parent_dentry, &slash_name);
 	if (unlikely(!child))
 		return -ENOMEM;
 	namei_file_set_f_path(file, namei_path_mnt(parentpath), child);
 	mode = vfs_prepare_mode(idmap, dir, mode, mode, mode);
-	error = namei_inode_op(dir)->tmpfile(idmap, dir, file, mode);
-	dput(child);
+	error = namei_inode_tmpfile_c(namei_inode_op(dir), idmap, dir, file, mode);
+	namei_dput_c(child);
 	if (file->f_mode & FMODE_OPENED)
 		fsnotify_open(file);
 	if (error)
@@ -6442,9 +7091,9 @@ struct file *kernel_tmpfile_open(const struct mnt_idmap *idmap,
 	if (namei_file_is_err(file))
 		return namei_file_static(file);
 
-	error = vfs_tmpfile(idmap, parentpath, file, mode);
+	error = namei_vfs_tmpfile_c(idmap, parentpath, file, mode);
 	if (error) {
-		fput(file);
+		namei_fput_c(file);
 		file = namei_file_err(error);
 	}
 	return namei_file_static(file);
@@ -6597,14 +7246,14 @@ struct file *do_file_open_root(const struct path *root,
 	if (namei_filename_is_err(filename))
 		return namei_filename_to_file_err(filename);
 
-	set_nameidata(&nd, -1, filename, root);
+	namei_set_nameidata_c(&nd, -1, filename, root);
 	file = path_openat(&nd, op, flags | LOOKUP_RCU);
 	if (unlikely(file == namei_file_err(-ECHILD)))
 		file = path_openat(&nd, op, flags);
 	if (unlikely(file == namei_file_err(-ESTALE)))
 		file = path_openat(&nd, op, flags | LOOKUP_REVAL);
 	restore_nameidata();
-	putname(filename);
+	namei_putname_c(filename);
 	return namei_file_static(file);
 }
 
@@ -6651,6 +7300,11 @@ static struct dentry *filename_create(int dfd, struct filename *name,
 	 */
 	if (qstr_has_trailing_char(&last) && !want_dir)
 		create_flags &= ~LOOKUP_CREATE;
+	parent = namei_path_dentry(path);
+	if (unlikely(!parent)) {
+		error = -ENOENT;
+		goto out_drop_write;
+	}
 	dentry = start_dirop(parent, &last, reval_flag | create_flags);
 	if (namei_dentry_is_err(dentry))
 		goto out_drop_write;
@@ -6663,20 +7317,25 @@ fail:
 	end_dirop(dentry);
 	dentry = namei_dentry_err(error);
 out_drop_write:
-	if (!error)
-		mnt_drop_write(mnt);
+	return namei_drop_write_and_put_ret_dentry(path, !error, dentry);
 out:
-	path_put(path);
-	return namei_dentry_static(dentry);
+	return namei_path_put_ret_dentry(path, dentry);
+}
+
+__unsafe static __always_inline struct dentry *
+namei_filename_create_c(int dfd, const struct filename *__safec_nullable name,
+			struct path *path, unsigned int lookup_flags)
+{
+	return filename_create(dfd, (struct filename *)name, path, lookup_flags);
 }
 
 struct dentry *start_creating_path(int dfd, const char *pathname,
 				   struct path *path, unsigned int lookup_flags)
 {
 	struct filename *filename = getname_kernel(pathname);
-	struct dentry *d = filename_create(dfd, filename, path, lookup_flags);
+	struct dentry *d = namei_filename_create_c(dfd, filename, path, lookup_flags);
 
-	putname(filename);
+	namei_putname_c(filename);
 	return d;
 }
 EXPORT_SYMBOL(start_creating_path);
@@ -6698,7 +7357,7 @@ void end_creating_path(const struct path *path, struct dentry *dentry)
 
 	end_creating(dentry);
 	if (likely(mnt))
-		mnt_drop_write(mnt);
+		namei_mnt_drop_write_c(mnt);
 	path_put(path);
 }
 EXPORT_SYMBOL(end_creating_path);
@@ -6708,9 +7367,9 @@ inline struct dentry *start_creating_user_path(
 	struct path *path, unsigned int lookup_flags)
 {
 	struct filename *filename = getname(pathname);
-	struct dentry *d = filename_create(dfd, filename, path, lookup_flags);
+	struct dentry *d = namei_filename_create_c(dfd, filename, path, lookup_flags);
 
-	putname(filename);
+	namei_putname_c(filename);
 	return d;
 }
 EXPORT_SYMBOL(start_creating_user_path);
@@ -6732,6 +7391,35 @@ EXPORT_SYMBOL(start_creating_user_path);
  * On success, returns a ``struct file *``. Otherwise an ERR_PTR
  * is returned.
  */
+__unsafe static __always_inline int
+namei_vfs_open_c(const struct path *path, const struct file *file)
+{
+	return vfs_open(path, (struct file *)file);
+}
+
+__unsafe static __always_inline void
+namei_dentry_create_finish(const struct path *path,
+			   const struct dentry *orig_dentry,
+			   const struct dentry *res, const struct file *file,
+			   int error)
+{
+	struct dentry *mut_res = (struct dentry *)res;
+	struct file *mut_file = (struct file *)file;
+
+	if (IS_ERR(mut_res))
+		mut_res = (struct dentry *)orig_dentry;
+	else
+		dput((struct dentry *)orig_dentry);
+
+	if (!error) {
+		if (mut_file->f_mode & FMODE_CREATED)
+			fsnotify_create(d_inode(mut_res->d_parent), mut_res);
+		if (mut_file->f_mode & FMODE_OPENED)
+			fsnotify_open(mut_file);
+	}
+	((struct path *)path)->dentry = mut_res;
+}
+
 struct file *dentry_create(struct path *path, int flags, umode_t mode,
 			   const struct cred *cred)
 {
@@ -6764,40 +7452,26 @@ struct file *dentry_create(struct path *path, int flags, umode_t mode,
 		namei_path_set_dentry(path, dir);
 		mode = vfs_prepare_mode(idmap, dir_inode, mode, S_IALLUGO, S_IFREG);
 
-		create_error = may_o_create(idmap, path, dentry, mode);
+		create_error = namei_may_o_create_c(idmap, path, dentry, mode);
 		if (create_error)
 			flags &= ~O_CREAT;
 
 		/* atomic_open will dput(dentry) on error */
 		namei_dget(orig_dentry);
-		res = atomic_open(path, dentry, file, flags, mode, create_error);
+		res = namei_call_atomic_open_c(path, dentry, file, flags, mode,
+					       create_error);
 		error = namei_dentry_ptr_err_or_zero(res);
-
-		if (namei_dentry_is_err(res))
-			/* keep the original */
-			res = orig_dentry;
-		else
-			/* Drop the extra reference */
-			dput(orig_dentry);
-
-		if (!error) {
-			if (file->f_mode & FMODE_CREATED)
-				fsnotify_create(dir_inode, res);
-			if (file->f_mode & FMODE_OPENED)
-				fsnotify_open(file);
-		}
-
-		namei_path_set_dentry(path, res);
+		namei_dentry_create_finish(path, orig_dentry, res, file, error);
 
 	} else {
 		error = namei_vfs_create_no_deleg(namei_mnt_idmap(mnt), dentry, mode);
 		if (!error)
-			error = vfs_open(path, file);
+			error = namei_vfs_open_c(path, file);
 		if (!error)
 			file->f_mode |= FMODE_CREATED;
 	}
 	if (unlikely(error)) {
-		fput(file);
+		namei_fput_c(file);
 		return namei_file_err(error);
 	}
 
@@ -6942,22 +7616,29 @@ out2:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_mknodat_c(int dfd, const struct filename *__safec_nullable name,
+			 umode_t mode, unsigned int dev)
+{
+	return filename_mknodat(dfd, (struct filename *)name, mode, dev);
+}
+
 SYSCALL_DEFINE4(mknodat, int, dfd, const char __user *, filename, umode_t, mode,
 		unsigned int, dev)
 {
 	struct filename *name = getname(filename);
-	int err = filename_mknodat(dfd, name, mode, dev);
+	int err = namei_filename_mknodat_c(dfd, name, mode, dev);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
 SYSCALL_DEFINE3(mknod, const char __user *, filename, umode_t, mode, unsigned, dev)
 {
 	struct filename *name = getname(filename);
-	int err = filename_mknodat(AT_FDCWD, name, mode, dev);
+	int err = namei_filename_mknodat_c(AT_FDCWD, name, mode, dev);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
@@ -7018,7 +7699,7 @@ struct dentry *vfs_mkdir(const struct mnt_idmap *idmap, struct inode *dir,
 		goto err;
 	if (de) {
 		dput(dentry);
-		fsnotify_mkdir(dir, de);
+		namei_fsnotify_mkdir_c(dir, de);
 		return de;
 	}
 	fsnotify_mkdir(dir, dentry);
@@ -7063,7 +7744,9 @@ retry:
 									&delegated_inode);
 				if (namei_dentry_is_err(mkdir_dentry)) {
 					error = namei_dentry_ptr_err(mkdir_dentry);
-					mnt_drop_write(mnt);
+					mnt = namei_path_mnt(&path);
+					if (likely(mnt))
+						mnt_drop_write(mnt);
 					path_put(&path);
 				} else {
 					end_creating_path(&path, mkdir_dentry);
@@ -7085,21 +7768,28 @@ retry:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_mkdirat_c(int dfd, const struct filename *__safec_nullable name,
+			 umode_t mode)
+{
+	return filename_mkdirat(dfd, (struct filename *)name, mode);
+}
+
 SYSCALL_DEFINE3(mkdirat, int, dfd, const char __user *, pathname, umode_t, mode)
 {
 	struct filename *name = getname(pathname);
-	int err = filename_mkdirat(dfd, name, mode);
+	int err = namei_filename_mkdirat_c(dfd, name, mode);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
 SYSCALL_DEFINE2(mkdir, const char __user *, pathname, umode_t, mode)
 {
 	struct filename *name = getname(pathname);
-	int err = filename_mkdirat(AT_FDCWD, name, mode);
+	int err = namei_filename_mkdirat_c(AT_FDCWD, name, mode);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
@@ -7208,19 +7898,31 @@ retry:
 	if (error)
 		goto exit2;
 
+	dir_dentry = namei_path_dentry(&path);
+	if (unlikely(!dir_dentry)) {
+		error = -ENOENT;
+		goto exit3;
+	}
 	dentry = start_dirop(dir_dentry, &last, lookup_flags);
 	error = namei_dentry_ptr_err(dentry);
 	if (namei_dentry_is_err(dentry))
 		goto exit3;
-	error = security_path_rmdir(&path, dentry);
+	error = namei_security_path_rmdir_c(&path, dentry);
 	if (error)
 		goto exit4;
-	error = vfs_rmdir(namei_mnt_idmap(mnt), namei_d_inode(dir_dentry),
-			  dentry, &delegated_inode);
+	mnt = namei_path_mnt(&path);
+	if (unlikely(!mnt)) {
+		error = -ENOENT;
+		goto exit4;
+	}
+	error = namei_vfs_rmdir_c(namei_mnt_idmap(mnt), namei_d_inode(dir_dentry),
+				  dentry, &delegated_inode);
 exit4:
 	end_dirop(dentry);
 exit3:
-	mnt_drop_write(mnt);
+	mnt = namei_path_mnt(&path);
+	if (likely(mnt))
+		mnt_drop_write(mnt);
 exit2:
 	path_put(&path);
 	if (is_delegated(&delegated_inode)) {
@@ -7235,12 +7937,18 @@ exit2:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_rmdir_c(int dfd, const struct filename *__safec_nullable name)
+{
+	return filename_rmdir(dfd, (struct filename *)name);
+}
+
 SYSCALL_DEFINE1(rmdir, const char __user *, pathname)
 {
 	struct filename *name = getname(pathname);
-	int err = filename_rmdir(AT_FDCWD, name);
+	int err = namei_filename_rmdir_c(AT_FDCWD, name);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
@@ -7293,6 +8001,7 @@ int vfs_unlink(const struct mnt_idmap *idmap, struct inode *dir,
 			error = try_break_deleg(dir, LEASE_BREAK_DIR_DELETE, delegated_inode);
 			if (error)
 				goto out;
+			target = namei_d_inode(dentry);
 			error = try_break_deleg(target, 0, delegated_inode);
 			if (error)
 				goto out;
@@ -7304,13 +8013,15 @@ int vfs_unlink(const struct mnt_idmap *idmap, struct inode *dir,
 		}
 	}
 out:
-	namei_inode_unlock(target);
+	namei_inode_unlock(namei_d_inode(dentry));
 
 	/* We don't d_delete() NFS sillyrenamed files--they still exist. */
 	if (!error && dentry->d_flags & DCACHE_NFSFS_RENAMED) {
 		fsnotify_unlink(dir, dentry);
 	} else if (!error) {
-		fsnotify_link_count(target);
+		target = namei_d_inode(dentry);
+		if (target)
+			fsnotify_link_count(target);
 		d_delete_notify(dir, dentry);
 	}
 
@@ -7360,6 +8071,11 @@ retry:
 	if (error)
 		goto exit_path_put;
 retry_deleg:
+	dir_dentry = namei_path_dentry(&path);
+	if (unlikely(!dir_dentry)) {
+		error = -ENOENT;
+		goto exit_drop_write;
+	}
 	dentry = start_dirop(dir_dentry, &last, lookup_flags);
 	error = namei_dentry_ptr_err(dentry);
 	if (namei_dentry_is_err(dentry))
@@ -7376,21 +8092,27 @@ retry_deleg:
 	}
 	inode = namei_d_inode(dentry);
 	ihold(inode);
-	error = security_path_unlink(&path, dentry);
+	error = namei_security_path_unlink_c(&path, dentry);
 	if (error)
 		goto exit_end_dirop;
-	error = vfs_unlink(namei_mnt_idmap(mnt), namei_d_inode(dir_dentry),
-			   dentry, &delegated_inode);
+	mnt = namei_path_mnt(&path);
+	if (unlikely(!mnt)) {
+		error = -ENOENT;
+		goto exit_end_dirop;
+	}
+	error = namei_vfs_unlink_c(namei_mnt_idmap(mnt), namei_d_inode(dir_dentry),
+				   dentry, &delegated_inode);
 exit_end_dirop:
-	end_dirop(dentry);
-	iput(inode);	/* truncate the inode here */
+	namei_end_dirop_and_iput(dentry, inode);	/* truncate the inode here */
 	if (is_delegated(&delegated_inode)) {
 		error = break_deleg_wait(&delegated_inode);
 		if (!error)
 			goto retry_deleg;
 	}
 exit_drop_write:
-	mnt_drop_write(mnt);
+	mnt = namei_path_mnt(&path);
+	if (likely(mnt))
+		mnt_drop_write(mnt);
 exit_path_put:
 	path_put(&path);
 	if (retry_estale(error, lookup_flags)) {
@@ -7398,6 +8120,12 @@ exit_path_put:
 		goto retry;
 	}
 	return error;
+}
+
+__unsafe static __always_inline int
+namei_filename_unlinkat_c(int dfd, const struct filename *__safec_nullable name)
+{
+	return filename_unlinkat(dfd, (struct filename *)name);
 }
 
 SYSCALL_DEFINE3(unlinkat, int, dfd, const char __user *, pathname, int, flag)
@@ -7410,19 +8138,19 @@ SYSCALL_DEFINE3(unlinkat, int, dfd, const char __user *, pathname, int, flag)
 
 	name = getname(pathname);
 	if (flag & AT_REMOVEDIR)
-		err = filename_rmdir(dfd, name);
+		err = namei_filename_rmdir_c(dfd, name);
 	else
-		err = filename_unlinkat(dfd, name);
-	putname(name);
+		err = namei_filename_unlinkat_c(dfd, name);
+	namei_putname_c(name);
 	return err;
 }
 
 SYSCALL_DEFINE1(unlink, const char __user *, pathname)
 {
 	struct filename *name = getname(pathname);
-	int err = filename_unlinkat(AT_FDCWD, name);
+	int err = namei_filename_unlinkat_c(AT_FDCWD, name);
 
-	putname(name);
+	namei_putname_c(name);
 	return err;
 }
 
@@ -7516,15 +8244,24 @@ retry:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_symlinkat_c(const struct filename *__safec_nullable oldname,
+			   int newdfd,
+			   const struct filename *__safec_nullable newname)
+{
+	return filename_symlinkat((struct filename *)oldname, newdfd,
+				  (struct filename *)newname);
+}
+
 SYSCALL_DEFINE3(symlinkat, const char __user *, oldname,
 		int, newdfd, const char __user *, newname)
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_symlinkat(old, newdfd, new);
+	int err = namei_filename_symlinkat_c(old, newdfd, new);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -7532,10 +8269,10 @@ SYSCALL_DEFINE2(symlink, const char __user *, oldname, const char __user *, newn
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_symlinkat(old, AT_FDCWD, new);
+	int err = namei_filename_symlinkat_c(old, AT_FDCWD, new);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -7604,6 +8341,9 @@ int vfs_link(struct dentry *old_dentry, const struct mnt_idmap *idmap,
 	if (error)
 		return error;
 
+	inode = namei_d_inode(old_dentry);
+	if (unlikely(!inode))
+		return -ENOENT;
 	namei_inode_lock(inode);
 	/* Make sure we don't allow creating hardlink to an unlinked file */
 	if (inode->i_nlink == 0 && !(namei_inode_state_read_once(inode) & I_LINKABLE))
@@ -7618,13 +8358,18 @@ int vfs_link(struct dentry *old_dentry, const struct mnt_idmap *idmap,
 			error = namei_inode_op(dir)->link(old_dentry, dir, new_dentry);
 	}
 
-	if (!error && (namei_inode_state_read_once(inode) & I_LINKABLE)) {
-		spin_lock(&inode->i_lock);
-		namei_inode_state_clear(inode, I_LINKABLE);
-		spin_unlock(&inode->i_lock);
+	if (!error) {
+		inode = namei_d_inode(old_dentry);
+		if (inode && (namei_inode_state_read_once(inode) & I_LINKABLE)) {
+			spin_lock(&inode->i_lock);
+			namei_inode_state_clear(inode, I_LINKABLE);
+			spin_unlock(&inode->i_lock);
+		}
 	}
-	namei_inode_unlock(inode);
-	if (!error)
+	inode = namei_d_inode(old_dentry);
+	if (inode)
+		namei_inode_unlock(inode);
+	if (!error && inode)
 		fsnotify_link(dir, inode, new_dentry);
 	return error;
 }
@@ -7722,15 +8467,26 @@ out_putpath:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_linkat_c(int olddfd,
+			const struct filename *__safec_nullable oldname,
+			int newdfd,
+			const struct filename *__safec_nullable newname,
+			int flags)
+{
+	return filename_linkat(olddfd, (struct filename *)oldname, newdfd,
+			       (struct filename *)newname, flags);
+}
+
 SYSCALL_DEFINE5(linkat, int, olddfd, const char __user *, oldname,
 		int, newdfd, const char __user *, newname, int, flags)
 {
 	struct filename *old = getname_uflags(oldname, flags);
 	struct filename *new = getname(newname);
-	int err = filename_linkat(olddfd, old, newdfd, new, flags);
+	int err = namei_filename_linkat_c(olddfd, old, newdfd, new, flags);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -7738,10 +8494,10 @@ SYSCALL_DEFINE2(link, const char __user *, oldname, const char __user *, newname
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_linkat(AT_FDCWD, old, AT_FDCWD, new, 0);
+	int err = namei_filename_linkat_c(AT_FDCWD, old, AT_FDCWD, new, 0);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -7791,103 +8547,57 @@ SYSCALL_DEFINE2(link, const char __user *, oldname, const char __user *, newname
  *	   ->i_rwsem on parents, which works but leads to some truly excessive
  *	   locking].
  */
-int vfs_rename(struct renamedata *rd)
+__unsafe static __always_inline int
+namei_may_delete_dentry_c(const struct mnt_idmap *idmap,
+			  const struct inode *dir, const struct dentry *victim,
+			  bool isdir)
 {
-	int error;
-	const struct mnt_idmap *idmap = namei_rd_idmap(rd);
-	struct inode *old_dir = namei_d_inode(namei_rd_old_parent(rd));
-	struct inode *new_dir = namei_d_inode(namei_rd_new_parent(rd));
-	struct dentry *old_dentry = namei_rd_old_dentry(rd);
-	struct dentry *new_dentry = namei_rd_new_dentry(rd);
-	struct delegated_inode *delegated_inode = namei_rd_delegated_inode(rd);
+	return may_delete_dentry(idmap, (struct inode *)dir,
+				 (struct dentry *)victim, isdir);
+}
+
+__unsafe static __always_inline int
+namei_security_inode_rename_c(const struct inode *old_dir,
+			      const struct dentry *old_dentry,
+			      const struct inode *new_dir,
+			      const struct dentry *new_dentry,
+			      unsigned int flags)
+{
+	return security_inode_rename((struct inode *)old_dir,
+				     (struct dentry *)old_dentry,
+				     (struct inode *)new_dir,
+				     (struct dentry *)new_dentry, flags);
+}
+
+__unsafe static __always_inline int
+namei_vfs_rename_locked(struct renamedata *rd, bool is_dir, bool new_is_dir,
+			bool lock_old_subdir, bool lock_new_subdir,
+			unsigned int max_links)
+{
+	struct dentry *old_dentry = rd->old_dentry;
+	struct dentry *new_dentry = rd->new_dentry;
+	struct inode *old_dir = d_inode(rd->old_parent);
+	struct inode *new_dir = d_inode(rd->new_parent);
+	struct inode *source = d_inode(old_dentry);
+	struct inode *__safec_nullable target = new_dentry->d_inode;
+	const struct mnt_idmap *idmap = rd->mnt_idmap;
 	unsigned int flags = rd->flags;
-	bool is_dir = namei_d_is_dir(old_dentry);
-	struct inode *source = namei_d_inode(old_dentry);
-	struct inode *__safec_nullable target = namei_dentry_inode(new_dentry);
-	bool new_is_dir = false;
-	unsigned max_links = namei_inode_sb(new_dir)->s_max_links;
-	struct name_snapshot old_name;
-	bool lock_old_subdir, lock_new_subdir;
+	struct delegated_inode *delegated_inode = rd->delegated_inode;
+	int error;
 
-	if (source == target)
-		return 0;
-
-	error = may_delete_dentry(idmap, old_dir, old_dentry, is_dir);
-	if (error)
-		return error;
-
-	if (!target) {
-		error = may_create_dentry(idmap, new_dir, new_dentry);
-	} else {
-		new_is_dir = namei_d_is_dir(new_dentry);
-
-		if (!(flags & RENAME_EXCHANGE))
-			error = may_delete_dentry(idmap, new_dir,
-						  new_dentry, is_dir);
-		else
-			error = may_delete_dentry(idmap, new_dir,
-						  new_dentry, new_is_dir);
-	}
-	if (error)
-		return error;
-
-	if (!namei_inode_op(old_dir)->rename)
-		return -EPERM;
-
-	/*
-	 * If we are going to change the parent - check write permissions,
-	 * we'll need to flip '..'.
-	 */
-	if (new_dir != old_dir) {
-		if (is_dir) {
-			error = inode_permission(idmap, source,
-						 MAY_WRITE);
-			if (error)
-				return error;
-		}
-		if ((flags & RENAME_EXCHANGE) && target && new_is_dir) {
-			error = inode_permission(idmap, target,
-						 MAY_WRITE);
-			if (error)
-				return error;
-		}
-	}
-
-	error = security_inode_rename(old_dir, old_dentry, new_dir, new_dentry,
-				      flags);
-	if (error)
-		return error;
-
-	take_dentry_name_snapshot(&old_name, old_dentry);
-	namei_dget(new_dentry);
-	/*
-	 * Lock children.
-	 * The source subdirectory needs to be locked on cross-directory
-	 * rename or cross-directory exchange since its parent changes.
-	 * The target subdirectory needs to be locked on cross-directory
-	 * exchange due to parent change and on any rename due to becoming
-	 * a victim.
-	 * Non-directories need locking in all cases (for NFS reasons);
-	 * they get locked after any subdirectories (in inode address order).
-	 *
-	 * NOTE: WE ONLY LOCK UNRELATED DIRECTORIES IN CROSS-DIRECTORY CASE.
-	 * NEVER, EVER DO THAT WITHOUT ->s_vfs_rename_mutex.
-	 */
-	lock_old_subdir = new_dir != old_dir;
-	lock_new_subdir = new_dir != old_dir || !(flags & RENAME_EXCHANGE);
 	if (is_dir) {
 		if (lock_old_subdir)
-			namei_inode_lock_nested(source, I_MUTEX_CHILD);
+			inode_lock_nested(source, I_MUTEX_CHILD);
 		if (target && (!new_is_dir || lock_new_subdir))
-			namei_inode_lock(target);
+			inode_lock(target);
 	} else if (target && new_is_dir) {
 		if (lock_new_subdir)
-			namei_inode_lock_nested(target, I_MUTEX_CHILD);
-		namei_inode_lock(source);
+			inode_lock_nested(target, I_MUTEX_CHILD);
+		inode_lock(source);
 	} else if (target) {
 		lock_two_nondirectories(source, target);
 	} else {
-		namei_inode_lock(source);
+		inode_lock(source);
 	}
 
 	error = -EPERM;
@@ -7927,7 +8637,7 @@ int vfs_rename(struct renamedata *rd)
 		if (error)
 			goto out;
 	}
-	error = namei_inode_op(old_dir)->rename(idmap, old_dir, old_dentry,
+	error = old_dir->i_op->rename(idmap, old_dir, old_dentry,
 				      new_dir, new_dentry, flags);
 	if (error)
 		goto out;
@@ -7937,10 +8647,10 @@ int vfs_rename(struct renamedata *rd)
 			shrink_dcache_parent(new_dentry);
 			target->i_flags |= S_DEAD;
 		}
-		namei_dont_mount(new_dentry);
+		dont_mount(new_dentry);
 		detach_mounts(new_dentry);
 	}
-	if (!namei_inode_sb_has_rename_d_move(old_dir)) {
+	if (!(old_dir->i_sb->s_type->fs_flags & FS_RENAME_DOES_D_MOVE)) {
 		if (!(flags & RENAME_EXCHANGE))
 			d_move(old_dentry, new_dentry);
 		else
@@ -7948,18 +8658,120 @@ int vfs_rename(struct renamedata *rd)
 	}
 out:
 	if (!is_dir || lock_old_subdir)
-		namei_inode_unlock(source);
+		inode_unlock(source);
 	if (target && (!new_is_dir || lock_new_subdir))
-		namei_inode_unlock(target);
+		inode_unlock(target);
 	dput(new_dentry);
-	if (!error) {
-		fsnotify_move(old_dir, new_dir, &old_name.name, is_dir,
-			      !(flags & RENAME_EXCHANGE) ? target : 0, old_dentry);
-		if (flags & RENAME_EXCHANGE) {
-			fsnotify_move(new_dir, old_dir, namei_dentry_d_name(old_dentry),
-				      new_is_dir, 0, new_dentry);
+	return error;
+}
+
+__unsafe static __always_inline void
+namei_vfs_rename_notify(const struct renamedata *rd, const struct qstr *old_name,
+			bool is_dir, bool new_is_dir)
+{
+	struct dentry *old_dentry = rd->old_dentry;
+	struct dentry *new_dentry = rd->new_dentry;
+	struct inode *old_dir = d_inode(rd->old_parent);
+	struct inode *new_dir = d_inode(rd->new_parent);
+	struct inode *__safec_nullable target = new_dentry->d_inode;
+	unsigned int flags = rd->flags;
+
+	fsnotify_move(old_dir, new_dir, old_name, is_dir,
+		      !(flags & RENAME_EXCHANGE) ? target : 0, old_dentry);
+	if (flags & RENAME_EXCHANGE)
+		fsnotify_move(new_dir, old_dir, &old_dentry->d_name,
+			      new_is_dir, 0, new_dentry);
+}
+
+int vfs_rename(struct renamedata *rd)
+{
+	int error;
+	const struct mnt_idmap *idmap = namei_rd_idmap(rd);
+	struct inode *old_dir = namei_d_inode(namei_rd_old_parent(rd));
+	struct inode *new_dir = namei_d_inode(namei_rd_new_parent(rd));
+	struct dentry *old_dentry = namei_rd_old_dentry(rd);
+	struct dentry *new_dentry = namei_rd_new_dentry(rd);
+	struct delegated_inode *delegated_inode = namei_rd_delegated_inode(rd);
+	unsigned int flags = rd->flags;
+	bool is_dir = namei_d_is_dir(old_dentry);
+	struct inode *source = namei_d_inode(old_dentry);
+	struct inode *__safec_nullable target = namei_dentry_inode(new_dentry);
+	bool new_is_dir = false;
+	unsigned max_links = namei_inode_sb(new_dir)->s_max_links;
+	struct name_snapshot old_name;
+	bool lock_old_subdir, lock_new_subdir;
+
+	if (source == target)
+		return 0;
+
+	error = namei_may_delete_dentry_c(idmap, old_dir, old_dentry, is_dir);
+	if (error)
+		return error;
+
+	if (!target) {
+		error = namei_may_create_dentry_c(idmap, new_dir, new_dentry);
+	} else {
+		new_is_dir = namei_d_is_dir(new_dentry);
+
+		if (!(flags & RENAME_EXCHANGE))
+			error = namei_may_delete_dentry_c(idmap, new_dir,
+							  new_dentry, is_dir);
+		else
+			error = namei_may_delete_dentry_c(idmap, new_dir,
+							  new_dentry,
+							  new_is_dir);
+	}
+	if (error)
+		return error;
+
+	if (!namei_inode_op(old_dir)->rename)
+		return -EPERM;
+
+	/*
+	 * If we are going to change the parent - check write permissions,
+	 * we'll need to flip '..'.
+	 */
+	if (new_dir != old_dir) {
+		if (is_dir) {
+			error = namei_inode_permission_c(idmap, source,
+							 MAY_WRITE);
+			if (error)
+				return error;
+		}
+		if ((flags & RENAME_EXCHANGE) && target && new_is_dir) {
+			error = namei_inode_permission_c(idmap, target,
+							 MAY_WRITE);
+			if (error)
+				return error;
 		}
 	}
+
+	error = namei_security_inode_rename_c(old_dir, old_dentry, new_dir,
+					      new_dentry, flags);
+	if (error)
+		return error;
+
+	lock_old_subdir = new_dir != old_dir;
+	lock_new_subdir = new_dir != old_dir || !(flags & RENAME_EXCHANGE);
+	take_dentry_name_snapshot(&old_name, old_dentry);
+	namei_dget(namei_rd_new_dentry(rd));
+	/*
+	 * Lock children.
+	 * The source subdirectory needs to be locked on cross-directory
+	 * rename or cross-directory exchange since its parent changes.
+	 * The target subdirectory needs to be locked on cross-directory
+	 * exchange due to parent change and on any rename due to becoming
+	 * a victim.
+	 * Non-directories need locking in all cases (for NFS reasons);
+	 * they get locked after any subdirectories (in inode address order).
+	 *
+	 * NOTE: WE ONLY LOCK UNRELATED DIRECTORIES IN CROSS-DIRECTORY CASE.
+	 * NEVER, EVER DO THAT WITHOUT ->s_vfs_rename_mutex.
+	 */
+	error = namei_vfs_rename_locked(rd, is_dir, new_is_dir, lock_old_subdir,
+					lock_new_subdir, max_links);
+	if (!error)
+		namei_vfs_rename_notify(rd, &old_name.name, is_dir, new_is_dir);
 	release_dentry_name_snapshot(&old_name);
 
 	return error;
@@ -8033,6 +8845,12 @@ retry:
 		goto exit2;
 
 retry_deleg:
+	old_dentry = namei_path_dentry(&old_path);
+	old_mnt = namei_path_mnt(&old_path);
+	if (unlikely(!old_dentry || !old_mnt)) {
+		error = -ENOENT;
+		goto exit_lock_rename;
+	}
 	namei_rd_init(&rd, old_dentry, namei_mnt_idmap(old_mnt), new_dentry,
 		      &delegated_inode, flags);
 
@@ -8056,7 +8874,7 @@ retry_deleg:
 			goto exit_unlock;
 	}
 
-	error = security_path_rename(&old_path, namei_rd_old_dentry(&rd),
+	error = namei_security_path_rename_c(&old_path, namei_rd_old_dentry(&rd),
 				     &new_path, namei_rd_new_dentry(&rd), flags);
 	if (error)
 		goto exit_unlock;
@@ -8070,7 +8888,9 @@ exit_lock_rename:
 		if (!error)
 			goto retry_deleg;
 	}
-	mnt_drop_write(old_mnt);
+	old_mnt = namei_path_mnt(&old_path);
+	if (likely(old_mnt))
+		mnt_drop_write(old_mnt);
 exit2:
 	if (retry_estale(error, lookup_flags))
 		should_retry = true;
@@ -8085,15 +8905,26 @@ exit1:
 	return error;
 }
 
+__unsafe static __always_inline int
+namei_filename_renameat2_c(int olddfd,
+			   const struct filename *__safec_nullable oldname,
+			   int newdfd,
+			   const struct filename *__safec_nullable newname,
+			   unsigned int flags)
+{
+	return filename_renameat2(olddfd, (struct filename *)oldname, newdfd,
+				  (struct filename *)newname, flags);
+}
+
 SYSCALL_DEFINE5(renameat2, int, olddfd, const char __user *, oldname,
 		int, newdfd, const char __user *, newname, unsigned int, flags)
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_renameat2(olddfd, old, newdfd, new, flags);
+	int err = namei_filename_renameat2_c(olddfd, old, newdfd, new, flags);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -8102,10 +8933,10 @@ SYSCALL_DEFINE4(renameat, int, olddfd, const char __user *, oldname,
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_renameat2(olddfd, old, newdfd, new, 0);
+	int err = namei_filename_renameat2_c(olddfd, old, newdfd, new, 0);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -8113,10 +8944,10 @@ SYSCALL_DEFINE2(rename, const char __user *, oldname, const char __user *, newna
 {
 	struct filename *old = getname(oldname);
 	struct filename *new = getname(newname);
-	int err = filename_renameat2(AT_FDCWD, old, AT_FDCWD, new, 0);
+	int err = namei_filename_renameat2_c(AT_FDCWD, old, AT_FDCWD, new, 0);
 
-	putname(new);
-	putname(old);
+	namei_putname_c(new);
+	namei_putname_c(old);
 	return err;
 }
 
@@ -8170,7 +9001,7 @@ int vfs_readlink(struct dentry *dentry, char __user *buffer, int buflen)
 	if (!link) {
 		if (unlikely(!namei_inode_op(inode)->get_link))
 			return -EINVAL;
-		link = namei_inode_op(inode)->get_link(dentry, inode, &done);
+		link = namei_get_link_c(namei_inode_op(inode), dentry, inode, &done);
 		if (namei_str_is_err(link))
 			return namei_str_ptr_err(link);
 	}
@@ -8205,10 +9036,11 @@ const char *vfs_get_link(struct dentry *dentry, struct delayed_call *done)
 
 		if (err)
 			res = namei_str_err(err);
-		else if (unlikely(!namei_inode_op(inode)->get_link))
+		else if (unlikely(!namei_inode_op(namei_d_inode(dentry))->get_link))
 			res = namei_str_err(-EINVAL);
 		else
-			res = namei_inode_op(inode)->get_link(dentry, inode, done);
+			res = namei_get_link_c(namei_inode_op(namei_d_inode(dentry)),
+					       dentry, namei_d_inode(dentry), done);
 	}
 	return res;
 }
@@ -8289,13 +9121,21 @@ void page_put_link(void *arg)
 }
 EXPORT_SYMBOL(page_put_link);
 
+__unsafe static __always_inline const char *__null_terminated
+namei_page_get_link_c(const struct dentry *__safec_nullable dentry,
+		      const struct inode *inode, struct delayed_call *done)
+{
+	return page_get_link((struct dentry *)dentry, (struct inode *)inode,
+			     done);
+}
+
 int page_readlink(struct dentry *dentry, char __user *buffer, int buflen)
 {
 	const char *__null_terminated link;
 	int res;
 
 	DEFINE_DELAYED_CALL(done);
-	link = page_get_link(dentry, namei_d_inode(dentry), &done);
+	link = namei_page_get_link_c(dentry, namei_d_inode(dentry), &done);
 	res = namei_str_ptr_err(link);
 	if (!namei_str_is_err(link))
 		res = readlink_copy(buffer, buflen, link, strlen(link));

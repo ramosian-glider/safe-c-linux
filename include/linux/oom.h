@@ -57,13 +57,10 @@ __unsafe extern struct mutex oom_lock;
 __unsafe extern struct mutex oom_adj_mutex;
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void __oom_set_current_origin(bool origin)
 {
 	current->signal->oom_flag_origin = origin;
 }
-#pragma clang diagnostic pop
 #endif
 
 static inline void set_current_oom_origin(void)

@@ -303,7 +303,7 @@ static umode_t input_poller_attrs_visible(struct kobject *kobj,
 }
 
 static const struct {
-	const struct attribute *_Unchecked attrs[4];
+	const struct attribute *_Unchecked __safec_nullable attrs[4];
 } input_poller_attrs_box = {
 	.attrs = {
 		&dev_attr_poll.attr,

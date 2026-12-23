@@ -63,10 +63,15 @@ struct devtmpfs_req_box {
 __unsafe static struct devtmpfs_req_box devtmpfs_requests_box;
 #define requests (devtmpfs_requests_box.ptr)
 
-__unsafe static int __init mount_param(char *str)
+__unsafe static __always_inline int mount_param_impl(char *str)
 {
 	return kstrtoint(__unsafe_forge_null_terminated(const char *, str),
 			 0, &mount_dev) == 0;
+}
+
+static int __init mount_param(char *str)
+{
+	return mount_param_impl(str);
 }
 __setup("devtmpfs.mount=", mount_param);
 
@@ -125,13 +130,13 @@ devtmpfs_is_own_inode(const struct inode *inode)
 }
 
 __unsafe static __always_inline struct dentry *
-devtmpfs_vfs_mkdir(const struct path *path, struct dentry *dentry, umode_t mode)
+devtmpfs_vfs_mkdir(struct path *path, struct dentry *dentry, umode_t mode)
 {
 	return vfs_mkdir(&nop_mnt_idmap, d_inode(path->dentry), dentry, mode, NULL);
 }
 
 __unsafe static __always_inline int
-devtmpfs_vfs_mknod(const struct path *path, struct dentry *dentry,
+devtmpfs_vfs_mknod(struct path *path, struct dentry *dentry,
 		   umode_t mode, dev_t devt)
 {
 	return vfs_mknod(&nop_mnt_idmap, d_inode(path->dentry), dentry, mode,
@@ -139,13 +144,13 @@ devtmpfs_vfs_mknod(const struct path *path, struct dentry *dentry,
 }
 
 __unsafe static __always_inline int
-devtmpfs_vfs_rmdir(const struct path *parent, struct dentry *dentry)
+devtmpfs_vfs_rmdir(struct path *parent, struct dentry *dentry)
 {
 	return vfs_rmdir(&nop_mnt_idmap, d_inode(parent->dentry), dentry, NULL);
 }
 
 __unsafe static __always_inline int
-devtmpfs_vfs_unlink(const struct path *parent, struct dentry *dentry)
+devtmpfs_vfs_unlink(struct path *parent, struct dentry *dentry)
 {
 	return vfs_unlink(&nop_mnt_idmap, d_inode(parent->dentry), dentry, NULL);
 }
@@ -372,7 +377,7 @@ int devtmpfs_delete_node(struct device *dev)
 	return devtmpfs_submit_req(&req, tmp);
 }
 
-static int dev_mkdir(const char *name, umode_t mode)
+__unsafe static __always_inline int dev_mkdir_impl(const char *name, umode_t mode)
 {
 	struct dentry *dentry;
 	struct path path;
@@ -387,6 +392,11 @@ static int dev_mkdir(const char *name, umode_t mode)
 		devtmpfs_mark_inode(dentry);
 	end_creating_path(&path, dentry);
 	return PTR_ERR_OR_ZERO(dentry);
+}
+
+static int dev_mkdir(const char *name, umode_t mode)
+{
+	return dev_mkdir_impl(name, mode);
 }
 
 __unsafe static int create_path(const char *nodepath)
@@ -444,8 +454,9 @@ __unsafe static int create_path(const char *nodepath)
 	return err;
 }
 
-static int handle_create(const char *nodename, umode_t mode, kuid_t uid,
-			 kgid_t gid, struct device *dev)
+__unsafe static __always_inline int
+handle_create_impl(const char *nodename, umode_t mode, kuid_t uid,
+		   kgid_t gid, struct device *dev)
 {
 	struct dentry *dentry;
 	struct path path;
@@ -477,7 +488,13 @@ static int handle_create(const char *nodename, umode_t mode, kuid_t uid,
 	return err;
 }
 
-static int dev_rmdir(const char *name)
+static int handle_create(const char *nodename, umode_t mode, kuid_t uid,
+			 kgid_t gid, struct device *dev)
+{
+	return handle_create_impl(nodename, mode, uid, gid, dev);
+}
+
+__unsafe static __always_inline int dev_rmdir_impl(const char *name)
 {
 	struct path parent;
 	struct dentry *dentry;
@@ -493,6 +510,11 @@ static int dev_rmdir(const char *name)
 
 	end_removing_path(&parent, dentry);
 	return err;
+}
+
+static int dev_rmdir(const char *name)
+{
+	return dev_rmdir_impl(name);
 }
 
 __unsafe static int delete_path(const char *nodepath)
@@ -565,12 +587,12 @@ static int dev_mynode(struct device *dev, struct inode *inode)
 	return 1;
 }
 
-static int handle_remove(const char *nodename, struct device *dev)
+__unsafe static __always_inline int
+handle_remove_impl(const char *nodename, struct device *dev, int *deleted)
 {
 	struct path parent;
 	struct dentry *dentry;
 	struct inode *inode;
-	int deleted = 0;
 	int err = 0;
 
 	dentry = start_removing_path(nodename, &parent);
@@ -592,9 +614,16 @@ static int handle_remove(const char *nodename, struct device *dev)
 		devtmpfs_setattr(dentry, inode, &newattrs);
 		err = devtmpfs_vfs_unlink(&parent, dentry);
 		if (!err || err == -ENOENT)
-			deleted = 1;
+			*deleted = 1;
 	}
 	end_removing_path(&parent, dentry);
+	return err;
+}
+
+static int handle_remove(const char *nodename, struct device *dev)
+{
+	int deleted = 0;
+	int err = handle_remove_impl(nodename, dev, &deleted);
 
 	if (deleted && strchr(nodename, '/'))
 		delete_path(nodename);
@@ -721,6 +750,23 @@ devtmpfs_start_kthread(int *errp)
  * Create devtmpfs instance, driver-core devices will add their device
  * nodes here.
  */
+__unsafe static __always_inline struct vfsmount *
+devtmpfs_mount_internal(char *opts)
+{
+	return vfs_kern_mount(&internal_fs_type, 0, "devtmpfs", opts);
+}
+
+__unsafe static __always_inline int devtmpfs_unregister_fs(void)
+{
+	unregister_filesystem(&dev_fs_type);
+	return 0;
+}
+
+__unsafe static __always_inline int devtmpfs_register_fs(void)
+{
+	return register_filesystem(&dev_fs_type);
+}
+
 int __init devtmpfs_init(void)
 {
 	char opts[] = "mode=0755";
@@ -728,7 +774,7 @@ int __init devtmpfs_init(void)
 	struct task_struct *t;
 	int err;
 
-	m = vfs_kern_mount(&internal_fs_type, 0, "devtmpfs", opts);
+	m = devtmpfs_mount_internal(opts);
 	err = PTR_ERR_OR_ZERO(m);
 	if (err) {
 		pr_err("unable to create devtmpfs %d\n", err);
@@ -736,7 +782,7 @@ int __init devtmpfs_init(void)
 	}
 	mnt = m;
 
-	err = register_filesystem(&dev_fs_type);
+	err = devtmpfs_register_fs();
 	if (err) {
 		pr_err("unable to register devtmpfs type %d\n", err);
 		return err;
@@ -753,7 +799,7 @@ int __init devtmpfs_init(void)
 
 	if (err) {
 		pr_err("unable to create devtmpfs %d\n", err);
-		unregister_filesystem(&dev_fs_type);
+		devtmpfs_unregister_fs();
 		thread = 0;
 		return err;
 	}

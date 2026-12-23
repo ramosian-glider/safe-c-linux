@@ -40,7 +40,7 @@ struct apic_override __x86_apic_override __initdata;
 	if (__x86_apic_override.__cb)				\
 		apic->__cb = __x86_apic_override.__cb
 
-__unsafe static __init void restore_override_callbacks(void)
+__unsafe static __always_inline void restore_override_callbacks(void)
 {
 	apply_override(eoi);
 	apply_override(native_eoi);
@@ -61,7 +61,7 @@ __unsafe static __init void restore_override_callbacks(void)
 #define update_call(__cb)					\
 	static_call_update(apic_call_##__cb, *apic->__cb)
 
-__unsafe static __init void update_static_calls(void)
+__unsafe static __always_inline void update_static_calls(void)
 {
 	update_call(eoi);
 	update_call(native_eoi);
@@ -80,15 +80,20 @@ __unsafe static __init void update_static_calls(void)
 	update_call(wakeup_secondary_cpu_64);
 }
 
-__unsafe void __init apic_setup_apic_calls(void)
+__unsafe static __always_inline void __safec_apic_copy_native_eoi(void)
+{
+	apic->native_eoi = apic->eoi;
+}
+
+void __init apic_setup_apic_calls(void)
 {
 	/* Ensure that the default APIC has native_eoi populated */
-	apic->native_eoi = apic->eoi;
+	__safec_apic_copy_native_eoi();
 	update_static_calls();
 	pr_info("Static calls initialized\n");
 }
 
-__unsafe static __init bool __safec_apic_install_driver(struct apic *driver)
+__unsafe static __always_inline bool __safec_apic_install_driver(struct apic *driver)
 {
 	if (apic == driver)
 		return false;

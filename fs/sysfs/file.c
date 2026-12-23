@@ -181,17 +181,6 @@ __safec_sysfs_kf_bin_llseek_call(struct kernfs_open_file *of, loff_t offset,
 	return battr->llseek(of->file, kobj, battr, offset, whence);
 }
 
-__unsafe static __always_inline void
-__safec_bin_open_mapping(struct file *file, const struct bin_attribute *battr)
-{
-	if (battr->f_mapping) {
-		struct address_space *__safec_nullable mapping = battr->f_mapping();
-
-		if (mapping)
-			file->f_mapping = mapping;
-	}
-}
-
 __unsafe static __always_inline struct kobject *
 __safec_kn_to_kobj(struct kernfs_node *kn)
 {
@@ -231,6 +220,20 @@ static __always_inline struct kernfs_node *
 __safec_of_kn(const struct kernfs_open_file *of)
 {
 	__unsafe { return of->kn; }
+}
+
+__unsafe static __always_inline void
+__safec_bin_open_mapping(struct kernfs_open_file *of)
+{
+	const struct bin_attribute *__single battr =
+		__safec_kn_battr(__safec_of_kn(of));
+
+	if (battr->f_mapping) {
+		struct address_space *__safec_nullable mapping = battr->f_mapping();
+
+		if (mapping)
+			of->file->f_mapping = mapping;
+	}
 }
 
 __unsafe static __always_inline int
@@ -597,7 +600,7 @@ static int sysfs_kf_bin_open(struct kernfs_open_file *of)
 	struct kernfs_node *kn = __safec_of_kn(of);
 	const struct bin_attribute *__single battr = __safec_kn_battr(kn);
 
-	__safec_bin_open_mapping(__safec_of_file(of), battr);
+	__safec_bin_open_mapping(of);
 	return 0;
 #else
 	const struct bin_attribute *battr = of->kn->priv;

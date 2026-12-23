@@ -500,7 +500,7 @@ bool devres_node_remove(struct device *dev, struct devres_node *node)
 	return removed;
 }
 
-static __always_inline void *
+__unsafe static __always_inline void *
 devres_remove_locked(struct device *dev, dr_release_t release,
 		     dr_match_t match, void *match_data)
 {
@@ -593,8 +593,9 @@ EXPORT_SYMBOL_GPL(devres_destroy);
  * RETURNS:
  * 0 if devres is found and freed, -ENOENT if not found.
  */
-int devres_release(struct device *dev, dr_release_t release,
-		   dr_match_t match, void *match_data)
+__unsafe static __always_inline int
+__safec_devres_release_impl(struct device *dev, dr_release_t release,
+			    dr_match_t match, void *match_data)
 {
 	void *__single __safec_nullable res;
 
@@ -605,6 +606,12 @@ int devres_release(struct device *dev, dr_release_t release,
 	(*release)(dev, res);
 	devres_free(res);
 	return 0;
+}
+
+int devres_release(struct device *dev, dr_release_t release,
+		   dr_match_t match, void *match_data)
+{
+	return __safec_devres_release_impl(dev, release, match, match_data);
 }
 EXPORT_SYMBOL_GPL(devres_release);
 

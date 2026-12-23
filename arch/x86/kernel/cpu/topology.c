@@ -137,7 +137,7 @@ __safec_bitmap_weight_from(unsigned long *map, unsigned int lvlid,
 	return bitmap_weight_from(m, lvlid, end);
 }
 
-__unsafe static inline void __init __safec_init_cpu_masks_up(void)
+__unsafe static __always_inline void __safec_init_cpu_masks_up(void)
 {
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
@@ -613,7 +613,7 @@ void __init topology_reset_possible_cpus_up(void)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static inline void __init __safec_setup_possible_cpus(char *str)
+__unsafe static __always_inline void __safec_setup_possible_cpus(char *str)
 {
 	get_option(&str, &max_possible_cpus);
 }

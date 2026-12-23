@@ -576,19 +576,12 @@ static inline struct hstate *hstate_inode(struct inode *i)
 #else /* !CONFIG_HUGETLBFS */
 
 #define is_file_hugepages(file)			false
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline struct file *
 hugetlb_file_setup(const char *name, size_t size, vma_flags_t acctflag,
 		int creat_flags, int page_size_log)
 {
 	return ERR_PTR(-ENOSYS);
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static inline struct hstate *__safec_nullable hstate_inode(struct inode *i)
 {

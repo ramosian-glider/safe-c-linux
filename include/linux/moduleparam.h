@@ -673,11 +673,6 @@ struct kernel_param {
 	};
 };
 
-#ifdef __SAFE_C__
-__unsafe
-extern const struct kernel_param __start___param[1], __stop___param[1];
-#else
-extern const struct kernel_param __start___param[], __stop___param[];
-#endif
+__unsafe extern const struct kernel_param __start___param[], __stop___param[];
 
 #endif /* _LINUX_MODULE_PARAMS_H */

@@ -19,7 +19,7 @@ dump_array()
 	PFX_SZ=$(echo $PFX | wc -c)
 	TABS="$(printf '\t\t\t\t\t')"
 
-	echo "const char * const $ARRAY[$SIZE] = {"
+	echo "const char *__safec_nullable const $ARRAY[$SIZE] = {"
 
 	# Iterate through any input lines starting with #define $PFX
 	sed -n -e 's/\t/ /g' -e "s/^ *# *define *$PFX//p" $IN |
@@ -53,6 +53,9 @@ trap 'rm "$OUT"' EXIT
 (
 	echo "#ifndef _ASM_X86_CPUFEATURES_H"
 	echo "#include <asm/cpufeatures.h>"
+	echo "#endif"
+	echo "#ifndef __safec_nullable"
+	echo "#define __safec_nullable"
 	echo "#endif"
 	echo ""
 

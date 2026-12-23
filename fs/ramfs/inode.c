@@ -125,31 +125,69 @@ __safec_ramfs_inode_set_mtime(struct inode *inode, struct timespec64 ts)
  * File creation. Allocate an inode, and we're done..
  */
 /* SMP-safe */
+__unsafe static __always_inline struct inode *__safec_nullable
+ramfs_get_inode_dir(struct inode *dir, umode_t mode, dev_t dev)
+{
+	return ramfs_get_inode(__safec_ramfs_inode_sb(dir), dir, mode, dev);
+}
+
+__unsafe static __always_inline struct inode *__safec_nullable
+__safec_ramfs_init_sec_dentry_dir(struct inode *dir,
+				  struct dentry *dentry, umode_t mode,
+				  dev_t dev, int *error_out)
+{
+	struct inode *inode = ramfs_get_inode(dir->i_sb, dir, mode, dev);
+	int error;
+
+	if (!inode) {
+		*error_out = -ENOSPC;
+		return NULL;
+	}
+	error = security_inode_init_security(inode, dir, &dentry->d_name,
+					     NULL, NULL);
+	if (error) {
+		iput(inode);
+		*error_out = error;
+		return NULL;
+	}
+	*error_out = 0;
+	return inode;
+}
+
+__unsafe static __always_inline struct inode *__safec_nullable
+__safec_ramfs_tmpfile_inode(struct inode *dir, struct file *file, umode_t mode,
+			    int *err)
+{
+	struct inode *inode = ramfs_get_inode(dir->i_sb, dir, mode, 0);
+
+	if (!inode) {
+		*err = -ENOSPC;
+		return NULL;
+	}
+	*err = security_inode_init_security(inode, dir,
+					    &file_dentry(file)->d_name,
+					    NULL, NULL);
+	if (*err) {
+		iput(inode);
+		return NULL;
+	}
+	return inode;
+}
+
 static int
 ramfs_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 	    struct dentry *dentry, umode_t mode, dev_t dev)
 {
-	struct inode * inode = ramfs_get_inode(__safec_ramfs_inode_sb(dir),
-					       dir, mode, dev);
-	int error = -ENOSPC;
+	int error = 0;
+	struct inode *__single __safec_nullable inode =
+		__safec_ramfs_init_sec_dentry_dir(dir, dentry, mode, dev,
+						  &error);
 
 	if (inode) {
-		__unsafe {
-			error = security_inode_init_security(inode, dir,
-							     &dentry->d_name, NULL,
-							     NULL);
-		}
-		if (error) {
-			iput(inode);
-			goto out;
-		}
-
 		d_make_persistent(dentry, inode);
-		error = 0;
 		__safec_ramfs_inode_set_mtime(dir,
 					      inode_set_ctime_current(dir));
 	}
-out:
 	return error;
 }
 
@@ -179,23 +217,14 @@ static int ramfs_create(const struct mnt_idmap *idmap, struct inode *dir,
 static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 			 struct dentry *dentry, const char *symname)
 {
-	struct inode *inode;
-	int error = -ENOSPC;
+	int error = 0;
+	struct inode *__single __safec_nullable inode =
+		__safec_ramfs_init_sec_dentry_dir(dir, dentry,
+						  S_IFLNK|S_IRWXUGO, 0,
+						  &error);
 
-	inode = ramfs_get_inode(__safec_ramfs_inode_sb(dir), dir,
-				S_IFLNK|S_IRWXUGO, 0);
 	if (inode) {
 		int l = strlen(symname)+1;
-
-		__unsafe {
-			error = security_inode_init_security(inode, dir,
-							     &dentry->d_name, NULL,
-							     NULL);
-		}
-		if (error) {
-			iput(inode);
-			goto out;
-		}
 
 		error = page_symlink(inode, symname, l);
 		if (!error) {
@@ -205,7 +234,6 @@ static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 		} else
 			iput(inode);
 	}
-out:
 	return error;
 }
 
@@ -227,21 +255,12 @@ __safec_ramfs_finish_open_simple(struct file *file, int error)
 static int ramfs_tmpfile(const struct mnt_idmap *idmap,
 			 struct inode *dir, struct file *file, umode_t mode)
 {
-	struct inode *inode;
-	int error;
+	struct inode *__safec_nullable inode;
+	int error = 0;
 
-	inode = ramfs_get_inode(__safec_ramfs_inode_sb(dir), dir, mode, 0);
-	if (!inode)
-		return -ENOSPC;
-
-	error = __safec_ramfs_init_sec_file(inode, dir, file);
-	if (error) {
-		iput(inode);
-		goto out;
-	}
-
-	d_tmpfile(file, inode);
-out:
+	inode = __safec_ramfs_tmpfile_inode(dir, file, mode, &error);
+	if (inode)
+		d_tmpfile(file, inode);
 	return __safec_ramfs_finish_open_simple(file, error);
 }
 
@@ -465,8 +484,13 @@ __unsafe static struct file_system_type ramfs_fs_type = {
 	.fs_flags	= FS_USERNS_MOUNT,
 };
 
-static int __init init_ramfs_fs(void)
+__unsafe static __always_inline int __safec_init_ramfs_fs(void)
 {
 	return register_filesystem(&ramfs_fs_type);
+}
+
+static int __init init_ramfs_fs(void)
+{
+	return __safec_init_ramfs_fs();
 }
 fs_initcall(init_ramfs_fs);

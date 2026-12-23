@@ -239,6 +239,24 @@ __mempool_unown_pool(struct mempool *_Owned pool, const void *borrow)
 }
 
 __unsafe static __always_inline int
+__mempool_init_node_raw(void *pool_raw, int min_nr,
+			mempool_alloc_t *alloc_fn, mempool_free_t *free_fn,
+			void *pool_data, gfp_t gfp_mask, int node_id)
+{
+	struct mempool *pool = __unsafe_forge_single(struct mempool *, pool_raw);
+
+	return mempool_init_node(pool, min_nr, alloc_fn, free_fn, pool_data,
+				 gfp_mask, node_id);
+}
+
+__unsafe static __always_inline struct mempool *
+__mempool_unown_pool_raw(void *_Owned pool_raw, const void *borrow)
+{
+	(void)borrow;
+	return __unsafe_forge_single(struct mempool *, pool_raw);
+}
+
+__unsafe static __always_inline int
 __mempool_init_fields(struct mempool *pool, int min_nr,
 		      mempool_alloc_t *alloc_fn, mempool_free_t *free_fn,
 		      void *pool_data, gfp_t gfp_mask, int node_id)
@@ -616,16 +634,41 @@ static __always_inline void add_element(struct mempool *pool, void *element)
 		__safec_mempool_set_elem(pool, pool->curr_nr++, element);
 }
 
-static void *remove_element(struct mempool *pool)
+__unsafe static __always_inline void
+__mempool_kasan_unpoison_element(struct mempool *pool, unsigned long el_raw)
 {
-	void *__single element = __safec_mempool_get_elem(pool, --pool->curr_nr);
+	kasan_unpoison_element(pool, __unsafe_forge_single(void *, el_raw));
+}
 
-	__mempool_bug_on(pool->curr_nr < 0);
+__unsafe static __always_inline void
+__mempool_free_element_cb(struct mempool *pool, unsigned long el_raw)
+{
+	__mempool_free_cb(pool, __unsafe_forge_single(void *, el_raw));
+}
+
+__unsafe static __always_inline void
+__mempool_add_element_unsafe(struct mempool *pool, unsigned long el_raw)
+{
+	add_element(pool, __unsafe_forge_single(void *, el_raw));
+}
+
+__unsafe static __always_inline void *
+__mempool_unpoison_and_check(struct mempool *pool, int idx)
+{
+	void *__single element = __safec_mempool_get_elem(pool, idx);
+
 	kasan_unpoison_element(pool, element);
-
 	if (static_branch_unlikely(&mempool_debug_enabled))
 		check_element(pool, element);
 	return element;
+}
+
+static void *remove_element(struct mempool *pool)
+{
+	int idx = --pool->curr_nr;
+
+	__mempool_bug_on(idx < 0);
+	return __mempool_unpoison_and_check(pool, idx);
 }
 
 /**
@@ -643,7 +686,7 @@ void mempool_exit(struct mempool *pool)
 {
 	while (pool->curr_nr) {
 		void *__single element = remove_element(pool);
-		__mempool_free_cb(pool, element);
+		__mempool_free_element_cb(pool, (unsigned long)element);
 	}
 	__mempool_free_elements(pool);
 }
@@ -705,7 +748,7 @@ int mempool_init_node(struct mempool *pool, int min_nr,
 			mempool_exit(pool);
 			return -ENOMEM;
 		}
-		add_element(pool, element);
+		__mempool_add_element_unsafe(pool, (unsigned long)element);
 	}
 
 	return 0;
@@ -758,19 +801,36 @@ struct mempool *mempool_create_node_noprof(int min_nr,
 		mempool_alloc_t *alloc_fn, mempool_free_t *free_fn,
 		void *pool_data, gfp_t gfp_mask, int node_id)
 {
-	struct mempool *_Owned __safec_nullable pool;
+#ifdef __SAFE_C__
+	void *_Owned __safec_nullable pool_raw;
 
-	pool = kmalloc_node_noprof(sizeof(*pool), gfp_mask | __GFP_ZERO, node_id);
-	if (!pool)
+	pool_raw = kmalloc_node_noprof(sizeof(struct mempool),
+				       gfp_mask | __GFP_ZERO, node_id);
+	if (!pool_raw)
 		return __mempool_null_pool(pool_data);
 
-	if (mempool_init_node(pool, min_nr, alloc_fn, free_fn, pool_data,
-			      gfp_mask, node_id)) {
-		__mempool_kfree_owned_pool(pool);
+	if (__mempool_init_node_raw(pool_raw, min_nr, alloc_fn, free_fn,
+				    pool_data, gfp_mask, node_id)) {
+		__mempool_free_owned_ptr(pool_raw);
 		return __mempool_null_pool(pool_data);
 	}
 
-	return __mempool_unown_pool(pool, pool_data);
+	return __mempool_unown_pool_raw(pool_raw, pool_data);
+#else
+	struct mempool *pool;
+
+	pool = kmalloc_node_noprof(sizeof(*pool), gfp_mask | __GFP_ZERO, node_id);
+	if (!pool)
+		return NULL;
+
+	if (mempool_init_node(pool, min_nr, alloc_fn, free_fn, pool_data,
+			      gfp_mask, node_id)) {
+		kfree(pool);
+		return NULL;
+	}
+
+	return pool;
+#endif
 }
 EXPORT_SYMBOL(mempool_create_node_noprof);
 
@@ -810,7 +870,7 @@ int mempool_resize(struct mempool *pool, int new_min_nr)
 		while (new_min_nr < pool->curr_nr) {
 			element = remove_element(pool);
 			spin_unlock_irqrestore(&pool->lock, flags);
-			__mempool_free_cb(pool, element);
+			__mempool_free_element_cb(pool, (unsigned long)element);
 			spin_lock_irqsave(&pool->lock, flags);
 		}
 		pool->min_nr = new_min_nr;
@@ -851,10 +911,10 @@ int mempool_resize(struct mempool *pool, int new_min_nr)
 			goto out;
 		spin_lock_irqsave(&pool->lock, flags);
 		if (pool->curr_nr < pool->min_nr) {
-			add_element(pool, element);
+			__mempool_add_element_unsafe(pool, (unsigned long)element);
 		} else {
 			spin_unlock_irqrestore(&pool->lock, flags);
-			__mempool_free_cb(pool, element);	/* Raced */
+			__mempool_free_element_cb(pool, (unsigned long)element);	/* Raced */
 			goto out;
 		}
 	}
@@ -1044,6 +1104,12 @@ __mempool_alloc_one_from_pool(struct mempool *pool, gfp_t gfp,
 	return true;
 }
 
+__unsafe static __always_inline void *__mempool_null_elem(struct mempool *pool)
+{
+	(void)pool;
+	return __unsafe_forge_single(void *, (unsigned long)0);
+}
+
 static __always_inline void *__safec_nullable
 __mempool_box_get(struct __mempool_el_box *box)
 {
@@ -1100,6 +1166,7 @@ repeat_alloc:
 		}
 		if (gfp_mask & __GFP_DIRECT_RECLAIM)
 			goto repeat_alloc;
+		return __mempool_null_elem(pool);
 #else
 		if (!mempool_alloc_from_pool(pool, &element, 1, 0, gfp_temp)) {
 			if (gfp_temp != gfp_mask) {

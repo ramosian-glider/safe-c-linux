@@ -256,22 +256,16 @@ __unsafe static inline pte_t *__single __mremap_pt_add(pte_t *__single ptep, int
 #endif
 
 #ifdef __SAFE_C__
-static __always_inline struct vm_area_struct *
+__unsafe static __always_inline struct vm_area_struct *
 __mremap_pmc_old(const struct pagetable_move_control *pmc)
 {
-	struct vm_area_struct *vma;
-
-	__unsafe { vma = pmc->old; }
-	return vma;
+	return pmc->old;
 }
 
-static __always_inline struct vm_area_struct *
+__unsafe static __always_inline struct vm_area_struct *
 __mremap_pmc_new(const struct pagetable_move_control *pmc)
 {
-	struct vm_area_struct *vma;
-
-	__unsafe { vma = pmc->new; }
-	return vma;
+	return pmc->new;
 }
 
 static __always_inline struct vm_area_struct *__safec_nullable

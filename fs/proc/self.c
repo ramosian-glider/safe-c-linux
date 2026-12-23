@@ -71,6 +71,22 @@ static const struct inode_operations proc_self_inode_operations = {
 
 unsigned self_inum __ro_after_init;
 
+__unsafe static __always_inline int __safec_setup_self(struct dentry *self)
+{
+	struct inode *inode = new_inode(self->d_sb);
+
+	if (!inode)
+		return -ENOMEM;
+	inode->i_ino = self_inum;
+	simple_inode_init_ts(inode);
+	inode->i_mode = S_IFLNK | S_IRWXUGO;
+	inode->i_uid = GLOBAL_ROOT_UID;
+	inode->i_gid = GLOBAL_ROOT_GID;
+	proc_self_set_iops(inode, &proc_self_inode_operations);
+	d_make_persistent(self, inode);
+	return 0;
+}
+
 int proc_setup_self(struct super_block *s)
 {
 	struct dentry *__safec_nullable root = proc_self_sb_root(s);
@@ -81,17 +97,7 @@ int proc_setup_self(struct super_block *s)
 		return -EINVAL;
 	self = d_alloc_name(root, "self");
 	if (self) {
-		struct inode *inode = new_inode(s);
-		if (inode) {
-			inode->i_ino = self_inum;
-			simple_inode_init_ts(inode);
-			inode->i_mode = S_IFLNK | S_IRWXUGO;
-			inode->i_uid = GLOBAL_ROOT_UID;
-			inode->i_gid = GLOBAL_ROOT_GID;
-			proc_self_set_iops(inode, &proc_self_inode_operations);
-			d_make_persistent(self, inode);
-			ret = 0;
-		}
+		ret = __safec_setup_self(self);
 		dput(self);
 	}
 

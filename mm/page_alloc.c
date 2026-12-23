@@ -1383,18 +1383,33 @@ static inline bool pcp_allowed_order(unsigned int order)
  * Set up the metadata on head page and tail pages.
  * Caller must set PG_head before this.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pa_prep_compound_tail_wrap(struct page *head, int i, unsigned int order)
+{
+	struct page *__bidi_indexable pages = __pa_forge_pages(head, 1UL << order);
+
+	prep_compound_tail(&pages[i], head, order);
+}
+
+__unsafe static __always_inline void
+__pa_bad_page_reason(struct page *page, unsigned long expected);
+#endif
+
 void __prep_compound_page(struct page *page, unsigned int order)
 {
 	int i;
 	int nr_pages = 1 << order;
-#ifdef __SAFE_C__
-	struct page *__bidi_indexable pages = __pa_forge_pages(page, nr_pages);
-#else
+#ifndef __SAFE_C__
 	struct page *pages = page;
 #endif
 
 	for (i = 1; i < nr_pages; i++)
+#ifdef __SAFE_C__
+		__pa_prep_compound_tail_wrap(page, i, order);
+#else
 		prep_compound_tail(&pages[i], page, order);
+#endif
 
 	prep_compound_head(page, order);
 }
@@ -1818,13 +1833,25 @@ page_bad_reason(struct page *page, unsigned long flags)
 	return bad_reason;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pa_bad_page_reason(struct page *page, unsigned long expected)
+{
+	bad_page(page, page_bad_reason(page, expected));
+}
+#endif
+
 static inline bool free_page_is_bad(struct page *page)
 {
 	if (likely(page_expected_state(page, PAGE_FLAGS_CHECK_AT_FREE)))
 		return false;
 
 	/* Something has gone sideways, find it */
+#ifdef __SAFE_C__
+	__pa_bad_page_reason(page, PAGE_FLAGS_CHECK_AT_FREE);
+#else
 	bad_page(page, page_bad_reason(page, PAGE_FLAGS_CHECK_AT_FREE));
+#endif
 	return true;
 }
 
@@ -1833,9 +1860,10 @@ static inline bool is_check_pages_enabled(void)
 	return static_branch_unlikely(&check_pages_enabled);
 }
 
-static int free_tail_page_prepare(struct page *head_page, struct page *page)
+__unsafe static int free_tail_page_prepare(struct page *head_page, unsigned int idx)
 {
 	struct folio *folio = __pa_unsafe_page_to_folio(head_page);
+	struct page *page = head_page;
 	int ret = 1;
 
 	/*
@@ -1848,17 +1876,21 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 		ret = 0;
 		goto out;
 	}
-	switch (page - head_page) {
+	page = __pa_forge_pages(head_page, idx + 1) + idx;
+	switch (idx) {
 	case 1:
 		/* the first tail page: these may be in place of ->mapping */
 		if (unlikely(folio_large_mapcount(folio))) {
 			bad_page(page, "nonzero large_mapcount");
 			goto out;
 		}
-		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT) &&
-		    unlikely(atomic_read(&folio->_nr_pages_mapped))) {
-			bad_page(page, "nonzero nr_pages_mapped");
-			goto out;
+		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT)) {
+			int mapped;
+			__unsafe { mapped = atomic_read(&folio->_nr_pages_mapped); }
+			if (unlikely(mapped)) {
+				bad_page(page, "nonzero nr_pages_mapped");
+				goto out;
+			}
 		}
 		if (IS_ENABLED(CONFIG_MM_ID)) {
 			if (unlikely(folio->_mm_id_mapcount[0] != -1)) {
@@ -1871,11 +1903,16 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 			}
 		}
 		if (IS_ENABLED(CONFIG_64BIT)) {
-			if (unlikely(atomic_read(&folio->_entire_mapcount) + 1)) {
+			int em, pc;
+			__unsafe {
+				em = atomic_read(&folio->_entire_mapcount);
+				pc = atomic_read(&folio->_pincount);
+			}
+			if (unlikely(em + 1)) {
 				bad_page(page, "nonzero entire_mapcount");
 				goto out;
 			}
-			if (unlikely(atomic_read(&folio->_pincount))) {
+			if (unlikely(pc)) {
 				bad_page(page, "nonzero pincount");
 				goto out;
 			}
@@ -1888,11 +1925,16 @@ static int free_tail_page_prepare(struct page *head_page, struct page *page)
 			goto out;
 		}
 		if (!IS_ENABLED(CONFIG_64BIT)) {
-			if (unlikely(atomic_read(&folio->_entire_mapcount) + 1)) {
+			int em, pc;
+			__unsafe {
+				em = atomic_read(&folio->_entire_mapcount);
+				pc = atomic_read(&folio->_pincount);
+			}
+			if (unlikely(em + 1)) {
 				bad_page(page, "nonzero entire_mapcount");
 				goto out;
 			}
-			if (unlikely(atomic_read(&folio->_pincount))) {
+			if (unlikely(pc)) {
 				bad_page(page, "nonzero pincount");
 				goto out;
 			}
@@ -2091,6 +2133,7 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 	if (memcg_kmem_online() && PageMemcgKmem(page))
 		__memcg_kmem_uncharge_page(page, order);
 
+	folio = page_folio(page);
 	/*
 	 * In rare cases, when truncation or holepunching raced with
 	 * munlock after VM_LOCKED was cleared, Mlocked may still be
@@ -2144,8 +2187,11 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 		for (i = 1; i < (1 << order); i++) {
 			struct page *tail_page = &pages[i];
 
-			if (compound)
-				bad += free_tail_page_prepare(page, tail_page);
+	if (compound) {
+		bad += free_tail_page_prepare(page, i);
+		pages = __pa_forge_pages(page, 1UL << order);
+		tail_page = &pages[i];
+	}
 			if (is_check_pages_enabled()) {
 				if (free_page_is_bad(tail_page)) {
 					bad++;
@@ -2161,7 +2207,8 @@ static __always_inline bool __free_pages_prepare(struct page *page,
 			tail_page->flags.f &= ~PAGE_FLAGS_CHECK_AT_PREP;
 		}
 	}
-	if (folio_test_anon(folio)) {
+	if (folio_test_anon(page_folio(page))) {
+		folio = page_folio(page);
 		mod_mthp_stat(order, MTHP_STAT_NR_ANON, -1);
 		__pa_set_folio_mapping(folio, NULL);
 	}
@@ -2391,8 +2438,10 @@ static void __free_pages_ok(struct page *page, unsigned int order,
 	unsigned long pfn = page_to_pfn(page);
 	struct zone *zone = page_zone(page);
 
-	if (__free_pages_prepare(page, order, fpi_flags))
+	if (__free_pages_prepare(page, order, fpi_flags)) {
+		zone = page_zone(page);
 		__pa_free_one_page(zone, page, pfn, order, fpi_flags);
+	}
 }
 
 void __meminit __free_pages_core(struct page *page, unsigned int order,
@@ -2599,8 +2648,12 @@ static void check_new_page_bad(struct page *page)
 		return;
 	}
 
+#ifdef __SAFE_C__
+	__pa_bad_page_reason(page, PAGE_FLAGS_CHECK_AT_PREP);
+#else
 	bad_page(page,
 		 page_bad_reason(page, PAGE_FLAGS_CHECK_AT_PREP));
+#endif
 }
 
 /*
@@ -3917,6 +3970,32 @@ void free_frozen_pages_nolock(struct page *page, unsigned int order)
 /*
  * Free a batch of folios
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__pa_folio_zone_eq(struct folio *folio, struct zone *_Unchecked __safec_nullable locked_zone)
+{
+	return __pa_zone_eq_u(folio_zone(folio), locked_zone);
+}
+
+__unsafe static __always_inline bool
+__pa_free_frozen_page_commit_folio(struct folio *folio,
+				   struct per_cpu_pages *_Unchecked pcp,
+				   int migratetype, unsigned int order)
+{
+	return __pa_free_frozen_page_commit(folio_zone(folio), pcp,
+					     __pa_folio_page(folio, 0),
+					     migratetype, order, FPI_NONE);
+}
+
+__unsafe static __always_inline void
+__pa_free_isolated_folio(struct folio *folio, unsigned long pfn,
+			 unsigned int order)
+{
+	__pa_free_one_page(folio_zone(folio), __pa_folio_page(folio, 0),
+			   pfn, order, FPI_NONE);
+}
+#endif
+
 void free_unref_folios(struct folio_batch *folios)
 {
 	struct per_cpu_pages *_Unchecked pcp = NULL;
@@ -3937,8 +4016,9 @@ void free_unref_folios(struct folio_batch *folios)
 		 * allocator.
 		 */
 		if (!pcp_allowed_order(order)) {
-			__pa_free_one_page(folio_zone(folio),
-					   __pa_folio_page(folio, 0), pfn, order,
+			struct page *p0 = __pa_folio_page(folio, 0);
+
+			__pa_free_one_page(page_zone(p0), p0, pfn, order,
 					   FPI_NONE);
 			continue;
 		}
@@ -3951,18 +4031,24 @@ void free_unref_folios(struct folio_batch *folios)
 
 	for (i = 0; i < folios->nr; i++) {
 		struct folio *__single folio = folios->folios[i];
-		struct zone *zone = folio_zone(folio);
+		struct zone *zone;
 		unsigned long pfn = folio_pfn(folio);
 		unsigned int order = __pa_folio_private_ulong(folio);
 		int migratetype;
 
 		__pa_clear_folio_private(folio);
+		zone = folio_zone(folio);
 		migratetype = get_pfnblock_migratetype(__pa_folio_page(folio, 0),
 						       pfn);
 
 		/* Different zone requires a different pcp lock */
+#ifdef __SAFE_C__
+		if (!pcp || !__pa_folio_zone_eq(folio, locked_zone) ||
+		    is_migrate_isolate(migratetype)) {
+#else
 		if (!pcp || !__pa_zone_eq_u(zone, locked_zone) ||
 		    is_migrate_isolate(migratetype)) {
+#endif
 			if (pcp) {
 				__pa_pcp_spin_unlock_u(pcp);
 				locked_zone = NULL;
@@ -3974,9 +4060,13 @@ void free_unref_folios(struct folio_batch *folios)
 			 * allocator, see comment in free_frozen_pages.
 			 */
 			if (is_migrate_isolate(migratetype)) {
+#ifdef __SAFE_C__
+				__pa_free_isolated_folio(folio, pfn, order);
+#else
 				__pa_free_one_page(zone,
 						   __pa_folio_page(folio, 0),
 						   pfn, order, FPI_NONE);
+#endif
 				continue;
 			}
 
@@ -3984,14 +4074,18 @@ void free_unref_folios(struct folio_batch *folios)
 			 * trylock is necessary as folios may be getting freed
 			 * from IRQ or SoftIRQ context after an IO completion.
 			 */
-			pcp = __pa_pcp_spin_trylock_u(zone);
+			pcp = __pa_pcp_spin_trylock_u(folio_zone(folio));
 			if (unlikely(!pcp)) {
+#ifdef __SAFE_C__
+				__pa_free_isolated_folio(folio, pfn, order);
+#else
 				__pa_free_one_page(zone,
 						   __pa_folio_page(folio, 0),
 						   pfn, order, FPI_NONE);
+#endif
 				continue;
 			}
-			locked_zone = zone;
+			locked_zone = folio_zone(folio);
 		}
 
 		/*
@@ -4002,9 +4096,14 @@ void free_unref_folios(struct folio_batch *folios)
 			migratetype = MIGRATE_MOVABLE;
 
 		trace_mm_page_free_batched(__pa_folio_page(folio, 0));
-		if (!__pa_free_frozen_page_commit(zone, pcp,
+#ifdef __SAFE_C__
+		if (!__pa_free_frozen_page_commit_folio(folio, pcp,
+							migratetype, order)) {
+#else
+		if (!__pa_free_frozen_page_commit(folio_zone(folio), pcp,
 						  __pa_folio_page(folio, 0),
 						  migratetype, order, FPI_NONE)) {
+#endif
 			pcp = NULL;
 			locked_zone = NULL;
 		}
@@ -4088,7 +4187,7 @@ int __isolate_free_page(struct page *page, unsigned int order)
 			 * with others)
 			 */
 			if (migratetype_is_mergeable(mt))
-				__pa_move_freepages_block(zone, p, mt,
+				__pa_move_freepages_block(page_zone(p), p, mt,
 							  MIGRATE_MOVABLE);
 		}
 	}
@@ -5994,9 +6093,16 @@ retry:
 	 * infinite retries. No "goto retry;" can be placed above this check
 	 * unless it can execute just once.
 	 */
+#ifdef __SAFE_C__
+	if (check_retry_cpuset(cpuset_mems_cookie, ac))
+		goto restart;
+	if (check_retry_zonelist(zonelist_iter_cookie))
+		goto restart;
+#else
 	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
 	    check_retry_zonelist(zonelist_iter_cookie))
 		goto restart;
+#endif
 
 	if (should_reclaim_retry(gfp_mask, order, ac, alloc_flags,
 				 did_some_progress > 0, &no_progress_loops))
@@ -6029,9 +6135,16 @@ retry:
 	 * Deal with possible cpuset update races or zonelist updates to avoid
 	 * a unnecessary OOM kill.
 	 */
+#ifdef __SAFE_C__
+	if (check_retry_cpuset(cpuset_mems_cookie, ac))
+		goto restart;
+	if (check_retry_zonelist(zonelist_iter_cookie))
+		goto restart;
+#else
 	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
 	    check_retry_zonelist(zonelist_iter_cookie))
 		goto restart;
+#endif
 
 	/* Reclaim has failed us, start killing things */
 	page = __alloc_pages_may_oom(gfp_mask, order, ac, &did_some_progress);
@@ -6055,9 +6168,17 @@ nopage:
 	 * Deal with possible cpuset update races or zonelist updates to avoid
 	 * a unnecessary OOM kill.
 	 */
+#ifdef __SAFE_C__
+	if (check_retry_cpuset(cpuset_mems_cookie, ac))
+		goto restart;
+	if (check_retry_zonelist(zonelist_iter_cookie))
+		goto restart;
+	page = NULL;
+#else
 	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
 	    check_retry_zonelist(zonelist_iter_cookie))
 		goto restart;
+#endif
 
 	/*
 	 * Make sure that __GFP_NOFAIL request doesn't leak out and make sure
@@ -6559,6 +6680,16 @@ unsigned long get_zeroed_page_noprof(gfp_t gfp_mask)
 }
 EXPORT_SYMBOL(get_zeroed_page_noprof);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pa_pgalloc_tag_sub_pages_raw(unsigned long tag_raw, unsigned int nr)
+{
+	if (tag_raw)
+		pgalloc_tag_sub_pages(
+			__unsafe_forge_single(struct alloc_tag *, tag_raw), nr);
+}
+#endif
+
 static void ___free_pages(struct page *page, unsigned int order,
 			  fpi_t fpi_flags)
 {
@@ -6566,12 +6697,19 @@ static void ___free_pages(struct page *page, unsigned int order,
 	int head = PageHead(page);
 	/* get alloc tag in case the page is released by others */
 	struct alloc_tag *tag = pgalloc_tag_get(page);
+#ifdef __SAFE_C__
+	unsigned long tag_raw = (unsigned long)tag;
+#endif
 
 	if (put_page_testzero(page))
 		__free_frozen_pages(page, order, fpi_flags);
 	else if (!head) {
+#ifdef __SAFE_C__
+		__pa_pgalloc_tag_sub_pages_raw(tag_raw, (1 << order) - 1);
+#else
 		if (tag)
 			pgalloc_tag_sub_pages(tag, (1 << order) - 1);
+#endif
 #ifdef __SAFE_C__
 		struct page *__bidi_indexable pages =
 			__pa_forge_pages(page, 1UL << order);
@@ -6645,6 +6783,27 @@ void free_pages(unsigned long addr, unsigned int order)
 
 EXPORT_SYMBOL(free_pages);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__pa_set_pages_refcounted(struct page *__bidi_indexable pages, unsigned long nr)
+{
+	unsigned long i;
+
+	for (i = nr - 1; i > 0; i--)
+		set_page_refcounted(&pages[i]);
+}
+
+__unsafe static __always_inline void
+__pa_free_pages_ok_range(struct page *__bidi_indexable pages,
+			 unsigned int order, unsigned long nr)
+{
+	unsigned long i;
+
+	for (i = nr; i < (1UL << order); i++)
+		__free_pages_ok(&pages[i], 0, FPI_TO_TAIL);
+}
+#endif
+
 static void __pa_split_alloc_exact(unsigned long addr, unsigned int order,
 				   size_t size)
 {
@@ -6659,11 +6818,19 @@ static void __pa_split_alloc_exact(unsigned long addr, unsigned int order,
 	unsigned long i;
 
 	__split_page(page, order);
+#ifdef __SAFE_C__
+	__pa_set_pages_refcounted(pages, nr);
+#else
 	for (i = nr - 1; i > 0; i--)
 		set_page_refcounted(&pages[i]);
+#endif
 
+#ifdef __SAFE_C__
+	__pa_free_pages_ok_range(pages, order, nr);
+#else
 	for (i = nr; i < (1UL << order); i++)
 		__free_pages_ok(&pages[i], 0, FPI_TO_TAIL);
+#endif
 }
 
 /**
@@ -7111,10 +7278,15 @@ static void __build_all_zonelists(pg_data_t *__safec_nullable self)
 	write_sequnlock_irqrestore(&zonelist_update_seq, flags);
 }
 
-__unsafe static void __init __pa_init_boot_pageset_cpu(int cpu)
+__unsafe static __always_inline void __pa_init_boot_pageset_cpu_impl(int cpu)
 {
 	per_cpu_pages_init(&per_cpu(boot_pageset, cpu),
 			   &per_cpu(boot_zonestats, cpu));
+}
+
+static void __init __pa_init_boot_pageset_cpu(int cpu)
+{
+	__pa_init_boot_pageset_cpu_impl(cpu);
 }
 
 static noinline void __init

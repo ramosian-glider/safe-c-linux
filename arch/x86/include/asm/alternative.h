@@ -263,7 +263,7 @@ static __always_inline bool cpu_wants_rethunk_at(void *addr)
 
 /* Macro for creating assembler functions avoiding any C magic. */
 #define DEFINE_ASM_FUNC(func, instr, sec)		\
-	asm (".pushsection " #sec ", \"ax\"\n"		\
+	__unsafe asm (".pushsection " #sec ", \"ax\"\n"		\
 	     ".global " #func "\n\t"			\
 	     ".type " #func ", @function\n\t"		\
 	     ASM_FUNC_ALIGN "\n"			\

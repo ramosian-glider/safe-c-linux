@@ -204,14 +204,11 @@ static inline void arch_thread_struct_whitelist(unsigned long *offset,
 
 #ifdef CONFIG_VMAP_STACK
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {
 	return __unsafe_forge_single(struct vm_struct *__safec_nullable,
 				     t->stack_vm_area);
 }
-#pragma clang diagnostic pop
 #else
 static inline struct vm_struct *__safec_nullable task_stack_vm_area(const struct task_struct *t)
 {

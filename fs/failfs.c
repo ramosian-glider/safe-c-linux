@@ -177,7 +177,7 @@ __unsafe static struct file_system_type failfs_fs_type = {
 	.kill_sb		= kill_anon_super,
 };
 
-__unsafe static __always_inline void __init __safec_failfs_mount_init(void)
+__unsafe static __always_inline void __safec_failfs_mount_init(void)
 {
 	struct vfsmount *mnt;
 

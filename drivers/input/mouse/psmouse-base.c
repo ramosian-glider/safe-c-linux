@@ -121,7 +121,7 @@ PSMOUSE_DEFINE_ATTR(resync_time, S_IWUSR | S_IRUGO,
 			psmouse_show_resync_time, psmouse_set_resync_time);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[6];
+	const struct attribute *_Unchecked __safec_nullable attrs[6];
 } psmouse_dev_attrs_box = {
 	.attrs = {
 		&psmouse_attr_protocol.dattr.attr,
@@ -137,7 +137,7 @@ static const struct attribute_group psmouse_dev_group = {
 	.attrs_const = psmouse_dev_attrs_box.attrs,
 };
 
-static const struct attribute_group *const psmouse_dev_groups[] = {
+static const struct attribute_group *__safec_nullable const psmouse_dev_groups[] = {
 	&psmouse_dev_group,
 	NULL,
 };

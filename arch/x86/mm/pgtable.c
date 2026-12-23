@@ -256,10 +256,6 @@ __safec_init_pmd_vec(struct pgtable_pmd_vec *vec, void *pmds, int count)
 }
 #endif
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline pmd_t *__safec_nullable
 pgtable_vec_get(const struct pgtable_pmd_vec *vec, int i)
 {
@@ -276,9 +272,6 @@ pgtable_vec_set(struct pgtable_pmd_vec *vec, int i, pmd_t *__safec_nullable pmd)
 {
 	((pmd_t *__safec_nullable *)(void *)vec->pmds_addr)[i] = pmd;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static void free_pmds(struct mm_struct *mm, struct pgtable_pmd_vec *vec)
 {
@@ -472,8 +465,6 @@ static inline void _pgd_free(struct mm_struct *mm, pgd_t *pgd)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe
 #endif
 pgd_t *__safec_nullable pgd_alloc(struct mm_struct *mm)
@@ -537,9 +528,6 @@ out_free_pgd:
 out:
 	return NULL;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 void pgd_free(struct mm_struct *mm, pgd_t *pgd)
 {

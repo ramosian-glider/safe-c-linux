@@ -59,10 +59,10 @@ vt_vc_deallocate(unsigned int vc_num)
 	return vc_deallocate(vc_num);
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 vt_tty_port_put_vc(struct vc_data *_Unchecked vc)
 {
-	__unsafe { tty_port_put(&vc->port); }
+	tty_port_put(&vc->port);
 }
 
 __unsafe static __always_inline void

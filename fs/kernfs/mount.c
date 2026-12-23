@@ -447,8 +447,7 @@ __safec_dentry_from_kn(struct kernfs_node *kn, struct dentry *dentry)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_walk_dentry_ancestors(struct kernfs_node *kn, struct super_block *sb,
-			      struct dentry *dentry)
+__safec_walk_dentry_ancestors(struct kernfs_node *kn, struct dentry *dentry)
 {
 	struct kernfs_root *root = kernfs_root(kn);
 	struct kernfs_node *__safec_nullable knparent;
@@ -523,7 +522,7 @@ struct dentry *kernfs_node_dentry(struct kernfs_node *kn,
 	if (WARN_ON_ONCE(!(root->flags & KERNFS_ROOT_INVARIANT_PARENT)))
 		return __safec_kn_dentry_err(kn, -EINVAL);
 
-	return __safec_walk_dentry_ancestors(kn, sb, dentry);
+	return __safec_walk_dentry_ancestors(kn, dentry);
 }
 
 __unsafe static __always_inline void
@@ -561,8 +560,10 @@ __safec_info_root_kn(struct super_block *sb)
 }
 
 __unsafe static __always_inline void
-__safec_sb_set_root(struct super_block *sb, struct dentry *root)
+__safec_sb_set_root(struct dentry *root)
 {
+	struct super_block *sb = root->d_sb;
+
 	sb->s_root = root;
 	set_default_d_op(sb, &kernfs_dops);
 }
@@ -614,7 +615,7 @@ static int kernfs_fill_super(struct super_block *sb, struct kernfs_fs_context *k
 			 (const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
-	__safec_sb_set_root(sb, root);
+	__safec_sb_set_root(root);
 	return 0;
 }
 
@@ -876,9 +877,9 @@ static void __init kernfs_mutex_init(void)
 	}
 }
 
-__unsafe static void __init kernfs_lock_init(void)
+__unsafe static __always_inline void kernfs_lock_init(void)
 {
-	kernfs_locks = kmalloc(sizeof(*kernfs_locks), GFP_KERNEL);
+	kernfs_locks = kzalloc(sizeof(*kernfs_locks), GFP_KERNEL);
 	WARN_ON(!kernfs_locks);
 
 	kernfs_mutex_init();

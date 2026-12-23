@@ -1363,7 +1363,7 @@ static const struct xattr_handler pidfs_trusted_xattr_handler = {
 	.set	= pidfs_xattr_set,
 };
 
-static const struct xattr_handler *const pidfs_xattr_handlers[] = {
+static const struct xattr_handler *__safec_nullable const pidfs_xattr_handlers[] = {
 	&pidfs_trusted_xattr_handler,
 	NULL
 };

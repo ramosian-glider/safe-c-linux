@@ -65,8 +65,10 @@ proc_sb_set_fs_info(struct super_block *s, struct proc_fs_info *_Owned fs_info)
 }
 
 __unsafe static __always_inline int
-proc_sb_make_root(struct super_block *s, struct inode *root_inode)
+proc_sb_make_root(struct inode *root_inode)
 {
+	struct super_block *s = root_inode->i_sb;
+
 	s->s_root = d_make_root(root_inode);
 	return s->s_root ? 0 : -ENOMEM;
 }
@@ -100,9 +102,15 @@ proc_path_dentry(const struct path *path)
 }
 
 __unsafe static __always_inline void
-proc_generic_fillattr(u32 request_mask, struct dentry *dentry, struct kstat *stat)
+proc_generic_fillattr(u32 request_mask, const struct dentry *dentry, struct kstat *stat)
 {
 	generic_fillattr(&nop_mnt_idmap, request_mask, d_inode(dentry), stat);
+}
+
+__unsafe static __always_inline struct inode *__safec_nullable
+__safec_proc_get_root_inode(struct super_block *s)
+{
+	return proc_get_inode(s, &proc_root);
 }
 
 __unsafe static __always_inline int
@@ -485,13 +493,13 @@ static int proc_fill_super(struct super_block *s, struct fs_context *fc)
 	proc_sb_set_fs_info(s, fs_info);
 
 	proc_pde_get_root();
-	root_inode = proc_get_inode(s, &proc_root);
+	root_inode = __safec_proc_get_root_inode(s);
 	if (!root_inode) {
 		pr_err("proc_fill_super: get root inode failed\n");
 		return -ENOMEM;
 	}
 
-	if (proc_sb_make_root(s, root_inode)) {
+	if (proc_sb_make_root(root_inode)) {
 		pr_err("proc_fill_super: allocate dentry failed\n");
 		return -ENOMEM;
 	}
@@ -542,13 +550,19 @@ static int proc_init_fs_context(struct fs_context *fc)
 	return 0;
 }
 
-static void proc_kill_sb(struct super_block *sb)
+__unsafe static __always_inline void
+__safec_proc_kill_sb(struct super_block *sb)
 {
 	struct proc_fs_info *fs_info = proc_sb_info(sb);
 
 	kill_anon_super(sb);
 	if (fs_info)
 		proc_sb_free_fs_info_rcu(fs_info);
+}
+
+static void proc_kill_sb(struct super_block *sb)
+{
+	__safec_proc_kill_sb(sb);
 }
 
 __unsafe static struct file_system_type proc_fs_type = {
@@ -558,6 +572,12 @@ __unsafe static struct file_system_type proc_fs_type = {
 	.kill_sb		= proc_kill_sb,
 	.fs_flags		= FS_USERNS_MOUNT | FS_USERNS_MOUNT_RESTRICTED | FS_DISALLOW_NOTIFY_PERM,
 };
+
+__unsafe static __always_inline void
+__safec_proc_register_fs(void)
+{
+	register_filesystem(&proc_fs_type);
+}
 
 void __init proc_root_init(void)
 {
@@ -601,7 +621,7 @@ void __init proc_root_init(void)
 	 * to open /proc files exist at this point but register last
 	 * anyway.
 	 */
-	register_filesystem(&proc_fs_type);
+	__safec_proc_register_fs();
 }
 
 static int proc_root_getattr(const struct mnt_idmap *idmap,

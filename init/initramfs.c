@@ -172,7 +172,7 @@ static void __init error(char *x)
 		message = x;
 }
 
-__unsafe static void __init initramfs_err(const char *msg)
+__unsafe static __always_inline void initramfs_err(const char *msg)
 {
 	if (!message)
 		message = __unsafe_forge_single(char *, msg);
@@ -202,7 +202,7 @@ static inline int hash(int major, int minor, int ino)
 	return tmp & 31;
 }
 
-__unsafe static const char __init *__safec_null_terminated __safec_nullable
+__unsafe static __always_inline const char *__safec_null_terminated __safec_nullable
 find_link(int major, int minor, int ino, umode_t mode,
 	  const char *__safec_sized_by(nlen) name, size_t nlen)
 {
@@ -266,7 +266,7 @@ find_link(int major, int minor, int ino, umode_t mode,
 #endif
 }
 
-__unsafe static void __init free_hash(void)
+__unsafe static __always_inline void free_hash(void)
 {
 	int i;
 
@@ -286,7 +286,7 @@ __unsafe static void __init free_hash(void)
 
 #ifdef CONFIG_INITRAMFS_PRESERVE_MTIME
 #ifdef __SAFE_C__
-__unsafe static void __init do_utime(const char *__null_terminated filename, time64_t mtime)
+__unsafe static __always_inline void do_utime(const char *__null_terminated filename, time64_t mtime)
 {
 	struct timespec64 t[2] = { { .tv_sec = mtime }, { .tv_sec = mtime } };
 
@@ -314,8 +314,8 @@ struct dir_entry {
 	char name[] __safec_counted_by(nlen);
 };
 
-__unsafe static void __init dir_add(const char *__safec_sized_by(nlen) name,
-				   size_t nlen, time64_t mtime)
+__unsafe static __always_inline void dir_add(const char *__safec_sized_by(nlen) name,
+					     size_t nlen, time64_t mtime)
 {
 	struct dir_entry *de;
 
@@ -337,7 +337,7 @@ __unsafe static void __init dir_add(const char *__safec_sized_by(nlen) name,
 	list_add(&de->list, &dir_list);
 }
 
-__unsafe static void __init dir_utime(void)
+__unsafe static __always_inline void dir_utime(void)
 {
 	struct dir_entry *de, *tmp;
 	list_for_each_entry_safe(de, tmp, &dir_list, list) {
@@ -944,19 +944,19 @@ struct safec_ramfs_bufs {
 };
 
 #ifdef __SAFE_C__
-__unsafe static struct safec_ramfs_bufs *__safec_nullable _Owned __init
+__unsafe static __always_inline struct safec_ramfs_bufs *__safec_nullable _Owned
 safec_alloc_ramfs_bufs(void)
 {
 	return kmalloc_obj(struct safec_ramfs_bufs);
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 safec_free_ramfs_bufs(struct safec_ramfs_bufs *_Owned bufs)
 {
 	kfree(bufs);
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 safec_decompress_step(const char *__safec_sized_by(len) buf, unsigned long len)
 {
 	const char *cname_tmp = "";
@@ -1221,7 +1221,7 @@ static void __init populate_initrd_image(char *err)
 #endif /* CONFIG_BLK_DEV_RAM */
 
 #ifdef __SAFE_C__
-__unsafe static char *__safec_nullable _Static __init safec_unpack_builtin_initramfs(void)
+__unsafe static __always_inline char *__safec_nullable _Static safec_unpack_builtin_initramfs(void)
 {
 	return unpack_to_rootfs(__unsafe_forge_single(char *, __initramfs_start),
 				__initramfs_size);
@@ -1273,7 +1273,7 @@ static void __init unpack_initramfs(async_cookie_t cookie)
 }
 
 #ifdef __SAFE_C__
-__unsafe static void __init safec_unpack_with_init_fs(async_cookie_t cookie)
+__unsafe static __always_inline void safec_unpack_with_init_fs(async_cookie_t cookie)
 {
 	scoped_with_init_fs() {
 		unpack_initramfs(cookie);
@@ -1281,7 +1281,7 @@ __unsafe static void __init safec_unpack_with_init_fs(async_cookie_t cookie)
 	}
 }
 
-__unsafe static void __init safec_retain_initrd_sysfs(void)
+__unsafe static __always_inline void safec_retain_initrd_sysfs(void)
 {
 	bin_attr_initrd.size = initrd_end - initrd_start;
 	bin_attr_initrd.private = __unsafe_forge_single(void *, initrd_start);

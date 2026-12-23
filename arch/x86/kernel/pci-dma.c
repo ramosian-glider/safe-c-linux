@@ -25,9 +25,9 @@ struct safec_dma_ops_box {
 	const struct dma_map_ops *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_dma_ops_box __safec_dma_ops_box;
-__asm__(".globl dma_ops\n\t.set dma_ops, __safec_dma_ops_box");
+__unsafe __asm__(".globl dma_ops\n\t.set dma_ops, __safec_dma_ops_box");
 __ADDRESSABLE(__safec_dma_ops_box)
-asm(__stringify(___EXPORT_SYMBOL(dma_ops, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(dma_ops, "", "")));
 #define dma_ops (__safec_dma_ops_box.ptr)
 #else
 const struct dma_map_ops *__safec_nullable dma_ops;

@@ -157,23 +157,23 @@ pt_ctx_aux_buf(struct pt *_Unchecked pt, struct perf_event *__safec_nullable eve
 	return event ? perf_aux_output_begin(&pt->handle, event) : perf_get_aux(&pt->handle);
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 pt_ctx_aux_end(struct pt *_Unchecked pt, unsigned long size)
 {
-	__unsafe { perf_aux_output_end(&pt->handle, size); }
+	perf_aux_output_end(&pt->handle, size);
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 pt_ctx_aux_flag(struct pt *_Unchecked pt, u64 flag)
 {
-	__unsafe { perf_aux_output_flag(&pt->handle, flag); }
+	perf_aux_output_flag(&pt->handle, flag);
 }
 
-static __always_inline long
+__unsafe static __always_inline long
 pt_ctx_aux_copy(struct pt *_Unchecked pt, struct perf_output_handle *handle,
 		unsigned long from, unsigned long to)
 {
-	__unsafe { return perf_output_copy_aux(&pt->handle, handle, from, to); }
+	return perf_output_copy_aux(&pt->handle, handle, from, to);
 }
 
 __unsafe static __always_inline u32
@@ -379,7 +379,7 @@ PMU_FORMAT_ATTR(cyc_thresh,	"config:19-22"	);
 PMU_FORMAT_ATTR(psb_period,	"config:24-27"	);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[15];
+	struct attribute *_Unchecked __safec_nullable attrs[15];
 } pt_formats_attr = {
 	{
 		&format_attr_pt.attr,
@@ -431,7 +431,7 @@ __unsafe PMU_EVENT_ATTR(tsc_art_ratio, timing_attr_tsc_art_ratio, 1,
 	       pt_timing_attr_show);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[3];
+	struct attribute *_Unchecked __safec_nullable attrs[3];
 } pt_timing_attr = {
 	{
 		&timing_attr_max_nonturbo_ratio.attr.attr,
@@ -445,7 +445,7 @@ __unsafe static struct attribute_group pt_timing_group = {
 };
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[4];
+	const struct attribute_group *_Unchecked __safec_nullable groups[4];
 } pt_attr_groups = {
 	{
 		&pt_cap_group,
@@ -455,7 +455,7 @@ __unsafe static struct {
 	}
 };
 
-__unsafe static int __init pt_init_cap_group(void)
+__unsafe static __always_inline int __safec_pt_init_cap_group(void)
 {
 	struct dev_ext_attribute *__bidi_indexable de_attrs = NULL;
 	struct attribute *__single *__bidi_indexable attrs;
@@ -491,6 +491,11 @@ __unsafe static int __init pt_init_cap_group(void)
 
 	pt_cap_group.attrs = attrs;
 	return 0;
+}
+
+static int __init pt_init_cap_group(void)
+{
+	return __safec_pt_init_cap_group();
 }
 
 static int __init pt_pmu_hw_init(void)
@@ -691,7 +696,10 @@ static void pt_config_start(struct perf_event *event)
 	struct pt *_Unchecked pt = pt_this_cpu_ctx();
 	u64 ctl = event->hw.aux_config;
 
-	if (READ_ONCE(event->hw.aux_paused))
+	int paused;
+
+	__unsafe { paused = READ_ONCE(event->hw.aux_paused); }
+	if (paused)
 		return;
 
 	ctl |= RTIT_CTL_TRACEEN;
@@ -700,7 +708,7 @@ static void pt_config_start(struct perf_event *event)
 	else
 		wrmsrq(MSR_IA32_RTIT_CTL, ctl);
 
-	WRITE_ONCE(event->hw.aux_config, ctl);
+	__unsafe { WRITE_ONCE(event->hw.aux_config, ctl); }
 }
 
 /* Address ranges and their corresponding msr configuration registers */
@@ -845,7 +853,9 @@ static void pt_config(struct perf_event *event)
 static void pt_config_stop(struct perf_event *event)
 {
 	struct pt *_Unchecked pt = pt_this_cpu_ctx();
-	u64 ctl = READ_ONCE(event->hw.aux_config);
+	u64 ctl;
+
+	__unsafe { ctl = READ_ONCE(event->hw.aux_config); }
 
 	/* may be already stopped by a PMI */
 	if (!(ctl & RTIT_CTL_TRACEEN))
@@ -855,7 +865,7 @@ static void pt_config_stop(struct perf_event *event)
 	if (!pt_ctx_vmx_on(pt))
 		wrmsrq(MSR_IA32_RTIT_CTL, ctl);
 
-	WRITE_ONCE(event->hw.aux_config, ctl);
+	__unsafe { WRITE_ONCE(event->hw.aux_config, ctl); }
 
 	/*
 	 * A wrmsr that disables trace generation serializes other PT
@@ -1940,6 +1950,11 @@ void intel_pt_handle_vmx(int on)
  * PMU callbacks
  */
 
+__unsafe static __always_inline int __safec_pt_reset_markers(struct pt_buffer *buf, struct pt *_Unchecked pt)
+{
+	return pt_buffer_reset_markers(buf, &pt->handle);
+}
+
 static void pt_event_start(struct perf_event *event, int mode)
 {
 	struct pt *_Unchecked pt = pt_this_cpu_ctx();
@@ -1983,10 +1998,8 @@ static void pt_event_start(struct perf_event *event, int mode)
 
 	pt_buffer_reset_offsets(buf, pt_ctx_head(pt));
 	if (!buf->snapshot) {
-		__unsafe {
-			if (pt_buffer_reset_markers(buf, &pt->handle))
-				goto fail_end_stop;
-		}
+		if (__safec_pt_reset_markers(buf, pt))
+			goto fail_end_stop;
 	}
 
 	event->hw.state &= ~(PERF_HES_STOPPED | PERF_HES_UPTODATE);
@@ -2141,10 +2154,10 @@ static int pt_event_add(struct perf_event *event, int mode)
 	if (mode & PERF_EF_START) {
 		pt_event_start(event, 0);
 		ret = -EINVAL;
-		if (hwc->state & PERF_HES_STOPPED)
+		if (event->hw.state & PERF_HES_STOPPED)
 			goto fail;
 	} else {
-		hwc->state |= PERF_HES_STOPPED;
+		event->hw.state |= PERF_HES_STOPPED;
 	}
 
 	ret = 0;
@@ -2218,6 +2231,11 @@ __unsafe static __always_inline void pt_set_pmu_ops(void)
 	pt_pmu.pmu.addr_filters_validate = pt_event_addr_filters_validate;
 }
 
+__unsafe static __always_inline int __safec_pt_pmu_register(void)
+{
+	return perf_pmu_register(&pt_pmu.pmu, "intel_pt", -1);
+}
+
 static __init int pt_init(void)
 {
 	int ret, cpu, prior_warn = 0;
@@ -2263,7 +2281,7 @@ static __init int pt_init(void)
 	pt_pmu.pmu.nr_addr_filters       =
 		intel_pt_validate_hw_cap(PT_CAP_num_address_ranges);
 
-	ret = perf_pmu_register(&pt_pmu.pmu, "intel_pt", -1);
+	ret = __safec_pt_pmu_register();
 
 	return ret;
 }

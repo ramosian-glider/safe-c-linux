@@ -472,10 +472,6 @@ struct dma_pool *dma_pool_create_node(const char *name, struct device *dev,
 #endif
 EXPORT_SYMBOL(dma_pool_create_node);
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static void pool_initialise_page(struct dma_pool *pool,
 #ifdef __SAFE_C__
 					  struct dma_page *_Owned page)
@@ -527,9 +523,6 @@ __unsafe static void pool_initialise_page(struct dma_pool *pool,
 	list_add(&page->page_list, &pool->page_list);
 	pool->nr_pages++;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 #ifdef __SAFE_C__
 static struct dma_page *_Owned __safec_nullable
@@ -771,8 +764,6 @@ __unsafe static int dmam_pool_match(struct device *dev, void *res, void *match_d
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct dma_pool *
 __safec_dmam_pool_create(const char *name, struct device *dev,
 			 size_t size, size_t align, size_t allocation)
@@ -799,7 +790,6 @@ __safec_dmam_release(struct dma_pool *pool)
 {
 	return devres_release(pool->dev, dmam_pool_release, dmam_pool_match, pool);
 }
-#pragma clang diagnostic pop
 #endif
 
 /**

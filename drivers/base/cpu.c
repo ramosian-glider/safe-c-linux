@@ -184,7 +184,7 @@ static ssize_t crash_notes_size_show(struct device *dev,
 __unsafe static DEVICE_ATTR_ADMIN_RO(crash_notes_size);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[3];
+	const struct attribute *_Unchecked __safec_nullable attrs[3];
 } crash_note_cpu_attrs_box = {
 	.attrs = {
 		&dev_attr_crash_notes.attr,
@@ -198,14 +198,14 @@ static const struct attribute_group crash_note_cpu_attr_group = {
 };
 #endif
 
-static const struct attribute_group *const common_cpu_attr_groups[] = {
+static const struct attribute_group *__safec_nullable const common_cpu_attr_groups[] = {
 #ifdef CONFIG_CRASH_DUMP
 	&crash_note_cpu_attr_group,
 #endif
 	NULL
 };
 
-static const struct attribute_group *const hotplugable_cpu_attr_groups[] = {
+static const struct attribute_group *__safec_nullable const hotplugable_cpu_attr_groups[] = {
 #ifdef CONFIG_CRASH_DUMP
 	&crash_note_cpu_attr_group,
 #endif
@@ -549,7 +549,7 @@ __unsafe static DEVICE_ATTR(modalias, 0444, print_cpu_modalias, NULL);
 #endif
 
 static const struct {
-	const struct attribute *_Unchecked attrs[16];
+	const struct attribute *_Unchecked __safec_nullable attrs[16];
 } cpu_root_attrs_box = {
 	.attrs = {
 #ifdef CONFIG_ARCH_CPU_PROBE_RELEASE
@@ -585,7 +585,7 @@ static const struct attribute_group cpu_root_attr_group = {
 };
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } cpu_root_attr_groups_box = {
 	.groups = {
 		&cpu_root_attr_group,
@@ -731,7 +731,7 @@ __unsafe static DEVICE_ATTR(tsa, 0444, cpu_show_tsa, NULL);
 __unsafe static DEVICE_ATTR(vmscape, 0444, cpu_show_vmscape, NULL);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[20];
+	const struct attribute *_Unchecked __safec_nullable attrs[20];
 } cpu_root_vulnerabilities_attrs_box = {
 	.attrs = {
 		&dev_attr_meltdown.attr,

@@ -437,6 +437,12 @@ static void serial8250_timeout(struct timer_list *t)
 	mod_timer(&up->timer, jiffies + u8250_poll_timeout(&up->port));
 }
 
+__unsafe static __always_inline bool
+u8250_xmit_fifo_nonempty(struct uart_8250_port *up)
+{
+	return !kfifo_is_empty(&up->port.state->port.xmit_fifo);
+}
+
 static void serial8250_backup_timeout(struct timer_list *t)
 {
 	struct uart_8250_port *up = u8250_from_timer(t);
@@ -464,7 +470,7 @@ static void serial8250_backup_timeout(struct timer_list *t)
 	 */
 	lsr = serial_lsr_in(up);
 	if ((iir & UART_IIR_NO_INT) && (up->ier & UART_IER_THRI) &&
-	    (!kfifo_is_empty(&up->port.state->port.xmit_fifo) ||
+	    (u8250_xmit_fifo_nonempty(up) ||
 	     up->port.x_char) &&
 	    (lsr & UART_LSR_THRE)) {
 		iir &= ~(UART_IIR_ID | UART_IIR_NO_INT);
@@ -590,7 +596,7 @@ struct uart_8250_port *_Unchecked __safec_nullable serial8250_setup_port(int ind
 	return &serial8250_ports[index];
 }
 
-__unsafe static void __init serial8250_register_one_port(int i,
+__unsafe static __always_inline void serial8250_register_one_port(int i,
 							 struct uart_driver *drv,
 							 struct device *dev)
 {
@@ -604,7 +610,7 @@ __unsafe static void __init serial8250_register_one_port(int i,
 
 	up->port.dev = dev;
 
-	if (uart_console_registered(&up->port))
+	if (u8250_console_registered(&up->port))
 		pm_runtime_get_sync(dev);
 
 	serial8250_apply_quirks(up);
@@ -811,7 +817,7 @@ struct uart_driver serial8250_reg = {
  * Setup an 8250 port structure prior to console initialisation.  Use
  * after console initialisation will cause undefined behaviour.
  */
-__unsafe static void __init early_serial_setup_port(struct uart_port *port)
+__unsafe static __always_inline void early_serial_setup_port(struct uart_port *port)
 {
 	struct uart_port *p = &serial8250_ports[port->line].port;
 
@@ -873,7 +879,7 @@ void serial8250_suspend_port(struct uart_8250_port *up)
 #endif
 		irq_work_sync(&up->console_msr_work);
 
-		if (!console_suspend_enabled && port->type != PORT_8250) {
+		if (!console_suspend_enabled && up->port.type != PORT_8250) {
 			unsigned char canary = 0xa5;
 
 			serial_out(up, UART_SCR, canary);

@@ -1455,7 +1455,11 @@ static __always_inline bool
 raw_atomic_long_try_cmpxchg(atomic_long_t *v, long *old, long new)
 {
 #ifdef CONFIG_64BIT
-	return raw_atomic64_try_cmpxchg(v, (s64 *)old, new);
+	s64 __old = *old;
+	bool __ret = raw_atomic64_try_cmpxchg(v, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 #else
 	return raw_atomic_try_cmpxchg(v, (int *)old, new);
 #endif
@@ -1479,7 +1483,11 @@ static __always_inline bool
 raw_atomic_long_try_cmpxchg_acquire(atomic_long_t *v, long *old, long new)
 {
 #ifdef CONFIG_64BIT
-	return raw_atomic64_try_cmpxchg_acquire(v, (s64 *)old, new);
+	s64 __old = *old;
+	bool __ret = raw_atomic64_try_cmpxchg_acquire(v, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 #else
 	return raw_atomic_try_cmpxchg_acquire(v, (int *)old, new);
 #endif
@@ -1503,7 +1511,11 @@ static __always_inline bool
 raw_atomic_long_try_cmpxchg_release(atomic_long_t *v, long *old, long new)
 {
 #ifdef CONFIG_64BIT
-	return raw_atomic64_try_cmpxchg_release(v, (s64 *)old, new);
+	s64 __old = *old;
+	bool __ret = raw_atomic64_try_cmpxchg_release(v, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 #else
 	return raw_atomic_try_cmpxchg_release(v, (int *)old, new);
 #endif
@@ -1527,7 +1539,11 @@ static __always_inline bool
 raw_atomic_long_try_cmpxchg_relaxed(atomic_long_t *v, long *old, long new)
 {
 #ifdef CONFIG_64BIT
-	return raw_atomic64_try_cmpxchg_relaxed(v, (s64 *)old, new);
+	s64 __old = *old;
+	bool __ret = raw_atomic64_try_cmpxchg_relaxed(v, &__old, new);
+	if (!__ret)
+		*old = __old;
+	return __ret;
 #else
 	return raw_atomic_try_cmpxchg_relaxed(v, (int *)old, new);
 #endif
@@ -1809,4 +1825,4 @@ raw_atomic_long_dec_if_positive(atomic_long_t *v)
 }
 
 #endif /* _LINUX_ATOMIC_LONG_H */
-// 4b882bf19018602c10816c52f8b4ae280adc887b
+// 869650d349c14deccad2941752be1adf4f470fb9

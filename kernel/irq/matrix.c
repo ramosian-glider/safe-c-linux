@@ -176,7 +176,7 @@ matrix_trace_free(unsigned int bit, unsigned int cpu,
 			      (struct cpumap *)cm);
 }
 
-__unsafe static __always_inline struct irq_matrix *__safec_nullable
+__unsafe static __always_inline struct irq_matrix *_Owned __safec_nullable
 matrix_alloc_mem(unsigned int matrix_size)
 {
 	struct irq_matrix *m;
@@ -238,9 +238,9 @@ __unsafe static __always_inline void matrix_init_cpumaps(struct irq_matrix *m,
  * @alloc_end:		At which bit the allocation search ends, i.e first
  *			invalid bit
  */
-__unsafe __init struct irq_matrix *__safec_nullable
-irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
-		 unsigned int alloc_end)
+__unsafe static struct irq_matrix *__safec_nullable
+__safec_irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
+			 unsigned int alloc_end)
 {
 	unsigned int matrix_size = BITS_TO_LONGS(matrix_bits);
 	struct irq_matrix *m = matrix_alloc_mem(matrix_size);
@@ -255,6 +255,17 @@ irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
 	matrix_init_cpumaps(m, matrix_size);
 
 	return m;
+}
+
+#ifdef __SAFE_C__
+__unsafe struct irq_matrix *__safec_nullable
+#else
+__unsafe __init struct irq_matrix *__safec_nullable
+#endif
+irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
+		 unsigned int alloc_end)
+{
+	return __safec_irq_alloc_matrix(matrix_bits, alloc_start, alloc_end);
 }
 
 /**

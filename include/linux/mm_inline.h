@@ -131,17 +131,10 @@ static inline bool lru_gen_enabled(void)
 }
 #endif
 
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline bool lru_gen_in_fault(void)
 {
 	return current->in_lru_fault;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 static inline int lru_gen_from_seq(unsigned long seq)
 {
@@ -719,10 +712,6 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
  *
  * Returns the number of contiguous pages.
  */
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline size_t num_pages_contiguous(struct page *_Unchecked *pages,
 						   size_t nr_pages)
 {
@@ -775,8 +764,5 @@ __unsafe static inline size_t num_pages_contiguous(struct page *_Unchecked *page
 	return i;
 #endif
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 #endif

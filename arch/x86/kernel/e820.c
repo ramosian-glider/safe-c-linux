@@ -63,19 +63,19 @@ __unsafe __initdata static struct e820_table e820_table_firmware_init;
 __unsafe __refdata struct {
 	struct e820_table *_Unchecked ptr;
 } __safec_e820_table_box = { &e820_table_init };
-__asm__(".globl e820_table\n\t.set e820_table, __safec_e820_table_box");
+__unsafe __asm__(".globl e820_table\n\t.set e820_table, __safec_e820_table_box");
 #define e820_table_ptr (__safec_e820_table_box.ptr)
 
 __unsafe __refdata struct {
 	struct e820_table *_Unchecked ptr;
 } __safec_e820_table_kexec_box = { &e820_table_kexec_init };
-__asm__(".globl e820_table_kexec\n\t.set e820_table_kexec, __safec_e820_table_kexec_box");
+__unsafe __asm__(".globl e820_table_kexec\n\t.set e820_table_kexec, __safec_e820_table_kexec_box");
 #define e820_table_kexec_ptr (__safec_e820_table_kexec_box.ptr)
 
 __unsafe __refdata struct {
 	struct e820_table *_Unchecked ptr;
 } __safec_e820_table_firmware_box = { &e820_table_firmware_init };
-__asm__(".globl e820_table_firmware\n\t.set e820_table_firmware, __safec_e820_table_firmware_box");
+__unsafe __asm__(".globl e820_table_firmware\n\t.set e820_table_firmware, __safec_e820_table_firmware_box");
 #define e820_table_fw_ptr (__safec_e820_table_firmware_box.ptr)
 #else
 __refdata struct e820_table *e820_table			= &e820_table_init;
@@ -360,7 +360,7 @@ __initdata static struct e820_entry	*overlap_list[E820_MAX_ENTRIES];
 #endif
 __unsafe __initdata static struct e820_entry	new_entries[E820_MAX_ENTRIES];
 
-__unsafe __init static int cpcompare(const void *a, const void *b)
+__unsafe static __always_inline int __safec_cpcompare(const void *a, const void *b)
 {
 	struct change_member * const *__single app = a;
 	struct change_member * const *__single bpp = b;
@@ -376,6 +376,11 @@ __unsafe __init static int cpcompare(const void *a, const void *b)
 		return ap->addr > bp->addr ? 1 : -1;
 
 	return (ap->addr != ap->entry->addr) - (bp->addr != bp->entry->addr);
+}
+
+static __init int cpcompare(const void *a, const void *b)
+{
+	return __safec_cpcompare(a, b);
 }
 
 /*
@@ -396,7 +401,7 @@ static bool e820_type_mergeable(enum e820_type type)
 	return true;
 }
 
-__unsafe __init static int e820_update_table_impl(struct e820_table *table)
+__unsafe static __always_inline int e820_update_table_impl(struct e820_table *table)
 {
 	struct e820_entry *entries = table->entries;
 	u32 max_nr_entries = ARRAY_SIZE(table->entries);
@@ -644,7 +649,7 @@ __init u64 e820__range_update_table(struct e820_table *t, u64 start, u64 size,
 	return __e820__range_update(t, start, size, old_type, new_type);
 }
 
-__unsafe __init static void
+__unsafe static __always_inline void
 e820_range_remove_entries(u64 start, u64 end, enum e820_type filter_type)
 {
 	u32 idx;
@@ -831,7 +836,7 @@ __init void e820__setup_pci_gap(void)
  * All functions which modify them are __init functions, which won't exist
  * after free_initmem().
  */
-__unsafe __init static struct e820_table *e820_dup_table(const struct e820_table *table)
+__unsafe static __always_inline struct e820_table *e820_dup_table(const struct e820_table *table)
 {
 	struct e820_table *n;
 
@@ -856,7 +861,7 @@ __init void e820__reallocate_tables(void)
  * the remaining (if any) entries are passed via the SETUP_E820_EXT node of
  * struct setup_data, which is parsed here.
  */
-__unsafe __init static void e820_setup_extended_map(u64 phys_addr, u32 data_len)
+__unsafe static __always_inline void e820_setup_extended_map(u64 phys_addr, u32 data_len)
 {
 	int entries;
 	struct boot_e820_entry *extmap;
@@ -1033,6 +1038,12 @@ __init unsigned long e820__end_of_low_ram_pfn(void)
 __unsafe __initdata static int userdef;
 
 /* The "mem=nopentium" boot option disables 4MB page tables on 32-bit kernels: */
+__unsafe static __always_inline const char *__null_terminated
+__safec_e820_cstr(const char *p)
+{
+	return __unsafe_forge_null_terminated(const char *, p);
+}
+
 __unsafe __init static int parse_memopt(char *p)
 {
 	u64 mem_size;
@@ -1043,7 +1054,7 @@ __unsafe __init static int parse_memopt(char *p)
 	if (!p)
 		return -EINVAL;
 
-	__unsafe { np = __unsafe_forge_null_terminated(const char *, p); }
+	np = __safec_e820_cstr(p);
 	if (!strcmp(np, "nopentium")) {
 #else
 	if (!p)
@@ -1081,7 +1092,7 @@ __unsafe __init static int parse_memopt(char *p)
 }
 early_param("mem", parse_memopt);
 
-__unsafe __init static int parse_memmap_one(char *p)
+__unsafe static __always_inline int parse_memmap_one(char *p)
 {
 	u64 start_at, mem_size;
 #ifdef __SAFE_C__
@@ -1213,7 +1224,7 @@ __unsafe __init static int parse_memmap_one(char *p)
 #endif
 }
 
-__unsafe __init static int parse_memmap_opt(char *str)
+__unsafe static __always_inline int __safec_parse_memmap_opt(char *str)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable cur = str;
@@ -1252,6 +1263,11 @@ __unsafe __init static int parse_memmap_opt(char *str)
 #endif
 
 	return 0;
+}
+
+static __init int parse_memmap_opt(char *str)
+{
+	return __safec_parse_memmap_opt(str);
 }
 early_param("memmap", parse_memmap_opt);
 
@@ -1364,7 +1380,7 @@ __init static bool e820_device_region(enum e820_type type, struct resource *res)
 /*
  * Mark E820 system regions as busy for the resource manager:
  */
-__unsafe __init static void e820_reserve_resources_impl(void)
+__unsafe static __always_inline void e820_reserve_resources_impl(void)
 {
 	u32 idx;
 #ifdef __SAFE_C__
@@ -1447,7 +1463,7 @@ __init static unsigned long ram_alignment(resource_size_t pos)
 
 #define MAX_RESOURCE_SIZE ((resource_size_t)-1)
 
-__unsafe __init static void e820_reserve_resources_late_impl(void)
+__unsafe static __always_inline void e820_reserve_resources_late_impl(void)
 {
 #ifdef __SAFE_C__
 	struct resource *__bidi_indexable base;
@@ -1523,7 +1539,7 @@ __init void e820__reserve_resources_late(void)
 /*
  * Pass the firmware (bootloader) E820 map to the kernel and process it:
  */
-__unsafe __init char * e820__memory_setup_default(void)
+__unsafe static __always_inline char *_Static __safec_e820_memory_setup_default(void)
 {
 	const char *__null_terminated who = "BIOS-e820";
 
@@ -1556,7 +1572,12 @@ __unsafe __init char * e820__memory_setup_default(void)
 	return __unsafe_forge_single(char *, who);
 }
 
-__unsafe __init static void e820_do_memory_setup(void)
+__init char * e820__memory_setup_default(void)
+{
+	return __safec_e820_memory_setup_default();
+}
+
+__unsafe static __always_inline void e820_do_memory_setup(void)
 {
 	char *who;
 #ifdef __SAFE_C__

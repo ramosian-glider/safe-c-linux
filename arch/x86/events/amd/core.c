@@ -499,7 +499,9 @@ static void __amd_put_nb_event_constraints(struct cpu_hw_events *_Unchecked cpuc
 	 * be removed on one CPU at a time AND PMU is disabled
 	 * when we come here
 	 */
-	for_each_set_bit(i, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+	unsigned long cntr_mask = x86_pmu.cntr_mask64;
+
+	for_each_set_bit(i, &cntr_mask, X86_PMC_IDX_MAX) {
 		if (amd_nb_release_slot(nb, i, event))
 			break;
 	}
@@ -571,9 +573,11 @@ __amd_get_nb_event_constraints(struct event_constraint *__safec_nullable c,
 	 * because of successive calls to x86_schedule_events() from
 	 * hw_perf_group_sched_in() without hw_perf_enable()
 	 */
-	for_each_set_bit(idx, c->idxmsk, x86_pmu_max_num_counters(NULL)) {
-		int rc = amd_nb_acquire_slot(nb, idx,
-					     new == -1 || hwc->idx == idx, event);
+	unsigned long idxmsk = c->idxmsk64;
+
+	for_each_set_bit(idx, &idxmsk, x86_pmu_max_num_counters(NULL)) {
+		bool is_curr = (new == -1 || event->hw.idx == idx);
+		int rc = amd_nb_acquire_slot(nb, idx, is_curr, event);
 
 		if (rc < 0)
 			continue;
@@ -860,7 +864,9 @@ static void amd_pmu_check_overflow(void)
 	 * counters are always enabled when this function is called and
 	 * ARCH_PERFMON_EVENTSEL_INT is always set.
 	 */
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+	unsigned long cntr_mask = x86_pmu.cntr_mask64;
+
+	for_each_set_bit(idx, &cntr_mask, X86_PMC_IDX_MAX) {
 		if (!amd_cpuc_test_active(cpuc, idx))
 			continue;
 
@@ -878,7 +884,9 @@ static void __amd_pmu_enable_all(void)
 	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	int idx;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+	unsigned long cntr_mask = x86_pmu.cntr_mask64;
+
+	for_each_set_bit(idx, &cntr_mask, X86_PMC_IDX_MAX) {
 		struct perf_event *event;
 
 		/* only activate events which are marked as active */
@@ -1125,7 +1133,9 @@ static int amd_pmu_v2_handle_irq(struct pt_regs *regs)
 	/* Clear any reserved bits set by buggy microcode */
 	status &= amd_pmu_global_cntr_mask;
 
-	for_each_set_bit(idx, x86_pmu.cntr_mask, X86_PMC_IDX_MAX) {
+	unsigned long cntr_mask = x86_pmu.cntr_mask64;
+
+	for_each_set_bit(idx, &cntr_mask, X86_PMC_IDX_MAX) {
 		if (!amd_cpuc_test_active(cpuc, idx))
 			continue;
 
@@ -1210,7 +1220,7 @@ PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[6];
+	struct attribute *_Unchecked __safec_nullable attrs[6];
 } amd_format_attr = {
 	{
 		&format_attr_event.attr,
@@ -1500,7 +1510,7 @@ static ssize_t branches_show(struct device *cdev,
 __unsafe static DEVICE_ATTR_RO(branches);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[2];
+	struct attribute *_Unchecked __safec_nullable attrs[2];
 } amd_pmu_branches_attrs = {
 	{
 		&dev_attr_branches.attr,
@@ -1550,7 +1560,7 @@ __unsafe static struct attribute_group group_events_amd_brs = {
 #endif	/* CONFIG_PERF_EVENTS_AMD_BRS */
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[3];
+	const struct attribute_group *_Unchecked __safec_nullable groups[3];
 } amd_attr_update = {
 	{
 		&group_caps_amd_branches,

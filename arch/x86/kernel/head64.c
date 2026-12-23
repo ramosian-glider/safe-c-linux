@@ -117,10 +117,10 @@ __unsafe static __always_inline void
 __safec_clear_bss_and_brk(void)
 {
 	unsigned long bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
-	unsigned long brk_size = (unsigned long)__brk_limit - (unsigned long)__brk_base;
+	unsigned long brk_size = (unsigned long)&__brk_limit - (unsigned long)&__brk_base;
 
 	memset(__unsafe_forge_bidi_indexable(void *, __bss_start, bss_size), 0, bss_size);
-	memset(__unsafe_forge_bidi_indexable(void *, __brk_base, brk_size), 0, brk_size);
+	memset(__unsafe_forge_bidi_indexable(void *, &__brk_base, brk_size), 0, brk_size);
 }
 
 __unsafe static __always_inline void

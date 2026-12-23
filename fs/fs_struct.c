@@ -206,7 +206,8 @@ void exit_fs(struct task_struct *tsk)
 		free_fs_struct(fs);
 }
 
-struct fs_struct *copy_fs_struct(struct fs_struct *old)
+__unsafe static __always_inline struct fs_struct *__safec_nullable
+fs_copy_struct_impl(struct fs_struct *old)
 {
 #ifdef __SAFE_C__
 	struct fs_struct *__single __safec_nullable fs = fs_cache_alloc_for(old);
@@ -231,7 +232,12 @@ struct fs_struct *copy_fs_struct(struct fs_struct *old)
 		read_sequnlock_excl(&old->seq);
 #endif
 	}
-	__unsafe { return fs; }
+	return fs;
+}
+
+struct fs_struct *copy_fs_struct(struct fs_struct *old)
+{
+	__unsafe { return fs_copy_struct_impl(old); }
 }
 
 __unsafe static __always_inline struct fs_struct *__safec_nullable
@@ -308,9 +314,9 @@ struct safec_userspace_init_fs_box {
 	struct fs_struct *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_userspace_init_fs_box __safec_userspace_init_fs_box __ro_after_init;
-__asm__(".globl userspace_init_fs\n\t.set userspace_init_fs, __safec_userspace_init_fs_box");
+__unsafe __asm__(".globl userspace_init_fs\n\t.set userspace_init_fs, __safec_userspace_init_fs_box");
 __ADDRESSABLE(__safec_userspace_init_fs_box)
-asm(__stringify(___EXPORT_SYMBOL(userspace_init_fs, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(userspace_init_fs, "GPL", "")));
 
 __unsafe static __always_inline struct fs_struct *__safec_nullable
 fs_get_userspace_init_fs(void)
@@ -390,7 +396,7 @@ struct fs_struct init_fs = {
 	.umask		= 0022,
 };
 
-__unsafe static void __init fs_do_init_userspace_fs(void)
+__unsafe static __always_inline void fs_do_init_userspace_fs(void)
 {
 	struct mount *m;
 	struct path root;

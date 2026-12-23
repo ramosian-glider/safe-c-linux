@@ -164,14 +164,11 @@ static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 __unsafe static __ro_after_init bool ibt_fatal = true;
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void __safec_ibt_warn(struct pt_regs *regs)
 {
 	__warn(__FILE__, __LINE__, __unsafe_forge_single(void *, regs->ip),
 	       TAINT_WARN, regs, NULL);
 }
-#pragma clang diagnostic pop
 #endif
 
 /*

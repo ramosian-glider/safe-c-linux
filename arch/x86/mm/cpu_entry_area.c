@@ -29,7 +29,7 @@ __unsafe static __always_inline unsigned int cea_offset(unsigned int cpu)
 	return per_cpu(_cea_offset, cpu);
 }
 
-__unsafe static inline void __init set_cea_offset(unsigned int cpu, unsigned long val)
+__unsafe static __always_inline void set_cea_offset(unsigned int cpu, unsigned long val)
 {
 	per_cpu(_cea_offset, cpu) = val;
 }
@@ -75,13 +75,19 @@ static __always_inline unsigned int cea_offset(unsigned int cpu)
 static inline void init_cea_offsets(void) { }
 #endif
 
-/* Is called from entry code, so must be noinstr */
-__unsafe noinstr struct cpu_entry_area *_Static get_cpu_entry_area(int cpu)
+__unsafe static __always_inline struct cpu_entry_area *_Static
+__safec_get_cpu_entry_area(int cpu)
 {
 	unsigned long va = CPU_ENTRY_AREA_PER_CPU + cea_offset(cpu) * CPU_ENTRY_AREA_SIZE;
 	BUILD_BUG_ON(sizeof(struct cpu_entry_area) % PAGE_SIZE != 0);
 
 	return __unsafe_forge_single(struct cpu_entry_area *, va);
+}
+
+/* Is called from entry code, so must be noinstr */
+noinstr struct cpu_entry_area *_Static get_cpu_entry_area(int cpu)
+{
+	return __safec_get_cpu_entry_area(cpu);
 }
 EXPORT_SYMBOL(get_cpu_entry_area);
 
@@ -104,8 +110,8 @@ void cea_set_pte(void *cea_vaddr, phys_addr_t pa, pgprot_t flags)
 	set_pte_vaddr(va, pte);
 }
 
-__unsafe static void __init
-cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
+__unsafe static __always_inline void
+__safec_cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 {
 #ifdef __SAFE_C__
 	char *__bidi_indexable dst =
@@ -124,6 +130,12 @@ cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 	for ( ; pages; pages--, cea_vaddr+= PAGE_SIZE, ptr += PAGE_SIZE)
 		cea_set_pte(cea_vaddr, per_cpu_ptr_to_phys(ptr), prot);
 #endif
+}
+
+static void __init
+cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
+{
+	__safec_cea_map_percpu_pages(cea_vaddr, ptr, pages, prot);
 }
 
 #ifdef CONFIG_CPU_SUP_INTEL

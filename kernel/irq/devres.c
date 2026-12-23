@@ -41,7 +41,7 @@ static int devm_irq_match(struct device *dev, void *res, void *data)
 
 __unsafe static __always_inline
 struct irq_devres *__single __safec_nullable
-devm_irq_devres_alloc(struct device *dev)
+devm_irq_devres_alloc(void)
 {
 	return devres_alloc(devm_irq_release, sizeof(struct irq_devres),
 			    GFP_KERNEL);
@@ -82,16 +82,17 @@ irq_dev_name(const struct device *dev)
 	return dev_name(dev);
 }
 
-static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
-				       irq_handler_t handler,
-				       irq_handler_t __safec_nullable thread_fn,
-				       unsigned long irqflags,
-				       const char *devname, void *dev_id)
+__unsafe static __always_inline int
+__devm_request_threaded_irq_impl(struct device *dev, unsigned int irq,
+				 irq_handler_t handler,
+				 irq_handler_t __safec_nullable thread_fn,
+				 unsigned long irqflags, const char *devname,
+				 void *dev_id)
 {
 	struct irq_devres *__single __safec_nullable dr;
 	int rc;
 
-	dr = devm_irq_devres_alloc(dev);
+	dr = devm_irq_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -111,6 +112,16 @@ static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
 	devm_irq_devres_add(dev, dr);
 
 	return 0;
+}
+
+static int __devm_request_threaded_irq(struct device *dev, unsigned int irq,
+				       irq_handler_t handler,
+				       irq_handler_t __safec_nullable thread_fn,
+				       unsigned long irqflags,
+				       const char *devname, void *dev_id)
+{
+	return __devm_request_threaded_irq_impl(dev, irq, handler, thread_fn,
+						irqflags, devname, dev_id);
 }
 
 /**
@@ -151,15 +162,16 @@ int devm_request_threaded_irq(struct device *dev, unsigned int irq,
 }
 EXPORT_SYMBOL(devm_request_threaded_irq);
 
-static int __devm_request_any_context_irq(struct device *dev, unsigned int irq,
-					  irq_handler_t handler,
-					  unsigned long irqflags,
-					  const char *devname, void *dev_id)
+__unsafe static __always_inline int
+__devm_request_any_context_irq_impl(struct device *dev, unsigned int irq,
+				    irq_handler_t handler,
+				    unsigned long irqflags,
+				    const char *devname, void *dev_id)
 {
 	struct irq_devres *__single __safec_nullable dr;
 	int rc;
 
-	dr = devm_irq_devres_alloc(dev);
+	dr = devm_irq_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -179,6 +191,15 @@ static int __devm_request_any_context_irq(struct device *dev, unsigned int irq,
 	devm_irq_devres_add(dev, dr);
 
 	return rc;
+}
+
+static int __devm_request_any_context_irq(struct device *dev, unsigned int irq,
+					  irq_handler_t handler,
+					  unsigned long irqflags,
+					  const char *devname, void *dev_id)
+{
+	return __devm_request_any_context_irq_impl(dev, irq, handler, irqflags,
+						   devname, dev_id);
 }
 
 /**
@@ -249,7 +270,7 @@ __unsafe static void devm_irq_desc_release(struct device *dev, void *res)
 
 __unsafe static __always_inline
 struct irq_desc_devres *__single __safec_nullable
-devm_irq_desc_devres_alloc(struct device *dev)
+devm_irq_desc_devres_alloc(void)
 {
 	return devres_alloc(devm_irq_desc_release,
 			    sizeof(struct irq_desc_devres), GFP_KERNEL);
@@ -284,14 +305,16 @@ devm_irq_desc_devres_add(struct device *dev, struct irq_desc_devres *dr)
  *
  * Note: Use the provided wrappers (devm_irq_alloc_desc*) for simplicity.
  */
-int __devm_irq_alloc_descs(struct device *dev, int irq, unsigned int from,
-			   unsigned int cnt, int node, struct module *owner,
-			   const struct irq_affinity_desc *affinity)
+__unsafe static __always_inline int
+__devm_irq_alloc_descs_impl(struct device *dev, int irq, unsigned int from,
+			    unsigned int cnt, int node,
+			    struct module *__safec_nullable owner,
+			    const struct irq_affinity_desc *__safec_nullable affinity)
 {
 	struct irq_desc_devres *__single __safec_nullable dr;
 	int base;
 
-	dr = devm_irq_desc_devres_alloc(dev);
+	dr = devm_irq_desc_devres_alloc();
 	if (!dr)
 		return -ENOMEM;
 
@@ -306,6 +329,14 @@ int __devm_irq_alloc_descs(struct device *dev, int irq, unsigned int from,
 	devm_irq_desc_devres_add(dev, dr);
 
 	return base;
+}
+
+int __devm_irq_alloc_descs(struct device *dev, int irq, unsigned int from,
+			   unsigned int cnt, int node, struct module *owner,
+			   const struct irq_affinity_desc *affinity)
+{
+	return __devm_irq_alloc_descs_impl(dev, irq, from, cnt, node, owner,
+					   affinity);
 }
 EXPORT_SYMBOL_GPL(__devm_irq_alloc_descs);
 
@@ -401,7 +432,7 @@ __unsafe static void devm_irq_domain_remove(struct device *dev, void *res)
 }
 
 static __always_inline void *__single __safec_nullable
-devm_irq_domain_dr_alloc(struct device *dev)
+devm_irq_domain_dr_alloc(void)
 {
 	return devres_alloc(devm_irq_domain_remove,
 			    sizeof(struct irq_domain *), GFP_KERNEL);
@@ -438,28 +469,34 @@ devm_domain_enomem(struct device *dev)
  * Return: A pointer to the instantiated irq domain or an ERR_PTR value.
  */
 __unsafe static __always_inline struct irq_domain *
-devm_instantiate_domain_for_dev(struct device *dev,
-				const struct irq_domain_info *info)
+devm_instantiate_domain_for_dev(const struct irq_domain_info *info)
 {
 	return irq_domain_instantiate(info);
 }
 
-struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
-					       const struct irq_domain_info *info)
+__unsafe static __always_inline struct irq_domain *
+devm_irq_domain_instantiate_impl(struct device *dev,
+				   const struct irq_domain_info *info)
 {
 	struct irq_domain *domain;
-	void *__single __safec_nullable dr = devm_irq_domain_dr_alloc(dev);
+	void *__single __safec_nullable dr = devm_irq_domain_dr_alloc();
 
 	if (!dr)
 		return devm_domain_enomem(dev);
 
-	domain = devm_instantiate_domain_for_dev(dev, info);
+	domain = devm_instantiate_domain_for_dev(info);
 	if (!IS_ERR(domain))
 		devm_irq_domain_dr_commit(dev, dr, domain);
 	else
 		devm_irq_domain_dr_free(dr);
 
 	return domain;
+}
+
+struct irq_domain *devm_irq_domain_instantiate(struct device *dev,
+					       const struct irq_domain_info *info)
+{
+	return devm_irq_domain_instantiate_impl(dev, info);
 }
 EXPORT_SYMBOL_GPL(devm_irq_domain_instantiate);
 #endif /* CONFIG_IRQ_DOMAIN */

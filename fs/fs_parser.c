@@ -519,8 +519,10 @@ int fs_param_is_u32(struct p_log *log, const struct fs_parameter_spec *p,
 		const char *str = fs_param_string(param);
 		if (!*str && (p->flags & fs_param_can_be_empty))
 			return 0;
-		if (kstrtouint(str, base, &result->uint_32) < 0)
+		u32 val;
+		if (kstrtouint(str, base, &val) < 0)
 			return fs_param_bad_value(log, param);
+		result->uint_32 = val;
 	}
 	return 0;
 }
@@ -535,8 +537,10 @@ int fs_param_is_s32(struct p_log *log, const struct fs_parameter_spec *p,
 		const char *str = fs_param_string(param);
 		if (!*str && (p->flags & fs_param_can_be_empty))
 			return 0;
-		if (kstrtoint(str, 0, &result->int_32) < 0)
+		s32 val;
+		if (kstrtoint(str, 0, &val) < 0)
 			return fs_param_bad_value(log, param);
+		result->int_32 = val;
 	}
 	return 0;
 }
@@ -551,8 +555,10 @@ int fs_param_is_u64(struct p_log *log, const struct fs_parameter_spec *p,
 		const char *str = fs_param_string(param);
 		if (!*str && (p->flags & fs_param_can_be_empty))
 			return 0;
-		if (kstrtoull(str, 0, &result->uint_64) < 0)
+		u64 val;
+		if (kstrtoull(str, 0, &val) < 0)
 			return fs_param_bad_value(log, param);
+		result->uint_64 = val;
 	}
 	return 0;
 }
@@ -593,10 +599,12 @@ int fs_param_is_fd(struct p_log *log, const struct fs_parameter_spec *p,
 	switch (param->type) {
 	case fs_value_is_string: {
 		const char *str = fs_param_string(param);
+		u32 val;
 
 		if ((!*str && !(p->flags & fs_param_can_be_empty)) ||
-		    kstrtouint(str, 0, &result->uint_32) < 0)
+		    kstrtouint(str, 0, &val) < 0)
 			break;
+		result->uint_32 = val;
 		if (result->uint_32 <= INT_MAX)
 			return 0;
 		break;

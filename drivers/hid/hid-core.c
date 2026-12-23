@@ -3284,7 +3284,7 @@ static ssize_t new_id_store(struct device_driver *drv, const char *buf,
 __unsafe static DRIVER_ATTR_WO(new_id);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } hid_drv_attrs_box = {
 	.attrs = {
 		&driver_attr_new_id.attr,
@@ -3294,7 +3294,7 @@ static const struct {
 static const struct attribute_group hid_drv_group = {
 	.attrs_const = hid_drv_attrs_box.attrs,
 };
-static const struct attribute_group *const hid_drv_groups[] = {
+static const struct attribute_group *__safec_nullable const hid_drv_groups[] = {
 	&hid_drv_group,
 	NULL,
 };
@@ -3607,7 +3607,7 @@ HID_DEV_ID_ATTR(product);
 HID_DEV_ID_ATTR(version);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[5];
+	const struct attribute *_Unchecked __safec_nullable attrs[5];
 } hid_dev_id_attrs_box = {
 	.attrs = {
 		&dev_attr_bustype.attr,
@@ -3622,7 +3622,7 @@ static const struct attribute_group hid_dev_id_attr_group = {
 	.attrs_const = hid_dev_id_attrs_box.attrs,
 };
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } hid_dev_attrs_box = {
 	.attrs = {
 		&dev_attr_modalias.attr,
@@ -3630,7 +3630,7 @@ static const struct {
 	}
 };
 static const struct {
-	const struct bin_attribute *_Unchecked attrs[2];
+	const struct bin_attribute *_Unchecked __safec_nullable attrs[2];
 } hid_dev_bin_attrs_box = {
 	.attrs = {
 		&bin_attr_report_descriptor,
@@ -3641,7 +3641,7 @@ static const struct attribute_group hid_dev_group = {
 	.attrs_const = hid_dev_attrs_box.attrs,
 	.bin_attrs = hid_dev_bin_attrs_box.attrs,
 };
-static const struct attribute_group *const hid_dev_groups[] = {
+static const struct attribute_group *__safec_nullable const hid_dev_groups[] = {
 	&hid_dev_group,
 	&hid_dev_id_attr_group,
 	NULL

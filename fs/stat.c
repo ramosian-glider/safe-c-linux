@@ -126,9 +126,11 @@ stat_inode_sb_flags(const struct inode *inode)
 
 __unsafe static __always_inline int
 stat_inode_getattr(const struct mnt_idmap *idmap, const struct path *path,
-		   struct inode *inode, struct kstat *stat,
-		   u32 request_mask, unsigned int query_flags)
+		   struct kstat *stat, u32 request_mask,
+		   unsigned int query_flags)
 {
+	struct inode *inode = d_backing_inode(path->dentry);
+
 	if (inode->i_op->getattr)
 		return inode->i_op->getattr(idmap, path, stat, request_mask,
 					    query_flags);
@@ -147,9 +149,10 @@ stat_fd_getattr(int fd, struct kstat *stat)
 }
 
 __unsafe static __always_inline u64
-stat_mnt_id(struct vfsmount *mnt, bool unique)
+stat_mnt_id(const struct vfsmount *mnt, bool unique)
 {
-	return unique ? real_mount(mnt)->mnt_id_unique : real_mount(mnt)->mnt_id;
+	return unique ? real_mount((struct vfsmount *)mnt)->mnt_id_unique :
+			real_mount((struct vfsmount *)mnt)->mnt_id;
 }
 
 __unsafe static __always_inline struct filename *_Owned __safec_nullable
@@ -383,8 +386,7 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 				  STATX_ATTR_VERITY);
 
 	idmap = stat_mnt_idmap(mnt);
-	ret = stat_inode_getattr(idmap, path, inode, stat, request_mask,
-				 query_flags);
+	ret = stat_inode_getattr(idmap, path, stat, request_mask, query_flags);
 	if (ret)
 		return ret;
 

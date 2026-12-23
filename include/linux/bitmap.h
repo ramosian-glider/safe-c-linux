@@ -912,7 +912,13 @@ int bitmap_find_free_region(unsigned long *__safec_bm_cb(bits) bitmap,
  */
 static __always_inline void bitmap_from_u64(unsigned long *__safec_bm_cb(64) dst, u64 mask)
 {
+#if BITS_PER_LONG == 64
+	unsigned long __mask = mask;
+
+	bitmap_copy_clear_tail(dst, &__mask, 64);
+#else
 	bitmap_from_arr64(dst, &mask, 64);
+#endif
 }
 
 /**

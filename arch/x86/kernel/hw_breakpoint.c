@@ -242,6 +242,7 @@ int arch_install_hw_breakpoint(struct perf_event *bp)
 	if (WARN_ONCE(i == HBP_NUM, "Can't find any breakpoint slot"))
 		return -EBUSY;
 
+	info = counter_arch_bp(bp);
 	set_debugreg(info->address, i);
 
 #ifdef __SAFE_C__
@@ -305,6 +306,7 @@ void arch_uninstall_hw_breakpoint(struct perf_event *bp)
 #else
 	dr7 = this_cpu_read(cpu_dr7);
 #endif
+	info = counter_arch_bp(bp);
 	dr7 &= ~__encode_dr7(i, info->len, info->type);
 
 	set_debugreg(dr7, 7);

@@ -466,9 +466,9 @@ static inline void debugfs_create_xul(const char *name, umode_t mode,
 				      unsigned long *value)
 {
 	if (sizeof(*value) == sizeof(u32))
-		debugfs_create_x32(name, mode, parent, (u32 *)value);
+		__unsafe { debugfs_create_x32(name, mode, parent, (u32 *)value); }
 	else
-		debugfs_create_x64(name, mode, parent, (u64 *)value);
+		__unsafe { debugfs_create_x64(name, mode, parent, (u64 *)value); }
 }
 
 #ifdef __SAFE_C__

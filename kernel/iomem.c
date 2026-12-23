@@ -173,11 +173,16 @@ __unsafe static __always_inline int __safec_memremap_match(void *res, void *matc
 {
 	return *(void **)res == match_data;
 }
+__unsafe static __always_inline int __safec_iomem_dev_to_node(const struct device *dev)
+{
+	return dev_to_node(dev);
+}
+
 __unsafe static __always_inline void *__safec_nullable
-__safec_devm_memremap_alloc(struct device *dev, gfp_t gfp)
+__safec_devm_memremap_alloc(int node, gfp_t gfp)
 {
 	return devres_alloc_node(devm_memremap_release, sizeof(void *), gfp,
-				 dev_to_node(dev));
+				 node);
 }
 __unsafe static __always_inline void
 __safec_devm_memremap_commit(struct device *dev, void *res, void *addr)
@@ -188,8 +193,9 @@ __safec_devm_memremap_commit(struct device *dev, void *res, void *addr)
 #else
 #define __safec_memunmap_res(res) memunmap(*(void **)(res))
 #define __safec_memremap_match(res, match_data) (*(void **)(res) == (match_data))
-#define __safec_devm_memremap_alloc(dev, gfp) \
-	devres_alloc_node(devm_memremap_release, sizeof(void *), (gfp), dev_to_node(dev))
+#define __safec_iomem_dev_to_node(dev) dev_to_node(dev)
+#define __safec_devm_memremap_alloc(node, gfp) \
+	devres_alloc_node(devm_memremap_release, sizeof(void *), (gfp), (node))
 #define __safec_devm_memremap_commit(dev, res, addr) \
 	do { *(void **)(res) = (addr); devres_add((dev), (res)); } while (0)
 #endif
@@ -215,13 +221,14 @@ __safec_call_memremap(resource_size_t offset, size_t size, unsigned long flags)
 	return memremap(offset, size, flags);
 }
 
-void *devm_memremap(struct device *dev, resource_size_t offset,
-		size_t size, unsigned long flags)
+__unsafe static __always_inline void *
+__safec_devm_memremap_impl(struct device *dev, resource_size_t offset,
+			   size_t size, unsigned long flags)
 {
 	void *__safec_nullable __single ptr;
 	void *__safec_nullable __single addr;
 
-	ptr = __safec_devm_memremap_alloc(dev, GFP_KERNEL);
+	ptr = __safec_devm_memremap_alloc(__safec_iomem_dev_to_node(dev), GFP_KERNEL);
 	if (!ptr)
 		return __safec_iomem_err_ptr(-ENOMEM);
 
@@ -234,6 +241,12 @@ void *devm_memremap(struct device *dev, resource_size_t offset,
 	}
 
 	return addr;
+}
+
+void *devm_memremap(struct device *dev, resource_size_t offset,
+		size_t size, unsigned long flags)
+{
+	return __safec_devm_memremap_impl(dev, offset, size, flags);
 }
 EXPORT_SYMBOL(devm_memremap);
 

@@ -192,7 +192,7 @@ PMU_FORMAT_ATTR(inv,	"config:23"	);
 PMU_FORMAT_ATTR(cmask,	"config:24-31"	);
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[7];
+	struct attribute *_Unchecked __safec_nullable attrs[7];
 } intel_p6_formats_attr = {
 	{
 		&format_attr_event.attr,

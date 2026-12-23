@@ -31,7 +31,7 @@ const struct bus_type container_subsys = {
 	.offline = container_offline,
 };
 
-__unsafe static int __init container_subsys_register(void)
+__unsafe static __always_inline int container_subsys_register(void)
 {
 	return subsys_system_register(&container_subsys, NULL);
 }

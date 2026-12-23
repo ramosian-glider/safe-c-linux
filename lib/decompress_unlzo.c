@@ -44,11 +44,25 @@ __safec_unlzo_error(void (*error)(char *x), const char *msg)
 {
 	error(__unsafe_forge_single(char *, msg));
 }
+__unsafe static __always_inline u16
+__safec_unlzo_get_be16(const u8 *__unsafe_indexable p)
+{
+	return get_unaligned_be16(__unsafe_forge_single(const void *, p));
+}
+__unsafe static __always_inline u32
+__safec_unlzo_get_be32(const u8 *__unsafe_indexable p)
+{
+	return get_unaligned_be32(__unsafe_forge_single(const void *, p));
+}
 #define _unlzo_error(msg) __safec_unlzo_error(error, (msg))
 #define _unlzo_single(T, p) __unsafe_forge_single(T, (p))
+#define _unlzo_get_be16(p) __safec_unlzo_get_be16((p))
+#define _unlzo_get_be32(p) __safec_unlzo_get_be32((p))
 #else
 #define _unlzo_error(msg) error((msg))
 #define _unlzo_single(T, p) ((T)(p))
+#define _unlzo_get_be16(p) get_unaligned_be16((p))
+#define _unlzo_get_be32(p) get_unaligned_be32((p))
 #endif
 
 #ifdef __SAFE_C__
@@ -79,11 +93,11 @@ STATIC inline long INIT parse_header(u8 *input, long *skip, long in_len)
 	/* get version (2bytes), skip library version (2),
 	 * 'need to be extracted' version (2) and
 	 * method (1) */
-	version = get_unaligned_be16(_unlzo_single(const void *, parse));
+	version = _unlzo_get_be16(parse);
 	parse += 7;
 	if (version >= 0x0940)
 		parse++;
-	if (get_unaligned_be32(_unlzo_single(const void *, parse)) & HEADER_HAS_FILTER)
+	if (_unlzo_get_be32(parse) & HEADER_HAS_FILTER)
 		parse += 8; /* flags + filter info */
 	else
 		parse += 4; /* flags */

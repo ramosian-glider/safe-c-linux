@@ -198,10 +198,6 @@ struct mmu_table_batch {
 	((PAGE_SIZE - sizeof(struct mmu_table_batch)) / sizeof(void *))
 
 #ifndef CONFIG_HAVE_ARCH_TLB_REMOVE_TABLE
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static inline void __tlb_remove_table(void *table)
 {
 #ifdef __SAFE_C__
@@ -212,9 +208,6 @@ __unsafe static inline void __tlb_remove_table(void *table)
 
 	pagetable_dtor_free(ptdesc);
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 #endif
 
 extern void tlb_remove_table(struct mmu_gather *tlb, void *table);
@@ -489,13 +482,10 @@ static inline void tlb_remove_page(struct mmu_gather *tlb, struct page *page)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void *__safec_ptdesc_to_table(struct ptdesc *pt)
 {
 	return pt;
 }
-#pragma clang diagnostic pop
 #endif
 
 static inline void tlb_remove_ptdesc(struct mmu_gather *tlb, struct ptdesc *pt)
@@ -650,15 +640,12 @@ static inline void __tlb_remove_tlb_entry(struct mmu_gather *tlb, pte_t *ptep, u
  * consecutive ptes instead of only a single one.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline pte_t *__bidi_indexable
 __safec_tlb_forge_ptep(pte_t *ptep, unsigned int nr)
 {
 	return __unsafe_forge_bidi_indexable(pte_t *, ptep,
 		(nr ? (size_t)nr : 1) * sizeof(pte_t));
 }
-#pragma clang diagnostic pop
 #endif
 
 static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,

@@ -357,7 +357,7 @@ strcmp_prefix(const char *a, const char *a_prefix)
 __unsafe static inline const struct xattr_handler *__safec_nullable
 __safec_sb_xattr_handler_at(const struct super_block *sb, size_t idx)
 {
-	const struct xattr_handler *const *__unsafe_indexable p = sb->s_xattr;
+	const struct xattr_handler *__safec_nullable const *__unsafe_indexable p = sb->s_xattr;
 
 	return p ? p[idx] : NULL;
 }
@@ -560,6 +560,102 @@ xattr_supports_user_prefix(struct inode *inode)
 }
 EXPORT_SYMBOL(xattr_supports_user_prefix);
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+xattr_resolve_and_get_alloc(struct dentry *dentry, const char *name,
+			    char *_Unchecked __safec_nullable *xattr_value,
+			    size_t xattr_size, gfp_t flags)
+{
+	size_t prefix_len = 0;
+	const struct xattr_handler *handler =
+		xattr_resolve_name(xattr_d_inode(dentry), name, &prefix_len);
+
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
+	name = __safec_advance_str(name, prefix_len);
+	return xattr_getxattr_alloc_finish(handler, dentry, name, xattr_value,
+					   xattr_size, flags);
+}
+
+__unsafe static __always_inline ssize_t
+xattr_resolve_and_call_get(struct dentry *dentry, struct inode *inode,
+			   const char *name, void *__safec_nullable value,
+			   size_t size)
+{
+	size_t prefix_len = 0;
+	const struct xattr_handler *handler =
+		xattr_resolve_name(inode, name, &prefix_len);
+
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
+	name = __safec_advance_str(name, prefix_len);
+	return xattr_handler_call_get(handler, dentry, inode, name,
+				      value, size);
+}
+
+__unsafe static __always_inline int
+xattr_resolve_and_call_remove(const struct mnt_idmap *idmap,
+			      struct dentry *dentry, const char *name)
+{
+	size_t prefix_len = 0;
+	const struct xattr_handler *handler =
+		xattr_resolve_name(xattr_d_inode(dentry), name, &prefix_len);
+
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
+	name = __safec_advance_str(name, prefix_len);
+	return xattr_handler_call_remove_dentry(handler, idmap, dentry, name);
+}
+
+__unsafe static __always_inline ssize_t
+xattr_generic_list_all(struct dentry *dentry, char *buffer, size_t buffer_size)
+{
+	const struct xattr_handler *__safec_nullable handler;
+	ssize_t remaining_size = buffer_size;
+
+	for_each_sb_xattr_handler(xattr_dentry_sb(dentry), handler) {
+		int err = xattr_generic_list_one(dentry, handler, buffer,
+						 buffer_size, &remaining_size);
+		if (err)
+			return err;
+	}
+	return buffer_size - remaining_size;
+}
+
+__unsafe static __always_inline int
+xattr_resolve_and_call_set(const struct mnt_idmap *idmap, struct dentry *dentry,
+			   struct inode *inode, const char *name,
+			   const void *__safec_nullable value, size_t size,
+			   int flags)
+{
+	size_t prefix_len = 0;
+	const struct xattr_handler *handler =
+		xattr_resolve_name(inode, name, &prefix_len);
+
+	if (IS_ERR(handler))
+		return PTR_ERR(handler);
+	name = __safec_advance_str(name, prefix_len);
+	return xattr_handler_call_set(handler, idmap, dentry, inode, name,
+				      value, size, flags);
+}
+
+__unsafe static __always_inline int
+xattr_set_dentry_call(const struct mnt_idmap *idmap, struct dentry *dentry,
+		      const char *name, const void *value, size_t size,
+		      int flags)
+{
+	return __vfs_setxattr(idmap, dentry, xattr_d_inode(dentry), name,
+			      value, size, flags);
+}
+
+__unsafe static __always_inline ssize_t
+xattr_get_dentry_call(struct dentry *dentry, const char *name,
+		      void *value, size_t size)
+{
+	return __vfs_getxattr(dentry, xattr_d_inode(dentry), name, value, size);
+}
+#endif
+
 int
 __vfs_setxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	       struct inode *inode, const char *name, const void *value,
@@ -571,14 +667,13 @@ __vfs_setxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
+#ifdef __SAFE_C__
+	return xattr_resolve_and_call_set(idmap, dentry, inode, name,
+					  value, size, flags);
+#else
 	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-#ifdef __SAFE_C__
-	name = __safec_advance_str(name, prefix_len);
-	return xattr_handler_call_set(handler, idmap, dentry, inode, name,
-				      value, size, flags);
-#else
 	name += prefix_len;
 	if (!handler->set)
 		return -EOPNOTSUPP;
@@ -623,8 +718,13 @@ int __vfs_setxattr_noperm(const struct mnt_idmap *idmap,
 	if (issec)
 		inode->i_flags &= ~S_NOSEC;
 	if (inode->i_opflags & IOP_XATTR) {
+#ifdef __SAFE_C__
+		error = xattr_set_dentry_call(idmap, dentry, name,
+					      value, size, flags);
+#else
 		error = __vfs_setxattr(idmap, dentry, inode, name, value,
 				       size, flags);
+#endif
 		if (!error) {
 			fsnotify_xattr(dentry);
 			security_inode_post_setxattr(dentry, name, value,
@@ -645,8 +745,14 @@ int __vfs_setxattr_noperm(const struct mnt_idmap *idmap,
 			const char *suffix = name + XATTR_SECURITY_PREFIX_LEN;
 #endif
 
+#ifdef __SAFE_C__
+			error = security_inode_setsecurity(xattr_d_inode(dentry),
+							   suffix, value,
+							   size, flags);
+#else
 			error = security_inode_setsecurity(inode, suffix, value,
 							   size, flags);
+#endif
 			if (!error)
 				fsnotify_xattr(dentry);
 		}
@@ -689,7 +795,11 @@ __vfs_setxattr_locked(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (error)
 		goto out;
 
-	error = try_break_deleg(inode, 0, delegated_inode);
+#ifdef __SAFE_C__
+	error = try_break_deleg(xattr_d_inode(dentry), 0, delegated_inode);
+#else
+	error = try_break_deleg(d_inode(dentry), 0, delegated_inode);
+#endif
 	if (error)
 		goto out;
 
@@ -822,14 +932,13 @@ vfs_getxattr_alloc(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (error)
 		return error;
 
+#ifdef __SAFE_C__
+	return xattr_resolve_and_get_alloc(dentry, name, xattr_value,
+					   xattr_size, flags);
+#else
 	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-#ifdef __SAFE_C__
-	name = __safec_advance_str(name, prefix_len);
-	return xattr_getxattr_alloc_finish(handler, dentry, name, xattr_value,
-					   xattr_size, flags);
-#else
 	char *__safec_nullable value = *xattr_value;
 	name += prefix_len;
 	if (!handler->get)
@@ -861,14 +970,12 @@ __vfs_getxattr(struct dentry *dentry, struct inode *inode, const char *name,
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
+#ifdef __SAFE_C__
+	return xattr_resolve_and_call_get(dentry, inode, name, value, size);
+#else
 	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-#ifdef __SAFE_C__
-	name = __safec_advance_str(name, prefix_len);
-	return xattr_handler_call_get(handler, dentry, inode, name,
-				      value, size);
-#else
 	name += prefix_len;
 	if (!handler->get)
 		return -EOPNOTSUPP;
@@ -901,11 +1008,13 @@ vfs_getxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 #ifdef __SAFE_C__
 		const char *__null_terminated suffix =
 			__safec_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
+		int ret = xattr_getsecurity(idmap, xattr_d_inode(dentry),
+					    suffix, value, size);
 #else
 		const char *suffix = name + XATTR_SECURITY_PREFIX_LEN;
-#endif
 		int ret = xattr_getsecurity(idmap, inode, suffix, value,
 					    size);
+#endif
 		/*
 		 * Only overwrite the return value if a security module
 		 * is actually active.
@@ -915,7 +1024,11 @@ vfs_getxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		return ret;
 	}
 nolsm:
+#ifdef __SAFE_C__
+	return xattr_get_dentry_call(dentry, name, value, size);
+#else
 	return __vfs_getxattr(dentry, inode, name, value, size);
+#endif
 }
 EXPORT_SYMBOL_GPL(vfs_getxattr);
 
@@ -990,13 +1103,12 @@ __vfs_removexattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (is_posix_acl_xattr(name))
 		return -EOPNOTSUPP;
 
+#ifdef __SAFE_C__
+	return xattr_resolve_and_call_remove(idmap, dentry, name);
+#else
 	handler = xattr_resolve_name(inode, name, &prefix_len);
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-#ifdef __SAFE_C__
-	name = __safec_advance_str(name, prefix_len);
-	return xattr_handler_call_remove_dentry(handler, idmap, dentry, name);
-#else
 	name += prefix_len;
 	if (!handler->set)
 		return -EOPNOTSUPP;
@@ -1036,7 +1148,11 @@ __vfs_removexattr_locked(const struct mnt_idmap *idmap,
 	if (error)
 		goto out;
 
-	error = try_break_deleg(inode, 0, delegated_inode);
+#ifdef __SAFE_C__
+	error = try_break_deleg(xattr_d_inode(dentry), 0, delegated_inode);
+#else
+	error = try_break_deleg(d_inode(dentry), 0, delegated_inode);
+#endif
 	if (error)
 		goto out;
 
@@ -1779,6 +1895,11 @@ ssize_t file_listxattr(struct file *f, char __user *list, size_t size)
 	if (!dentry)
 		return -ENOENT;
 	audit_file(f);
+#ifdef __SAFE_C__
+	dentry = xattr_file_dentry(f);
+	if (!dentry)
+		return -ENOENT;
+#endif
 	return listxattr(dentry, list, size);
 }
 
@@ -2149,25 +2270,20 @@ generic_listxattr(struct dentry *dentry, char *buffer, size_t buffer_size)
 	ssize_t remaining_size = buffer_size;
 
 #ifdef __SAFE_C__
-	for_each_sb_xattr_handler(xattr_dentry_sb(dentry), handler) {
+	return xattr_generic_list_all(dentry, buffer, buffer_size);
 #else
 	for_each_sb_xattr_handler(dentry->d_sb, handler) {
-#endif
-#ifdef __SAFE_C__
-		int err = xattr_generic_list_one(dentry, handler, buffer,
-						 buffer_size, &remaining_size);
-#else
 		int err;
 
 		if (!handler->name || (handler->list && !handler->list(dentry)))
 			continue;
 		err = xattr_list_one(&buffer, &remaining_size, handler->name);
-#endif
 		if (err)
 			return err;
 	}
 
 	return buffer_size - remaining_size;
+#endif
 }
 EXPORT_SYMBOL(generic_listxattr);
 

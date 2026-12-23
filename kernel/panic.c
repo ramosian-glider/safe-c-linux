@@ -260,11 +260,16 @@ __unsafe static ssize_t warn_count_show(struct kobject *kobj,
 
 __unsafe static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
 
-__unsafe static __init int kernel_panic_sysfs_init(void)
+__unsafe static __always_inline int __safec_kernel_panic_sysfs_init_impl(void)
 {
 	if (kernel_kobj)
 		sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
 	return 0;
+}
+
+static __init int kernel_panic_sysfs_init(void)
+{
+	return __safec_kernel_panic_sysfs_init_impl();
 }
 late_initcall(kernel_panic_sysfs_init);
 #endif

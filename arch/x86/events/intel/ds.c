@@ -2098,7 +2098,7 @@ ds_pebs_enable_ctx(struct cpu_hw_events *_Unchecked cpuc, struct perf_event *eve
 	if (!ds)
 		return;
 
-	if (hwc->flags & PERF_X86_EVENT_AUTO_RELOAD) {
+	if (event->hw.flags & PERF_X86_EVENT_AUTO_RELOAD) {
 		ds->pebs_event_reset[idx] =
 			(u64)(-hwc->sample_period) & x86_pmu.cntval_mask;
 	} else {
@@ -2584,7 +2584,7 @@ static void intel_perf_event_update_pmc(struct perf_event *event, u64 pmc)
 	delta >>= shift;
 
 	local64_add(delta, &event->count);
-	local64_sub(delta, &hwc->period_left);
+	__unsafe { local64_sub(delta, &hwc->period_left); }
 }
 
 __unsafe static inline void __setup_pebs_counter_group(struct cpu_hw_events *cpuc,
@@ -3155,7 +3155,7 @@ intel_pmu_save_and_restart_reload(struct perf_event *event, int count)
 	old = ((s64)(prev_raw_count << shift) >> shift);
 	local64_add(new - old + count * period, &event->count);
 
-	local64_set(&hwc->period_left, -new);
+	__unsafe { local64_set(&hwc->period_left, -new); }
 
 	perf_event_update_userpage(event);
 
@@ -3220,7 +3220,7 @@ __intel_pmu_pebs_last_event(struct perf_event *event,
 		perf_event_overflow(event, data, regs);
 	}
 
-	if (hwc->flags & PERF_X86_EVENT_AUTO_RELOAD) {
+	if (event->hw.flags & PERF_X86_EVENT_AUTO_RELOAD) {
 		if (is_pebs_counter_event_group(event)) {
 			if (corrupted) {
 				intel_pmu_save_and_restart_reload(event, 1);
@@ -3369,12 +3369,16 @@ static void intel_pmu_pebs_event_update_no_drain(struct cpu_hw_events *_Unchecke
 	 * It needs to call intel_pmu_save_and_restart_reload() to
 	 * update the event->count for this case.
 	 */
-	for_each_set_bit(bit, (unsigned long *)&pebs_enabled, X86_PMC_IDX_MAX) {
+	{
+		unsigned long pebs_mask = pebs_enabled;
+
+		for_each_set_bit(bit, &pebs_mask, X86_PMC_IDX_MAX) {
 		__unsafe { event = cpuc->events[bit]; }
 		if (!event)
 			continue;
 		if (event->hw.flags & PERF_X86_EVENT_AUTO_RELOAD)
 			intel_pmu_save_and_restart_reload(event, 0);
+		}
 	}
 }
 
@@ -3536,26 +3540,30 @@ __intel_pmu_handle_pebs_record(struct pt_regs *iregs,
 	struct perf_event *event;
 	int bit;
 
-	for_each_set_bit(bit, (unsigned long *)&pebs_status, X86_PMC_IDX_MAX) {
-		if (bit >= INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS)
-			continue;
+	{
+		unsigned long status_mask = pebs_status;
 
-		__unsafe { event = cpuc->events[bit]; }
+		for_each_set_bit(bit, &status_mask, X86_PMC_IDX_MAX) {
+			if (bit >= INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS)
+				continue;
 
-		if (!event) {
-			WARN_ON_ONCE(1);
-			continue;
+			__unsafe { event = cpuc->events[bit]; }
+
+			if (!event) {
+				WARN_ON_ONCE(1);
+				continue;
+			}
+			if (WARN_ON_ONCE(!event->attr.precise_ip))
+				continue;
+
+			if (counts[bit]++) {
+				__intel_pmu_pebs_event(event, iregs, regs, data,
+						       pebs_last_get(last, bit),
+						       setup_sample);
+			}
+
+			pebs_last_set(last, bit, at);
 		}
-		if (WARN_ON_ONCE(!event->attr.precise_ip))
-			continue;
-
-		if (counts[bit]++) {
-			__intel_pmu_pebs_event(event, iregs, regs, data,
-					       pebs_last_get(last, bit),
-					       setup_sample);
-		}
-
-		pebs_last_set(last, bit, at);
 	}
 }
 
@@ -3574,20 +3582,24 @@ __intel_pmu_handle_last_pebs_record(struct pt_regs *iregs,
 	bool handled = false;
 	int bit;
 
-	for_each_set_bit(bit, (unsigned long *)&mask, X86_PMC_IDX_MAX) {
-		if (bit >= INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS)
-			continue;
+	{
+		unsigned long mask_ul = mask;
 
-		if (!counts[bit])
-			continue;
+		for_each_set_bit(bit, &mask_ul, X86_PMC_IDX_MAX) {
+			if (bit >= INTEL_PMC_IDX_FIXED + MAX_FIXED_PEBS_EVENTS)
+				continue;
 
-		handled = true;
-		__unsafe { event = cpuc->events[bit]; }
-		if (!event)
-			continue;
-		__intel_pmu_pebs_last_event(event, iregs, regs, data,
-					    pebs_last_get(last, bit),
-					    counts[bit], corrupted, setup_sample);
+			if (!counts[bit])
+				continue;
+
+			handled = true;
+			__unsafe { event = cpuc->events[bit]; }
+			if (!event)
+				continue;
+			__intel_pmu_pebs_last_event(event, iregs, regs, data,
+						    pebs_last_get(last, bit),
+						    counts[bit], corrupted, setup_sample);
+		}
 	}
 
 	/* All records are corrupted, reset sampling period. */

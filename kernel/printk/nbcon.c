@@ -1535,7 +1535,7 @@ bool nbcon_kthread_create(struct console *con)
 __unsafe static DEFINE_PER_CPU(unsigned int, nbcon_pcpu_emergency_nesting);
 __unsafe static unsigned int early_nbcon_pcpu_emergency_nesting __initdata;
 
-__unsafe static noinline __ref bool nbcon_cpu_emergency_active(void)
+__unsafe static __always_inline bool __safec_nbcon_cpu_emergency_active_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1544,7 +1544,7 @@ __unsafe static noinline __ref bool nbcon_cpu_emergency_active(void)
 	return *cnt != 0;
 }
 
-__unsafe static noinline __ref void nbcon_cpu_emergency_inc(void)
+__unsafe static __always_inline void __safec_nbcon_cpu_emergency_inc_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1553,7 +1553,7 @@ __unsafe static noinline __ref void nbcon_cpu_emergency_inc(void)
 	(*cnt)++;
 }
 
-__unsafe static noinline __ref void nbcon_cpu_emergency_dec(void)
+__unsafe static __always_inline void __safec_nbcon_cpu_emergency_dec_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1561,6 +1561,21 @@ __unsafe static noinline __ref void nbcon_cpu_emergency_dec(void)
 
 	if (!WARN_ON_ONCE(*cnt == 0))
 		(*cnt)--;
+}
+
+static noinline __ref bool nbcon_cpu_emergency_active(void)
+{
+	return __safec_nbcon_cpu_emergency_active_impl();
+}
+
+static noinline __ref void nbcon_cpu_emergency_inc(void)
+{
+	__safec_nbcon_cpu_emergency_inc_impl();
+}
+
+static noinline __ref void nbcon_cpu_emergency_dec(void)
+{
+	__safec_nbcon_cpu_emergency_dec_impl();
 }
 
 /**

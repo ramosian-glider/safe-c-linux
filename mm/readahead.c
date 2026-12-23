@@ -324,6 +324,32 @@ EXPORT_SYMBOL_GPL(file_ra_state_init);
  * to the end of the originally requested range because, for example, the
  * filesystem may expand the range upwards.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__ra_try_readahead_wrap(struct readahead_control *rac)
+{
+	return __ra_try_readahead(__ra_aops(__ra_mapping(rac)), rac);
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct folio *__safec_nullable
+__ra_next_and_try_read(struct readahead_control *rac)
+{
+	struct folio *__safec_nullable folio = __ra_next_folio(rac);
+
+	if (!folio)
+		return NULL;
+	if (__ra_try_read_folio(__ra_aops(__ra_mapping(rac)),
+				__ra_file(rac), folio))
+		return folio;
+	filemap_remove_folio(folio);
+	folio_unlock(folio);
+	folio_put(folio);
+	return NULL;
+}
+#endif
+
 static void read_pages(struct readahead_control *rac)
 {
 	const struct address_space_operations *aops = __ra_aops(__ra_mapping(rac));
@@ -337,7 +363,11 @@ static void read_pages(struct readahead_control *rac)
 		psi_memstall_enter(&rac->_pflags);
 	blk_start_plug(&plug);
 
+#ifdef __SAFE_C__
+	if (__ra_try_readahead_wrap(rac)) {
+#else
 	if (__ra_try_readahead(aops, rac)) {
+#endif
 		/* Clean up the remaining folios. */
 		while ((folio = __ra_next_folio(rac)) != NULL) {
 			folio_get(folio);
@@ -346,10 +376,13 @@ static void read_pages(struct readahead_control *rac)
 			folio_put(folio);
 		}
 	} else {
-		struct file *file = __ra_file(rac);
-
+#ifdef __SAFE_C__
+		while ((folio = __ra_next_and_try_read(rac)) != NULL)
+			;
+#else
 		while ((folio = __ra_next_folio(rac)) != NULL) {
-			if (__ra_try_read_folio(aops, file, folio)) {
+			if (__ra_try_read_folio(__ra_aops(__ra_mapping(rac)),
+						__ra_file(rac), folio)) {
 				;
 			} else {
 				filemap_remove_folio(folio);
@@ -357,6 +390,7 @@ static void read_pages(struct readahead_control *rac)
 				folio_put(folio);
 			}
 		}
+#endif
 	}
 
 	blk_finish_plug(&plug);
@@ -456,6 +490,7 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 			 * not worth getting one just for that.
 			 */
 			read_pages(ractl);
+			mapping = __ra_mapping(ractl);
 			ractl->_index += min_nrpages;
 			i = ractl->_index - index;
 			continue;
@@ -466,12 +501,14 @@ void page_cache_ra_unbounded(struct readahead_control *ractl,
 		if (!alloc_folio)
 			break;
 
+		mapping = __ra_mapping(ractl);
 		ret = filemap_add_folio(mapping, alloc_folio, index + i, gfp_mask);
 		if (ret < 0) {
 			__ra_folio_put_owned(alloc_folio);
 			if (ret == -ENOMEM)
 				break;
 			read_pages(ractl);
+			mapping = __ra_mapping(ractl);
 			ractl->_index += min_nrpages;
 			i = ractl->_index - index;
 			continue;
@@ -527,6 +564,7 @@ static void do_page_cache_ra(struct readahead_control *ractl,
 
 	__ra_inv_lock_shared(mapping);
 	page_cache_ra_unbounded(ractl, nr_to_read, lookahead_size);
+	mapping = __ra_mapping(ractl);
 	__ra_inv_unlock_shared(mapping);
 }
 
@@ -538,18 +576,20 @@ void force_page_cache_ra(struct readahead_control *ractl,
 		unsigned long nr_to_read)
 {
 	struct address_space *mapping = __ra_mapping(ractl);
-	struct file_ra_state *ra = __ra_state(ractl);
 	struct backing_dev_info *bdi = inode_to_bdi(__ra_host(mapping));
+	unsigned long io_pages = bdi->io_pages;
+	bool has_ops = __ra_has_ops(mapping);
+	struct file_ra_state *ra = __ra_state(ractl);
 	unsigned long max_pages;
 
-	if (unlikely(!__ra_has_ops(mapping)))
+	if (unlikely(!has_ops))
 		return;
 
 	/*
 	 * If the request exceeds the readahead window, allow the read to
 	 * be up to the optimal hardware IO size
 	 */
-	max_pages = max_t(unsigned long, bdi->io_pages, ra->ra_pages);
+	max_pages = max_t(unsigned long, io_pages, ra->ra_pages);
 	nr_to_read = min_t(unsigned long, nr_to_read, max_pages);
 	while (nr_to_read) {
 		unsigned long this_chunk = (2 * 1024 * 1024) / PAGE_SIZE;
@@ -651,6 +691,7 @@ static inline int ra_alloc_folio(struct readahead_control *ractl, pgoff_t index,
 	mark = round_down(mark, 1UL << order);
 	if (index == mark)
 		folio_set_readahead(alloc_folio);
+	mapping = __ra_mapping(ractl);
 	err = filemap_add_folio(mapping, alloc_folio, index, gfp);
 	if (err) {
 		__ra_folio_put_owned(alloc_folio);
@@ -724,6 +765,7 @@ void page_cache_ra_order(struct readahead_control *ractl,
 	}
 
 	read_pages(ractl);
+	mapping = __ra_mapping(ractl);
 	__ra_inv_unlock_shared(mapping);
 	memalloc_nofs_restore(nofs);
 
@@ -747,8 +789,8 @@ fallback:
 static unsigned long ractl_max_pages(struct readahead_control *ractl,
 		unsigned long req_size)
 {
-	struct backing_dev_info *bdi = inode_to_bdi(__ra_host(__ra_mapping(ractl)));
 	unsigned long max_pages = __ra_state(ractl)->ra_pages;
+	struct backing_dev_info *bdi = inode_to_bdi(__ra_host(__ra_mapping(ractl)));
 
 	/*
 	 * If the request exceeds the readahead window, allow the read to
@@ -759,18 +801,47 @@ static unsigned long ractl_max_pages(struct readahead_control *ractl,
 	return max_pages;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__ra_trace_sync(struct readahead_control *ractl, pgoff_t index,
+		unsigned long req_count)
+{
+	trace_page_cache_sync_ra(__ra_host(__ra_mapping(ractl)), index,
+				 __ra_state(ractl), req_count);
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__ra_page_cache_ra_order(struct readahead_control *ractl)
+{
+	page_cache_ra_order(ractl, __ra_state(ractl));
+}
+#else
+#define __ra_page_cache_ra_order(ractl) \
+	page_cache_ra_order((ractl), __ra_state(ractl))
+#endif
+
 void page_cache_sync_ra(struct readahead_control *ractl,
 		unsigned long req_count)
 {
 	struct address_space *mapping = __ra_mapping(ractl);
+	struct inode *host = __ra_host(mapping);
 	struct file *file = __ra_file(ractl);
+	bool has_file = !!file;
 	pgoff_t index = __ra_index(ractl);
 	bool do_forced_ra = file && (file->f_mode & FMODE_RANDOM);
-	struct file_ra_state *ra = __ra_state(ractl);
+	struct file_ra_state *ra;
 	unsigned long max_pages, contig_count;
 	pgoff_t prev_index, miss;
 
-	trace_page_cache_sync_ra(__ra_host(mapping), index, ra, req_count);
+#ifdef __SAFE_C__
+	__ra_trace_sync(ractl, index, req_count);
+	ra = __ra_state(ractl);
+#else
+	ra = __ra_state(ractl);
+	trace_page_cache_sync_ra(__ra_host(__ra_mapping(ractl)), index, ra, req_count);
+#endif
 	/*
 	 * Even if readahead is disabled, issue this request as readahead
 	 * as we'll need it to satisfy the requested range. The forced
@@ -778,7 +849,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 	 * requested range, which we'll set to 1 page for this case.
 	 */
 	if (!ra->ra_pages || blk_cgroup_congested()) {
-		if (!file)
+		if (!has_file)
 			return;
 		req_count = 1;
 		do_forced_ra = true;
@@ -791,6 +862,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 	}
 
 	max_pages = ractl_max_pages(ractl, req_count);
+	ra = __ra_state(ractl);
 	prev_index = (unsigned long long)ra->prev_pos >> PAGE_SHIFT;
 	/*
 	 * A start of file, oversized read, or sequential cache miss:
@@ -810,8 +882,10 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 	 * that a sequential stream would leave behind.
 	 */
 	rcu_read_lock();
+	mapping = __ra_mapping(ractl);
 	miss = page_cache_prev_miss(mapping, index - 1, max_pages);
 	rcu_read_unlock();
+	ra = __ra_state(ractl);
 	contig_count = index - miss - 1;
 	/*
 	 * Standalone, small random read. Read as is, and do not pollute the
@@ -833,14 +907,25 @@ void page_cache_sync_ra(struct readahead_control *ractl,
 readit:
 	ra->order = 0;
 	ractl->_index = ra->start;
-	page_cache_ra_order(ractl, ra);
+	__ra_page_cache_ra_order(ractl);
 }
 EXPORT_SYMBOL_GPL(page_cache_sync_ra);
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__ra_trace_async(struct readahead_control *ractl, pgoff_t index,
+		 unsigned long req_count)
+{
+	trace_page_cache_async_ra(__ra_host(__ra_mapping(ractl)), index,
+				  __ra_state(ractl), req_count);
+}
+#endif
 
 void page_cache_async_ra(struct readahead_control *ractl,
 		struct folio *folio, unsigned long req_count)
 {
 	struct address_space *mapping = __ra_mapping(ractl);
+	struct inode *host = __ra_host(mapping);
 	unsigned long max_pages;
 	struct file_ra_state *ra = __ra_state(ractl);
 	pgoff_t index = __ra_index(ractl);
@@ -856,13 +941,18 @@ void page_cache_async_ra(struct readahead_control *ractl,
 	if (folio_test_writeback(folio))
 		return;
 
-	trace_page_cache_async_ra(__ra_host(mapping), index, ra, req_count);
+#ifdef __SAFE_C__
+	__ra_trace_async(ractl, index, req_count);
+#else
+	trace_page_cache_async_ra(__ra_host(__ra_mapping(ractl)), index, ra, req_count);
+#endif
 	folio_clear_readahead(folio);
 
 	if (blk_cgroup_congested())
 		return;
 
 	max_pages = ractl_max_pages(ractl, req_count);
+	ra = __ra_state(ractl);
 	/*
 	 * It's the expected callback index, assume sequential access.
 	 * Ramp up sizes, and push forward the readahead window.
@@ -886,8 +976,10 @@ void page_cache_async_ra(struct readahead_control *ractl,
 	 * readahead size. Ramp it up and use it as the new readahead size.
 	 */
 	rcu_read_lock();
+	mapping = __ra_mapping(ractl);
 	start = page_cache_next_miss(mapping, index + 1, max_pages);
 	rcu_read_unlock();
+	ra = __ra_state(ractl);
 
 	if (!start || start - index > max_pages)
 		return;
@@ -905,7 +997,7 @@ readit:
 		ra->size -= end - aligned_end;
 	ra->async_size = ra->size;
 	ractl->_index = ra->start;
-	page_cache_ra_order(ractl, ra);
+	__ra_page_cache_ra_order(ractl);
 }
 EXPORT_SYMBOL_GPL(page_cache_async_ra);
 
@@ -985,11 +1077,11 @@ void readahead_expand(struct readahead_control *ractl,
 		      loff_t new_start, size_t new_len)
 {
 	struct address_space *mapping = __ra_mapping(ractl);
-	struct file_ra_state *ra = __ra_state(ractl);
-	pgoff_t new_index, new_nr_pages;
 	gfp_t gfp_mask = readahead_gfp_mask(mapping);
 	unsigned long min_nrpages = mapping_min_folio_nrpages(mapping);
 	unsigned int min_order = mapping_min_folio_order(mapping);
+	struct file_ra_state *ra = __ra_state(ractl);
+	pgoff_t new_index, new_nr_pages;
 
 	new_index = new_start / PAGE_SIZE;
 	/*
@@ -1003,6 +1095,7 @@ void readahead_expand(struct readahead_control *ractl,
 		unsigned long index = ractl->_index - 1;
 		struct folio *_Owned __safec_nullable alloc_folio;
 
+		mapping = __ra_mapping(ractl);
 		if (__readahead_has_folio(mapping, index))
 			return; /* Folio apparently present */
 
@@ -1010,6 +1103,7 @@ void readahead_expand(struct readahead_control *ractl,
 		if (!alloc_folio)
 			return;
 
+		mapping = __ra_mapping(ractl);
 		index = mapping_align_index(mapping, index);
 		if (filemap_add_folio(mapping, alloc_folio, index, gfp_mask) < 0) {
 			__ra_folio_put_owned(alloc_folio);
@@ -1037,6 +1131,7 @@ void readahead_expand(struct readahead_control *ractl,
 		unsigned long index = ractl->_index + ractl->_nr_pages;
 		struct folio *_Owned __safec_nullable alloc_folio;
 
+		mapping = __ra_mapping(ractl);
 		if (__readahead_has_folio(mapping, index))
 			return; /* Folio apparently present */
 
@@ -1044,6 +1139,7 @@ void readahead_expand(struct readahead_control *ractl,
 		if (!alloc_folio)
 			return;
 
+		mapping = __ra_mapping(ractl);
 		index = mapping_align_index(mapping, index);
 		if (filemap_add_folio(mapping, alloc_folio, index, gfp_mask) < 0) {
 			__ra_folio_put_owned(alloc_folio);
@@ -1060,6 +1156,7 @@ void readahead_expand(struct readahead_control *ractl,
 			}
 		}
 		ractl->_nr_pages += min_nrpages;
+		ra = __ra_state(ractl);
 		if (ra) {
 			ra->size += min_nrpages;
 			ra->async_size += min_nrpages;

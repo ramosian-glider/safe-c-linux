@@ -1914,6 +1914,7 @@ static s64 update_se(struct rq *rq, struct sched_entity *se)
 		account_group_exec_runtime(running, delta_exec);
 		safec_account_mm_sched_curr(rq, delta_exec);
 
+		running = safec_rq_curr(rq);
 		cgroup_account_cputime(running, delta_exec);
 	} else {
 		/* If not task, account the time against donor se  */
@@ -8855,6 +8856,7 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	if (p->in_iowait)
 		cpufreq_update_util(rq, SCHED_CPUFREQ_IOWAIT);
 
+	cfs_rq = &rq->cfs;
 	curr = (safec_cfs_rq_curr(cfs_rq) == &p->se);
 	/*
 	 * This can actually happen with CFS_BANDWIDTH, a task can be throttled
@@ -8970,6 +8972,7 @@ static bool __dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 
 	safec_clear_buddies_se(se);
 
+	cfs_rq = &rq->cfs;
 	update_curr_eevdf(cfs_rq);
 	update_entity_lag(cfs_rq, se);
 
@@ -9083,7 +9086,7 @@ safec_swb_tmpmask(void)
 	return this_cpu_cpumask_var_ptr(should_we_balance_tmpmask);
 }
 
-__unsafe static __init void safec_zalloc_fair_cpumasks(int i)
+__unsafe static __always_inline void safec_zalloc_fair_cpumasks(int i)
 {
 	zalloc_cpumask_var_node(&per_cpu(load_balance_mask, i), GFP_KERNEL, cpu_to_node(i));
 	zalloc_cpumask_var_node(&per_cpu(select_rq_mask,    i), GFP_KERNEL, cpu_to_node(i));
@@ -10888,6 +10891,7 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 	 * prevents us from potentially nominating it as a false LAST_BUDDY
 	 * below.
 	 */
+	cse_is_idle = se_is_idle(se);
 	if (!sched_feat(PREEMPT_SHORT) && safec_test_rq_curr_need_resched(rq))
 		return;
 
@@ -10896,7 +10900,8 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 
 	WARN_ON_ONCE(!has_pse);
 
-	cse_is_idle = se_is_idle(se);
+	donor = safec_rq_donor(rq);
+	se = &donor->se;
 	pse_is_idle = se_is_idle(&p->se);
 
 	nse = se;
@@ -10908,6 +10913,9 @@ static void wakeup_preempt_fair(struct rq *rq, struct task_struct *p, int wake_f
 		goto preempt;
 
 	update_curr_fair(rq);
+
+	donor = safec_rq_donor(rq);
+	se = &donor->se;
 
 	if (cse_is_idle != pse_is_idle)
 		goto update;
@@ -10981,7 +10989,7 @@ pick:
 	 * If @p is eligible but not the next task to run then cancel protection
 	 * to prevent large scheduling latency
 	 */
-	if (preempt_action == PREEMPT_WAKEUP_SHORT && entity_eligible(cfs_rq, pse))
+	if (preempt_action == PREEMPT_WAKEUP_SHORT && entity_eligible(&rq->cfs, pse))
 		goto preempt;
 update:
 	if (sched_feat(RUN_TO_PARITY))
@@ -11002,12 +11010,13 @@ static struct task_struct *__safec_nullable
 pick_task_fair_checked(struct rq *rq, struct rq_flags *rf, bool *retry)
 	__must_hold(__rq_lockp(rq))
 {
-	struct cfs_rq *cfs_rq = &rq->cfs;
+	struct cfs_rq *cfs_rq;
 	struct sched_entity *se;
 	struct task_struct *p;
 	int new_tasks;
 
 again:
+	cfs_rq = &rq->cfs;
 	if (!cfs_rq->h_nr_queued)
 		goto idle;
 
@@ -12628,6 +12637,9 @@ void update_group_capacity(struct sched_domain *sd, int cpu)
 		 * span the current group.
 		 */
 
+		sdg = fair_sd_groups(sd);
+		if (!sdg)
+			return;
 		for_each_cpu(cpu, sched_group_span(sdg)) {
 			unsigned long cpu_cap = capacity_of(cpu);
 
@@ -13800,7 +13812,12 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
 	case group_misfit_task:
 		/* Select group with the highest max capacity */
 		{
-			unsigned long local_max_cap = fair_sg_sgc(local)->max_capacity;
+			unsigned long local_max_cap;
+
+			local = safec_sd_group_at(sd, local_idx);
+			if (!local)
+				return NULL;
+			local_max_cap = fair_sg_sgc(local)->max_capacity;
 
 			idlest = safec_sd_group_at(sd, idlest_idx);
 			if (idlest && local_max_cap >= fair_sg_sgc(idlest)->max_capacity)
@@ -15036,6 +15053,7 @@ more_balance:
 		/*
 		 * We failed to reach balance because of affinity.
 		 */
+		sd_parent = safec_sd_parent(sd);
 		if (sd_parent) {
 			struct sched_group *__safec_nullable pg = fair_sd_groups(sd_parent);
 
@@ -15154,6 +15172,7 @@ out_balanced:
 	 * constraints. Clear the imbalance flag only if other tasks got
 	 * a chance to move and fix the imbalance.
 	 */
+	sd_parent = safec_sd_parent(sd);
 	if (sd_parent && !(env.flags & LBF_ALL_PINNED)) {
 		struct sched_group *__safec_nullable pg = fair_sd_groups(sd_parent);
 

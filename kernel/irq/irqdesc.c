@@ -393,7 +393,7 @@ __unsafe static ssize_t actions_show(struct kobject *kobj, struct kobj_attribute
 IRQ_ATTR_RO(actions);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[8];
+	const struct attribute *_Unchecked __safec_nullable attrs[8];
 } irq_attrs_box = {
 	.attrs = {
 		&per_cpu_count_attr.attr,
@@ -410,7 +410,7 @@ static const struct attribute_group irq_group = {
 	.attrs_const = irq_attrs_box.attrs,
 };
 struct irq_groups_box {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 };
 __unsafe static struct irq_groups_box irq_groups_box __ro_after_init = {
 	.groups = {

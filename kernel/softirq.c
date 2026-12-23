@@ -65,7 +65,7 @@ struct safec_percpu_task_box {
 	void *_Unchecked __safec_nullable ptr;
 };
 __unsafe DEFINE_PER_CPU(struct safec_percpu_task_box, __safec_ksoftirqd_box);
-__asm__(".globl ksoftirqd\n\t.set ksoftirqd, __safec_ksoftirqd_box");
+__unsafe __asm__(".globl ksoftirqd\n\t.set ksoftirqd, __safec_ksoftirqd_box");
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
 __safec_ksoftirqd_read(void)
@@ -874,7 +874,7 @@ static inline void tick_irq_exit(void)
 #ifdef CONFIG_IRQ_FORCED_THREADING
 #ifdef __SAFE_C__
 __unsafe DEFINE_PER_CPU(struct safec_percpu_task_box, __safec_ktimerd_box);
-__asm__(".globl ktimerd\n\t.set ktimerd, __safec_ktimerd_box");
+__unsafe __asm__(".globl ktimerd\n\t.set ktimerd, __safec_ktimerd_box");
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
 __safec_ktimerd_read(void)
@@ -1268,7 +1268,7 @@ void tasklet_unlock_wait(struct tasklet_struct *t)
 EXPORT_SYMBOL_GPL(tasklet_unlock_wait);
 #endif
 
-__unsafe void __init softirq_init(void)
+__unsafe static void __safec_softirq_init(void)
 {
 	int cpu;
 
@@ -1281,6 +1281,11 @@ __unsafe void __init softirq_init(void)
 
 	open_softirq(TASKLET_SOFTIRQ, tasklet_action);
 	open_softirq(HI_SOFTIRQ, tasklet_hi_action);
+}
+
+__unsafe void __init softirq_init(void)
+{
+	__safec_softirq_init();
 }
 
 static int ksoftirqd_should_run(unsigned int cpu)
@@ -1389,7 +1394,7 @@ __unsafe static struct smp_hotplug_thread timer_thread = {
 };
 #endif
 
-__unsafe static __init int spawn_ksoftirqd(void)
+__unsafe static int __safec_spawn_ksoftirqd(void)
 {
 #ifdef __SAFE_C__
 	softirq_threads.store = (struct task_struct *__safec_nullable *__percpu)&__safec_ksoftirqd_box;
@@ -1406,6 +1411,11 @@ __unsafe static __init int spawn_ksoftirqd(void)
 	}
 #endif
 	return 0;
+}
+
+__unsafe static __init int spawn_ksoftirqd(void)
+{
+	return __safec_spawn_ksoftirqd();
 }
 early_initcall(spawn_ksoftirqd);
 

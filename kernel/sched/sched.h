@@ -1887,13 +1887,8 @@ const struct sched_class name##_sched_class \
 	__section("__" #name "_sched_class")
 
 /* Defined in include/asm-generic/vmlinux.lds.h */
-#ifdef __SAFE_C__
-__unsafe extern struct sched_class __sched_class_highest[1];
-__unsafe extern struct sched_class __sched_class_lowest[1];
-#else
-extern struct sched_class __sched_class_highest[];
-extern struct sched_class __sched_class_lowest[];
-#endif
+__unsafe extern struct sched_class __sched_class_highest[];
+__unsafe extern struct sched_class __sched_class_lowest[];
 
 extern const struct sched_class stop_sched_class;
 extern const struct sched_class dl_sched_class;
@@ -1949,14 +1944,45 @@ __unsafe static inline const struct sched_class *sched_class_next(const struct s
 #define for_class_range(class, _from, _to) \
 	for (class = (_from); class < (_to); class = sched_class_next(class))
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline const void *_Static __safec_sched_class_highest_ptr(void)
+{
+	return __unsafe_forge_single(const void *, &__sched_class_highest);
+}
+
+__unsafe static __always_inline const void *_Static __safec_sched_class_lowest_ptr(void)
+{
+	return __unsafe_forge_single(const void *, &__sched_class_lowest);
+}
+
+__unsafe static __always_inline const struct sched_class *
+__safec_sched_class_cast(const void *p)
+{
+	return __unsafe_forge_single(const struct sched_class *, p);
+}
+
+#define __safec_sched_class_highest() \
+	__safec_sched_class_cast(__safec_sched_class_highest_ptr())
+#define __safec_sched_class_lowest() \
+	__safec_sched_class_cast(__safec_sched_class_lowest_ptr())
+
+#define for_each_class(class) \
+	for_class_range(class, __safec_sched_class_highest(), __safec_sched_class_lowest())
+#else
 #define for_each_class(class) \
 	for_class_range(class, __sched_class_highest, __sched_class_lowest)
+#endif
 
 #define for_active_class_range(class, _from, _to)				\
 	for (class = (_from); class != (_to); class = next_active_class(class))
 
+#ifdef __SAFE_C__
+#define for_each_active_class(class)						\
+	for_active_class_range(class, __safec_sched_class_highest(), __safec_sched_class_lowest())
+#else
 #define for_each_active_class(class)						\
 	for_active_class_range(class, __sched_class_highest, __sched_class_lowest)
+#endif
 
 #define sched_class_above(_a, _b)	((_a) < (_b))
 
@@ -3737,6 +3763,30 @@ static inline void rq_unlock(struct rq *rq, struct rq_flags *rf)
 	raw_spin_rq_unlock(rq);
 }
 
+#ifdef __SAFE_C__
+DEFINE_LOCK_GUARD_1(rq_lock, struct rq,
+		    rq_lock(_T->lock, &_T->rf),
+		    ({ struct rq_flags __rf = _T->rf; rq_unlock(_T->lock, &__rf); }),
+		    struct rq_flags rf)
+
+DECLARE_LOCK_GUARD_1_ATTRS(rq_lock, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_rq_lock_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock, _T)
+
+DEFINE_LOCK_GUARD_1(rq_lock_irq, struct rq,
+		    rq_lock_irq(_T->lock, &_T->rf),
+		    ({ struct rq_flags __rf = _T->rf; rq_unlock_irq(_T->lock, &__rf); }),
+		    struct rq_flags rf)
+
+DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irq, __acquires(__rq_lockp(_T)),
+			   __releases(__rq_lockp(*(struct rq **)_T)));
+#define class_rq_lock_irq_constructor(_T) WITH_LOCK_GUARD_1_ATTRS(rq_lock_irq, _T)
+
+DEFINE_LOCK_GUARD_1(rq_lock_irqsave, struct rq,
+		    rq_lock_irqsave(_T->lock, &_T->rf),
+		    ({ struct rq_flags __rf = _T->rf; rq_unlock_irqrestore(_T->lock, &__rf); }),
+		    struct rq_flags rf)
+#else
 DEFINE_LOCK_GUARD_1(rq_lock, struct rq,
 		    rq_lock(_T->lock, &_T->rf),
 		    rq_unlock(_T->lock, &_T->rf),
@@ -3759,6 +3809,7 @@ DEFINE_LOCK_GUARD_1(rq_lock_irqsave, struct rq,
 		    rq_lock_irqsave(_T->lock, &_T->rf),
 		    rq_unlock_irqrestore(_T->lock, &_T->rf),
 		    struct rq_flags rf)
+#endif
 
 DECLARE_LOCK_GUARD_1_ATTRS(rq_lock_irqsave, __acquires(__rq_lockp(_T)),
 			   __releases(__rq_lockp(*(struct rq **)_T)));

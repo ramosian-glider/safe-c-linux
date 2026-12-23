@@ -110,9 +110,9 @@ __dp_d_parent(const struct dentry *dentry)
 }
 
 __unsafe static __always_inline struct mount *
-__dp_real_mount(struct vfsmount *mnt)
+__dp_real_mount(const struct vfsmount *mnt)
 {
-	return real_mount(mnt);
+	return real_mount((struct vfsmount *)mnt);
 }
 
 __unsafe static __always_inline bool
@@ -143,9 +143,10 @@ __dp_has_d_dname(const struct dentry *dentry, const struct vfsmount *mnt)
 }
 
 __unsafe static __always_inline char *
-__dp_d_dname(const struct path *path, struct dentry *dentry,
-	     char *buf, int buflen)
+__dp_d_dname(const struct path *path, char *buf, int buflen)
 {
+	struct dentry *dentry = path->dentry;
+
 	return __unsafe_forge_single(char *,
 				     dentry->d_op->d_dname(dentry, buf, buflen));
 }
@@ -273,9 +274,12 @@ __dp_dentry_name(const struct dentry *dentry, u32 *dlen)
 static bool prepend_name(struct prepend_buffer *p, const struct qstr *name)
 {
 #ifdef __SAFE_C__
-	u32 dlen = READ_ONCE(name->len);
-	const char *__bidi_indexable dname = __dp_load_qstr_name(name, dlen);
+	u32 dlen;
+	const char *__bidi_indexable dname;
 	bool ok;
+
+	__unsafe { dlen = READ_ONCE(name->len); }
+	dname = __dp_load_qstr_name(name, dlen);
 
 	ok = prepend(p, dname, dlen);
 	return ok && prepend_char(p, '/');
@@ -496,7 +500,7 @@ char *d_path(const struct path *path, char *buf, int buflen)
 	 * and instead have d_path return the mounted path.
 	 */
 	if (__dp_has_d_dname(dentry, mnt))
-		return __dp_d_dname(path, dentry, buf, buflen);
+		return __dp_d_dname(path, buf, buflen);
 
 	rcu_read_lock();
 	__dp_get_fs_root_rcu_from_current(&root);

@@ -165,8 +165,10 @@ void setup_clear_cpu_cap(unsigned int feature)
  */
 static const char *x86_feature_name(unsigned int feature, char *__safec_counted_by(16) buf)
 {
-	if (x86_cap_flags[feature])
-		return x86_cap_flags[feature];
+	const char *__safec_nullable name = x86_cap_flags[feature];
+
+	if (name)
+		return name;
 
 	snprintf(buf, 16, "%d*32+%2d", feature / 32, feature % 32);
 

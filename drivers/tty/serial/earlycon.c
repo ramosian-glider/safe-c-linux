@@ -62,7 +62,7 @@ earlycon_map(resource_size_t paddr, size_t size)
 	return base;
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 earlycon_init_from_name(struct console *earlycon,
 			const char *__null_terminated name_in)
 {
@@ -116,7 +116,7 @@ static void __init earlycon_print_info(struct earlycon_device *device)
 	earlycon_log_info(device, ioinfos);
 }
 
-__unsafe static __always_inline int __init
+__unsafe static __always_inline int
 earlycon_parse_addr(char *options, enum uart_iotype *iotype,
 		    resource_size_t *addr,
 		    char *__single _Unchecked __safec_nullable *opt_out)
@@ -128,7 +128,7 @@ earlycon_parse_addr(char *options, enum uart_iotype *iotype,
 	return ret;
 }
 
-__unsafe static __always_inline void __init
+__unsafe static __always_inline void
 earlycon_parse_baud_clk(struct earlycon_device *device, char *options)
 {
 	struct uart_port *port = &device->port;
@@ -191,13 +191,28 @@ earlycon_call_setup(const struct earlycon_id *match,
 	}
 }
 
+__unsafe static __always_inline int earlycon_parse_options(char *buf)
+{
+	return parse_options(&early_console_dev, buf);
+}
+
+__unsafe static __always_inline int
+earlycon_call_setup_dev(const struct earlycon_id *match,
+			char *__safec_nullable buf)
+{
+	int err = earlycon_call_setup(match, &early_console_dev, buf);
+
+	earlycon_print_info(&early_console_dev);
+	return err;
+}
+
 static int __init register_earlycon(char *__safec_nullable buf, const struct earlycon_id *match)
 {
 	int err;
 	bool has_write;
 
 	/* On parsing error, pass the options buf to the setup function */
-	if (buf && !parse_options(&early_console_dev, buf))
+	if (buf && !earlycon_parse_options(buf))
 		buf = NULL;
 
 	spin_lock_init(&early_console_dev.port.lock);
@@ -207,8 +222,7 @@ static int __init register_earlycon(char *__safec_nullable buf, const struct ear
 		early_console_dev.port.membase =
 			earlycon_map(early_console_dev.port.mapbase, 64);
 
-	err = earlycon_call_setup(match, &early_console_dev, buf);
-	earlycon_print_info(&early_console_dev);
+	err = earlycon_call_setup_dev(match, buf);
 	if (err < 0)
 		return err;
 	__unsafe { has_write = early_console_dev.con->write != NULL; }

@@ -2622,7 +2622,7 @@ int timers_dead_cpu(unsigned int cpu)
 #ifdef __SAFE_C__
 __unsafe
 #endif
-static void __init init_timer_cpu(int cpu)
+static __always_inline void init_timer_cpu(int cpu)
 {
 	struct timer_base *base;
 	int i;

@@ -279,14 +279,14 @@ u8250_tport_uport(struct tty_port *port)
 	return container_of(port, struct uart_state, port)->uart_port;
 }
 
-static __always_inline void
+__unsafe static __always_inline void
 u8250_tty_flip_push(struct uart_port *port)
 {
-	__unsafe { tty_flip_buffer_push(&port->state->port); }
+	tty_flip_buffer_push(&port->state->port);
 }
 
 static __always_inline bool
-u8250_xmit_fifo_empty(struct uart_port *port)
+u8250_xmit_fifo_empty(const struct uart_port *port)
 {
 	__unsafe { return kfifo_is_empty(&port->state->port.xmit_fifo); }
 }
@@ -1845,7 +1845,7 @@ static void serial8250_stop_rx(struct uart_port *port)
 	up->ier &= ~(UART_IER_RLSI | UART_IER_RDI);
 	u8250_port_out(port, UART_IER, up->ier);
 
-	serial8250_rpm_put(up);
+	serial8250_rpm_put(up_to_u8250p(port));
 }
 
 /**
@@ -2189,7 +2189,7 @@ static void serial8250_enable_ms(struct uart_port *port)
 
 	serial8250_rpm_get(up);
 	u8250_port_out(port, UART_IER, up->ier);
-	serial8250_rpm_put(up);
+	serial8250_rpm_put(up_to_u8250p(port));
 }
 
 void serial8250_read_char(struct uart_8250_port *up, u16 lsr)
@@ -2510,6 +2510,7 @@ static int serial8250_tx_threshold_handle_irq(struct uart_port *port)
 		unsigned long flags;
 
 		u8250_port_lock_irqsave(port, &flags);
+		up = up_to_u8250p(port);
 		serial8250_tx_chars(up);
 		u8250_port_unlock_irqrestore(port, flags);
 	}
@@ -2526,12 +2527,13 @@ static unsigned int serial8250_tx_empty(struct uart_port *port)
 
 	serial8250_rpm_get(up);
 	u8250_port_lock_irqsave(port, &flags);
+	up = up_to_u8250p(port);
 
 	if (!serial8250_tx_dma_running(up) && uart_lsr_tx_empty(serial_lsr_in(up)))
 		ret = TIOCSER_TEMT;
 
 	u8250_port_unlock_irqrestore(port, flags);
-	serial8250_rpm_put(up);
+	serial8250_rpm_put(up_to_u8250p(port));
 	return ret;
 }
 
@@ -2591,6 +2593,7 @@ void serial8250_do_break_ctl(struct uart_port *port, int break_state)
 
 	serial8250_rpm_get(up);
 	u8250_port_lock_irqsave(port, &flags);
+	up = up_to_u8250p(port);
 
 	if (break_state == -1)
 		up->lcr |= UART_LCR_SBC;
@@ -2599,7 +2602,7 @@ void serial8250_do_break_ctl(struct uart_port *port, int break_state)
 	u8250_port_out(port, UART_LCR, up->lcr);
 
 	u8250_port_unlock_irqrestore(port, flags);
-	serial8250_rpm_put(up);
+	serial8250_rpm_put(up_to_u8250p(port));
 }
 EXPORT_SYMBOL_GPL(serial8250_do_break_ctl);
 
@@ -2751,12 +2754,13 @@ static void serial8250_startup_special(struct uart_port *port)
 		 * Synchronize UART_IER access against the console.
 		 */
 		u8250_port_lock_irqsave(port, &flags);
+		up = up_to_u8250p(port);
 		up->acr = 0;
 		u8250_port_out(port, UART_LCR, UART_LCR_CONF_MODE_B);
 		u8250_port_out(port, UART_EFR, UART_EFR_ECB);
 		u8250_port_out(port, UART_IER, 0);
 		u8250_port_out(port, UART_LCR, 0);
-		serial_icr_write(up, UART_CSR, 0); /* Reset the UART */
+		serial_icr_write(up_to_u8250p(port), UART_CSR, 0); /* Reset the UART */
 		u8250_port_out(port, UART_LCR, UART_LCR_CONF_MODE_B);
 		u8250_port_out(port, UART_EFR, UART_EFR_ECB);
 		u8250_port_out(port, UART_LCR, 0);
@@ -2825,6 +2829,7 @@ static void serial8250_set_TRG_levels(struct uart_port *port)
 			return;
 		}
 		u8250_port_out(port, UART_ALTR_AFR, UART_ALTR_EN_TXFIFO_LW);
+		up = up_to_u8250p(port);
 		u8250_port_out(port, UART_ALTR_TX_LOW,
 			       port->fifosize - up->tx_loadsz);
 		u8250_set_handle_irq(port, serial8250_tx_threshold_handle_irq);
@@ -2855,6 +2860,7 @@ static void serial8250_THRE_test(struct uart_port *port)
 	 * Synchronize UART_IER access against the console.
 	 */
 	u8250_port_lock_irqsave(port, &flags);
+	up = up_to_u8250p(port);
 	serial8250_wait_for_xmitr(up, UART_LSR_THRE);
 	serial_port_out_sync(port, UART_IER, UART_IER_THRI);
 	udelay(1); /* allow THRE to set */
@@ -2915,6 +2921,7 @@ static void serial8250_iir_txen_test(struct uart_port *port)
 	 * This way, we'll never enable UART_BUG_TXEN.
 	 */
 	if (lsr_temt && iir_noint) {
+		up = up_to_u8250p(port);
 		if (!(up->bugs & UART_BUG_TXEN)) {
 			up->bugs |= UART_BUG_TXEN;
 			u8250_log_txen_workaround(port);
@@ -2923,6 +2930,7 @@ static void serial8250_iir_txen_test(struct uart_port *port)
 	}
 
 	/* FIXME: why is this needed? */
+	up = up_to_u8250p(port);
 	up->bugs &= ~UART_BUG_TXEN;
 }
 
@@ -2954,7 +2962,7 @@ int serial8250_do_startup(struct uart_port *port)
 	if (port->iotype != up->cur_iotype)
 		set_io_from_upio(port);
 
-	serial8250_rpm_get(up);
+	serial8250_rpm_get(up_to_u8250p(port));
 
 	serial8250_startup_special(port);
 
@@ -2962,7 +2970,7 @@ int serial8250_do_startup(struct uart_port *port)
 	 * Clear the FIFO buffers and disable them.
 	 * (they will be reenabled in set_termios())
 	 */
-	serial8250_clear_fifos(up);
+	serial8250_clear_fifos(up_to_u8250p(port));
 
 	serial8250_clear_interrupts(port);
 
@@ -2975,13 +2983,14 @@ int serial8250_do_startup(struct uart_port *port)
 	    (u8250_port_in(port, UART_LSR) == 0xff)) {
 		u8250_log_dev_info_ratelimited(port,
 					       "LSR safety check engaged!");
-		serial8250_rpm_put(up);
+		serial8250_rpm_put(up_to_u8250p(port));
 		return -ENODEV;
 	}
 
 	serial8250_set_TRG_levels(port);
 
 	/* Check if we need to have shared IRQs */
+	up = up_to_u8250p(port);
 	if (port->irq && (up->port.flags & UPF_SHARE_IRQ))
 		up->port.irqflags |= IRQF_SHARED;
 
@@ -3016,10 +3025,11 @@ int serial8250_do_startup(struct uart_port *port)
 
 		if (u8250_is_console(port))
 			msg = "forbid DMA for kernel console";
-		else if (serial8250_request_dma(up))
+		else if (serial8250_request_dma(up_to_u8250p(port)))
 			msg = "failed to request DMA";
 		if (msg) {
 			u8250_log_dev_warn_ratelimited(port, msg);
+			up = up_to_u8250p(port);
 			__unsafe { up->dma = NULL; }
 		}
 	}
@@ -3029,6 +3039,7 @@ int serial8250_do_startup(struct uart_port *port)
 	 * enable until after the FIFOs are enabled; otherwise, an already-
 	 * active sender can swamp the interrupt handler with "too much work".
 	 */
+	up = up_to_u8250p(port);
 	up->ier = UART_IER_RLSI | UART_IER_RDI;
 
 	if (port->flags & UPF_FOURPORT) {
@@ -3068,12 +3079,14 @@ void serial8250_do_shutdown(struct uart_port *port)
 	 * Synchronize UART_IER access against the console.
 	 */
 	u8250_port_lock_irqsave(port, &flags);
+	up = up_to_u8250p(port);
 	up->ier = 0;
 	u8250_port_out(port, UART_IER, 0);
 	u8250_port_unlock_irqrestore(port, flags);
 
 	synchronize_irq(port->irq);
 
+	up = up_to_u8250p(port);
 	if (up->dma)
 		serial8250_release_dma(up);
 
@@ -3093,9 +3106,9 @@ void serial8250_do_shutdown(struct uart_port *port)
 	u8250_port_out(port, UART_LCR, lcr);
 	u8250_port_unlock_irqrestore(port, flags);
 
-	serial8250_clear_fifos(up);
+	serial8250_clear_fifos(up_to_u8250p(port));
 
-	rsa_disable(up);
+	rsa_disable(up_to_u8250p(port));
 
 	/*
 	 * Read data port to reset things, and then unlink from
@@ -3108,6 +3121,7 @@ void serial8250_do_shutdown(struct uart_port *port)
 	 */
 	synchronize_irq(port->irq);
 
+	up = up_to_u8250p(port);
 	serial8250_rpm_put(up);
 
 	u8250_ops_release_irq(up);
@@ -3176,6 +3190,7 @@ static unsigned int serial8250_do_get_divisor(struct uart_port *port, unsigned i
 	/*
 	 * Oxford Semi 952 rev B workaround
 	 */
+	up = up_to_u8250p(port);
 	if (up->bugs & UART_BUG_QUOT && (quot & 0xff) == 0)
 		quot++;
 
@@ -3228,12 +3243,13 @@ void serial8250_do_set_divisor(struct uart_port *port, unsigned int baud,
 	 * For NatSemi, switch to bank 2 not bank 1, to avoid resetting EXCR2,
 	 * otherwise just set DLAB
 	 */
+	up = up_to_u8250p(port);
 	if (up->capabilities & UART_NATSEMI)
 		u8250_port_out(port, UART_LCR, 0xe0);
 	else
 		u8250_port_out(port, UART_LCR, up->lcr | UART_LCR_DLAB);
 
-	serial_dl_write(up, quot);
+	serial_dl_write(up_to_u8250p(port), quot);
 }
 EXPORT_SYMBOL_GPL(serial8250_do_set_divisor);
 
@@ -3470,16 +3486,18 @@ static void serial8250_set_fcr(struct uart_port *port, struct ktermios *termios)
 	 * LCR DLAB must be reset to enable 64-byte FIFO mode. If the FCR is written without DLAB
 	 * set, this mode will be disabled.
 	 */
+	up = up_to_u8250p(port);
 	u8250_port_out(port, UART_LCR, up->lcr);
 
 	if (is_16750)
 		return;
 
 	/* emulated UARTs (Lucent Venus 167x) need two steps */
+	up = up_to_u8250p(port);
 	if (up->fcr & UART_FCR_ENABLE_FIFO)
 		u8250_port_out(port, UART_FCR, UART_FCR_ENABLE_FIFO);
 
-	u8250_port_out(port, UART_FCR, up->fcr);
+	u8250_port_out(port, UART_FCR, up_to_u8250p(port)->fcr);
 }
 
 void
@@ -3491,6 +3509,7 @@ serial8250_do_set_termios(struct uart_port *port, struct ktermios *termios,
 	u8 lcr;
 
 	serial8250_set_mini(port, termios);
+	up = up_to_u8250p(port);
 	lcr = serial8250_compute_lcr(up, termios->c_cflag);
 	baud = serial8250_get_baud_rate(port, termios, old);
 	quot = serial8250_get_divisor(port, baud, &frac);
@@ -3500,12 +3519,13 @@ serial8250_do_set_termios(struct uart_port *port, struct ktermios *termios,
 	 *
 	 * Synchronize UART_IER access against the console.
 	 */
-	serial8250_rpm_get(up);
+	serial8250_rpm_get(up_to_u8250p(port));
 	{
 		unsigned long flags;
 
 		u8250_port_lock_irqsave(port, &flags);
 
+		up = up_to_u8250p(port);
 		up->lcr = lcr;
 		serial8250_set_trigger_for_slow_speed(port, termios, baud);
 		serial8250_set_afe(port, termios);
@@ -3524,7 +3544,7 @@ serial8250_do_set_termios(struct uart_port *port, struct ktermios *termios,
 		serial8250_set_mctrl(port, port->mctrl);
 		u8250_port_unlock_irqrestore(port, flags);
 	}
-	serial8250_rpm_put(up);
+	serial8250_rpm_put(up_to_u8250p(port));
 
 	/* Don't rewrite B0 */
 	if (tty_termios_baud_rate(termios))
@@ -3796,7 +3816,7 @@ static ssize_t rx_trig_bytes_store(struct device *dev,
 __unsafe static DEVICE_ATTR_RW(rx_trig_bytes);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } serial8250_dev_attrs_box = {
 	.attrs = {
 		&dev_attr_rx_trig_bytes.attr,
@@ -3833,18 +3853,21 @@ static void serial8250_config_port(struct uart_port *port, int flags)
 		set_io_from_upio(port);
 
 	if (flags & UART_CONFIG_TYPE)
-		autoconfig(up);
+		autoconfig(up_to_u8250p(port));
 
 	/* HW bugs may trigger IRQ while IIR == NO_INT */
-	if (port->type == PORT_TEGRA)
+	if (port->type == PORT_TEGRA) {
+		up = up_to_u8250p(port);
 		up->bugs |= UART_BUG_NOMSR;
+	}
 
 	if (port->type != PORT_UNKNOWN && flags & UART_CONFIG_IRQ)
-		autoconfig_irq(up);
+		autoconfig_irq(up_to_u8250p(port));
 
 	if (port->type == PORT_UNKNOWN)
-		serial8250_release_std_resource(up);
+		serial8250_release_std_resource(up_to_u8250p(port));
 
+	up = up_to_u8250p(port);
 	register_dev_spec_attr_grp(up);
 	up->fcr = uart_config[up->port.type].fcr;
 }
@@ -3968,10 +3991,11 @@ EXPORT_SYMBOL_NS_GPL(serial8250_fifo_wait_for_lsr_thre, "SERIAL_8250");
 
 static void serial8250_console_putchar(struct uart_port *port, unsigned char ch)
 {
-	struct uart_8250_port *up = up_to_u8250p(port);
+	struct uart_8250_port *up;
 
 	u8250_port_out(port, UART_TX, ch);
 
+	up = up_to_u8250p(port);
 	up->console_line_ended = (ch == '\n');
 }
 
@@ -3998,9 +4022,11 @@ static void serial8250_console_restore(struct uart_8250_port *up)
 	quot = serial8250_get_divisor(port, baud, &frac);
 
 	serial8250_set_divisor(port, baud, quot, frac);
+	unsigned int mcr = up_to_u8250p(port)->mcr;
+
 	u8250_port_out(port, UART_LCR, up_to_u8250p(port)->lcr);
 	serial8250_out_MCR(up_to_u8250p(port),
-			   up_to_u8250p(port)->mcr | UART_MCR_DTR | UART_MCR_RTS);
+			   mcr | UART_MCR_DTR | UART_MCR_RTS);
 }
 
 /*

@@ -316,6 +316,15 @@ conmap_attach_new_dict(struct vc_data *vc, struct uni_pagedict *_Owned new)
 		old->refcount--;
 }
 
+__unsafe static __always_inline struct uni_pagedict *__safec_nullable
+conmap_swap_uni_pagedict(struct vc_data *vc, struct uni_pagedict *__safec_nullable p)
+{
+	struct uni_pagedict *__safec_nullable old = conmap_vc_pagedict(vc);
+
+	vc_set_uni_pagedict(vc, p);
+	return old;
+}
+
 __unsafe static __always_inline void
 conmap_set_uni_pagedict(struct vc_data *vc, struct uni_pagedict *__safec_nullable p)
 {
@@ -335,13 +344,15 @@ conmap_dict_inc_ref(struct uni_pagedict *dict)
 }
 
 __unsafe static __always_inline int
-conmap_alloc_and_set_dict(struct vc_data *vc)
+conmap_alloc_and_set_dict(struct vc_data *vc,
+			  struct uni_pagedict *__single __safec_nullable *oldp)
 {
 	struct uni_pagedict *new = kzalloc_obj(*new);
 
 	if (!new)
 		return -ENOMEM;
 	new->refcount = 1;
+	*oldp = conmap_vc_pagedict(vc);
 	vc_set_uni_pagedict(vc, new);
 	return 0;
 }
@@ -697,12 +708,12 @@ int con_get_trans_new(ushort __user * arg)
 
 #ifdef __SAFE_C__
 __unsafe extern u8 dfont_unicount[256];	/* Defined in console_defmap.c */
-__unsafe extern u16 dfont_unitable[1];
+__unsafe extern u16 dfont_unitable[];
 
 __unsafe static __always_inline u16 *__bidi_indexable _Static
 conmap_dfont_table(size_t dfont_cnt)
 {
-	return __unsafe_forge_bidi_indexable(u16 *, dfont_unitable,
+	return __unsafe_forge_bidi_indexable(u16 *, &dfont_unitable,
 					      dfont_cnt * sizeof(u16));
 }
 #else
@@ -745,12 +756,11 @@ static void con_release_unimap(struct uni_pagedict *dict)
 /* Caller must hold the console lock */
 void con_free_unimap(struct vc_data *vc)
 {
-	struct uni_pagedict *p;
+	struct uni_pagedict *__safec_nullable p;
 
-	p = conmap_vc_pagedict(vc);
+	p = conmap_swap_uni_pagedict(vc, NULL);
 	if (!p)
 		return;
-	conmap_set_uni_pagedict(vc, NULL);
 	if (--p->refcount)
 		return;
 	con_release_unimap(p);
@@ -808,9 +818,11 @@ static int con_unify_unimap(struct vc_data *conp)
 		}
 		if (d == UNI_DIRS) {
 			conmap_dict_inc_ref(dict2);
-			conmap_set_uni_pagedict(conp, dict2);
-			con_release_unimap(dict1);
-			conmap_kfree_dict(dict1);
+			dict1 = conmap_swap_uni_pagedict(conp, dict2);
+			if (dict1) {
+				con_release_unimap(dict1);
+				conmap_kfree_dict(dict1);
+			}
 			return 1;
 		}
 	}
@@ -847,15 +859,14 @@ con_insert_unipair(struct uni_pagedict *p, u_short unicode, u_short fontpos)
 	return 0;
 }
 
-static int con_allocate_new(struct vc_data *vc)
+__unsafe static __always_inline int con_allocate_new(struct vc_data *vc)
 {
-	struct uni_pagedict *old;
+	struct uni_pagedict *__single __safec_nullable old = NULL;
 
 	if (!conmap_vc_has_pagedict_loc(vc))
 		return -EINVAL;
 
-	old = conmap_vc_pagedict(vc);
-	if (conmap_alloc_and_set_dict(vc))
+	if (conmap_alloc_and_set_dict(vc, &old))
 		return -ENOMEM;
 
 	if (old)
@@ -1011,6 +1022,7 @@ int con_set_unimap(struct vc_data *vc, ushort ct, struct unipair __user *list)
 	if (con_unify_unimap(vc))
 		goto out_unlock;
 
+	dict = conmap_vc_pagedict(vc);
 	for (enum translation_map m = FIRST_MAP; m <= LAST_MAP; m++)
 		set_inverse_transl(dict, m);
 	set_inverse_trans_unicode(dict);
@@ -1054,7 +1066,7 @@ int con_set_default_unimap(struct vc_data *vc)
 			return 0;
 
 		conmap_dict_inc_ref(cur_dflt);
-		conmap_set_uni_pagedict(vc, cur_dflt);
+		dict = conmap_swap_uni_pagedict(vc, cur_dflt);
 		if (dict && !--dict->refcount) {
 			con_release_unimap(dict);
 			conmap_kfree_dict(dict);
@@ -1091,6 +1103,7 @@ int con_set_default_unimap(struct vc_data *vc)
 		return err;
 	}
 
+	dict = conmap_vc_pagedict(vc);
 	for (enum translation_map m = FIRST_MAP; m <= LAST_MAP; m++)
 		set_inverse_transl(dict, m);
 	set_inverse_trans_unicode(dict);

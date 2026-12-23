@@ -460,6 +460,8 @@ int memfd_add_seals(struct file *file, unsigned int seals)
 	inode_lock(inode);
 #endif
 
+	umode_t mode = inode->i_mode;
+
 	file_seals = memfd_file_seals_ptr(file);
 	if (!file_seals) {
 		error = -EINVAL;
@@ -474,7 +476,7 @@ int memfd_add_seals(struct file *file, unsigned int seals)
 	/*
 	 * SEAL_EXEC implies SEAL_WRITE, making W^X from the start.
 	 */
-	if (seals & F_SEAL_EXEC && inode->i_mode & 0111)
+	if (seals & F_SEAL_EXEC && mode & 0111)
 		seals |= F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_WRITE|F_SEAL_FUTURE_WRITE;
 
 	if ((seals & F_SEAL_WRITE) && !(*file_seals & F_SEAL_WRITE)) {
@@ -508,12 +510,17 @@ int memfd_add_seals(struct file *file, unsigned int seals)
 #endif
 	}
 
+	file_seals = memfd_file_seals_ptr(file);
+	if (!file_seals) {
+		error = -EINVAL;
+		goto unlock;
+	}
 	*file_seals |= seals;
 	error = 0;
 
 unlock:
 #ifdef __SAFE_C__
-	__unsafe { __memfd_inode_unlock(inode); }
+	__unsafe { __memfd_inode_unlock(__memfd_file_inode(file)); }
 #else
 	inode_unlock(inode);
 #endif
@@ -712,8 +719,66 @@ err_name:
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__memfd_init_file_security(struct file *file)
+{
+	return __memfd_init_security(__memfd_file_inode(file));
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct file *
+__memfd_alloc_and_init(const char *name, unsigned int flags)
+{
+	struct file *file;
+	struct inode *inode;
+	unsigned int *file_seals;
+	int err;
+
+	if (flags & MFD_HUGETLB) {
+		file = hugetlb_file_setup(name, 0, mk_vma_flags(VMA_NORESERVE_BIT),
+					HUGETLB_ANONHUGE_INODE,
+					(flags >> MFD_HUGE_SHIFT) &
+					MFD_HUGE_MASK);
+	} else {
+		file = shmem_file_setup(name, 0, mk_vma_flags(VMA_NORESERVE_BIT));
+	}
+	if (IS_ERR(file))
+		return file;
+	err = __memfd_init_security(__memfd_file_inode(file));
+	if (err) {
+		fput(file);
+		return __unsafe_forge_single(struct file *, ERR_PTR(err));
+	}
+
+	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
+	file->f_mode |= FMODE_ATOMIC_POS;
+	file->f_flags |= O_LARGEFILE;
+
+	if (flags & MFD_NOEXEC_SEAL) {
+		inode = __memfd_file_inode(file);
+		inode->i_mode &= ~0111;
+		file_seals = memfd_file_seals_ptr(file);
+		if (file_seals) {
+			*file_seals &= ~F_SEAL_SEAL;
+			*file_seals |= F_SEAL_EXEC;
+		}
+	} else if (flags & MFD_ALLOW_SEALING) {
+		file_seals = memfd_file_seals_ptr(file);
+		if (file_seals)
+			*file_seals &= ~F_SEAL_SEAL;
+	}
+
+	return file;
+}
+#endif
+
 struct file *memfd_alloc_file(const char *name, unsigned int flags)
 {
+#ifdef __SAFE_C__
+	return __memfd_alloc_and_init(name, flags);
+#else
 	unsigned int *file_seals;
 	struct file *__single file;
 	struct inode *inode;
@@ -729,14 +794,6 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 	}
 	if (IS_ERR(file))
 		return file;
-#ifdef __SAFE_C__
-	__unsafe { inode = __memfd_file_inode(file); }
-	__unsafe { err = __memfd_init_security(inode); }
-	if (err) {
-		fput(file);
-		__unsafe { return __memfd_err_file(name, err); }
-	}
-#else
 	inode = file_inode(file);
 	err = security_inode_init_security_anon(inode,
 			&QSTR(MEMFD_ANON_NAME), NULL);
@@ -744,7 +801,6 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 		fput(file);
 		return ERR_PTR(err);
 	}
-#endif
 
 	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
 	/* a regular file like any other: POSIX.1-2008/SUSv4 Section XSI 2.9.7 */
@@ -766,6 +822,7 @@ struct file *memfd_alloc_file(const char *name, unsigned int flags)
 	}
 
 	return file;
+#endif
 }
 
 #ifdef __SAFE_C__

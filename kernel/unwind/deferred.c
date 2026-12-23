@@ -25,7 +25,9 @@ static inline bool try_assign_cnt(struct unwind_task_info *info, u32 cnt)
 {
 	u32 old = 0;
 
-	return try_cmpxchg(&info->id.cnt, &old, cnt);
+	__unsafe {
+		return try_cmpxchg(&info->id.cnt, &old, cnt);
+	}
 }
 #else
 # define CAN_USE_IN_NMI		0
@@ -356,6 +358,11 @@ __safec_unwind_clear_bit_all_threads(int bit)
 	rcu_read_unlock();
 }
 
+__unsafe static __always_inline void __safec_unwind_sync_srcu(void)
+{
+	synchronize_srcu(&unwind_srcu);
+}
+
 void unwind_deferred_cancel(struct unwind_work *work)
 {
 	int bit;
@@ -377,7 +384,7 @@ void unwind_deferred_cancel(struct unwind_work *work)
 
 	__clear_bit(bit, &unwind_mask);
 
-	synchronize_srcu(&unwind_srcu);
+	__safec_unwind_sync_srcu();
 
 	__safec_unwind_clear_bit_all_threads(bit);
 	mutex_unlock(&callback_mutex);

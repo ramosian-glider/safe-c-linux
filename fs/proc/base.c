@@ -263,10 +263,16 @@ proc_nop_generic_permission(struct inode *inode, int mask)
 }
 
 __unsafe static __always_inline void
-proc_nop_generic_fillattr(u32 request_mask, struct inode *inode,
+proc_nop_generic_fillattr(u32 request_mask, const struct inode *inode,
 			  struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
+}
+
+__unsafe static __always_inline struct proc_fs_info *
+proc_base_sb_info(const struct super_block *sb)
+{
+	return proc_sb_info((struct super_block *)sb);
 }
 
 __unsafe static __always_inline bool
@@ -726,7 +732,7 @@ static ssize_t get_mm_cmdline(struct mm_struct *mm, char __user *buf,
 static ssize_t get_task_cmdline(struct task_struct *tsk, char __user *buf,
 				size_t count, loff_t *pos)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	ssize_t ret;
 
 	mm = get_task_mm(tsk);
@@ -1090,7 +1096,7 @@ int proc_nochmod_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (error)
 		return error;
 
-	proc_nop_setattr_copy(inode, attr);
+	proc_nop_setattr_copy(proc_d_inode(dentry), attr);
 	return 0;
 }
 
@@ -1155,18 +1161,26 @@ static const struct inode_operations proc_def_inode_operations = {
 };
 
 __unsafe static __always_inline int
-proc_call_op_show(struct seq_file *m, const struct task_struct *task)
+proc_call_op_show(struct seq_file *m)
 {
 	struct inode *__single inode = m->private;
 	struct pid_namespace *ns = proc_pid_ns(inode->i_sb);
 	struct pid *pid = proc_pid(inode);
+	struct task_struct *task = get_pid_task(pid, PIDTYPE_PID);
+	int ret;
 
-	return PROC_I(inode)->op.proc_show(m, ns, pid,
-					   __unsafe_forge_single(struct task_struct *, task));
+	if (!task)
+		return -ESRCH;
+	ret = PROC_I(inode)->op.proc_show(m, ns, pid, task);
+	put_task_struct(task);
+	return ret;
 }
 
 static int proc_single_show(struct seq_file *m, void *v)
 {
+#ifdef __SAFE_C__
+	return proc_call_op_show(m);
+#else
 	struct inode *inode = proc_seq_inode(m);
 	struct pid *pid = proc_inode_pid(inode);
 	struct task_struct *task;
@@ -1176,10 +1190,11 @@ static int proc_single_show(struct seq_file *m, void *v)
 	if (!task)
 		return -ESRCH;
 
-	ret = proc_call_op_show(m, task);
+	ret = PROC_I(inode)->op.proc_show(m, proc_pid_ns(inode->i_sb), pid, task);
 
 	put_task_struct(task);
 	return ret;
+#endif
 }
 
 static int proc_single_open(struct inode *inode, struct file *filp)
@@ -1232,7 +1247,7 @@ __unsafe static __always_inline struct mm_struct *
 proc_mm_access_get(struct inode *inode, unsigned int mode)
 {
 	struct task_struct *task = get_proc_task(inode);
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 
 	if (!task)
 		return ERR_PTR(-ESRCH);
@@ -1295,6 +1310,12 @@ static bool proc_mem_foll_force(struct file *file, const struct mm_struct *mm)
 	}
 }
 
+__unsafe static __always_inline bool
+proc_mem_foll_force_file(const struct file *file)
+{
+	return proc_mem_foll_force((struct file *)file, file->private_data);
+}
+
 static ssize_t mem_rw(struct file *file, char __user *buf,
 			size_t count, loff_t *ppos, int write)
 {
@@ -1316,7 +1337,7 @@ static ssize_t mem_rw(struct file *file, char __user *buf,
 		goto free;
 
 	flags = write ? FOLL_WRITE : 0;
-	if (proc_mem_foll_force(file, mm))
+	if (proc_mem_foll_force_file(file))
 		flags |= FOLL_FORCE;
 
 	while (count > 0) {
@@ -1966,20 +1987,23 @@ proc_sched_show_inode_task(const struct task_struct *p,
 			     m);
 }
 
-static int sched_show(struct seq_file *m, void *v)
+__unsafe static __always_inline int
+proc_sched_show_inode(struct seq_file *m)
 {
 	struct inode *inode = proc_seq_inode(m);
 	struct pid_namespace *ns = proc_pid_ns(proc_inode_sb(inode));
-	struct task_struct *p;
+	struct task_struct *p = proc_get_task(inode);
 
-	p = proc_get_task(inode);
 	if (!p)
 		return -ESRCH;
 	proc_sched_show_inode_task(p, ns, m);
-
 	put_task_struct(p);
-
 	return 0;
+}
+
+static int sched_show(struct seq_file *m, void *v)
+{
+	return proc_sched_show_inode(m);
 }
 
 static ssize_t
@@ -2229,21 +2253,23 @@ static ssize_t comm_write(struct file *file, const char __user *buf,
 	return count;
 }
 
-static int comm_show(struct seq_file *m, void *v)
+__unsafe static __always_inline int
+proc_comm_show_seq(struct seq_file *m)
 {
 	struct inode *inode = proc_seq_inode(m);
-	struct task_struct *p;
+	struct task_struct *p = proc_get_task(inode);
 
-	p = proc_get_task(inode);
 	if (!p)
 		return -ESRCH;
-
 	proc_show_task_name(m, p, false);
 	seq_putc(m, '\n');
-
 	put_task_struct(p);
-
 	return 0;
+}
+
+static int comm_show(struct seq_file *m, void *v)
+{
+	return proc_comm_show_seq(m);
 }
 
 static int comm_open(struct inode *inode, struct file *filp)
@@ -2275,19 +2301,12 @@ static int proc_exe_link(struct dentry *dentry, struct path *exe_path,
 }
 
 __unsafe static __always_inline int
-proc_call_op_get_link(const struct inode *inode, struct dentry *dentry,
-		      struct path *path_out, const struct task_struct *task)
+call_proc_get_link_impl(struct dentry *dentry, struct path *path_out)
 {
-	return PROC_I(inode)->op.proc_get_link(dentry, path_out,
-			__unsafe_forge_single(struct task_struct *, task));
-}
-
-static int call_proc_get_link(struct dentry *dentry, struct inode *inode, struct path *path_out)
-{
-	struct task_struct *task;
+	struct inode *inode = proc_d_inode(dentry);
+	struct task_struct *task = proc_get_task(inode);
 	int ret;
 
-	task = proc_get_task(inode);
 	if (!task)
 		return -ENOENT;
 	ret = down_read_killable(proc_exec_update_lock(task));
@@ -2297,13 +2316,18 @@ static int call_proc_get_link(struct dentry *dentry, struct inode *inode, struct
 		ret = -EACCES;
 		goto out;
 	}
-	ret = proc_call_op_get_link(inode, dentry, path_out, task);
+	ret = PROC_I(inode)->op.proc_get_link(dentry, path_out, task);
 
 out:
 	up_read(proc_exec_update_lock(task));
 out_put_task:
 	put_task_struct(task);
 	return ret;
+}
+
+static int call_proc_get_link(struct dentry *dentry, struct path *path_out)
+{
+	return call_proc_get_link_impl(dentry, path_out);
 }
 
 static const char *proc_pid_get_link(struct dentry *dentry,
@@ -2315,7 +2339,7 @@ static const char *proc_pid_get_link(struct dentry *dentry,
 
 	if (!dentry)
 		return proc_err_link(-ECHILD);
-	error = call_proc_get_link(dentry, inode, &path);
+	error = call_proc_get_link(dentry, &path);
 	if (!error)
 		error = nd_jump_link(&path);
 	return proc_err_link(error);
@@ -2351,7 +2375,7 @@ static int proc_pid_readlink(struct dentry * dentry, char __user * buffer, int b
 	struct inode *inode = proc_d_inode(dentry);
 	struct path path;
 
-	error = call_proc_get_link(dentry, inode, &path);
+	error = call_proc_get_link(dentry, &path);
 	if (!error) {
 		error = do_proc_readlink(&path, buffer, buflen);
 		path_put(&path);
@@ -2469,7 +2493,7 @@ struct inode *proc_pid_make_inode(struct super_block *sb,
 		goto out_unlock;
 
 	/* Let the pid remember us for quick removal */
-	proc_ei_set_pid(ei, pid);
+	proc_ei_set_pid(proc_inode_ei(inode), pid);
 
 	task_dump_owner(task, 0, &inode->i_uid, &inode->i_gid);
 	security_task_to_inode(task, inode);
@@ -2561,7 +2585,7 @@ int pid_getattr(const struct mnt_idmap *idmap, const struct path *path,
 	if (!dentry)
 		return -ENOENT;
 	inode = proc_d_inode(dentry);
-	fs_info = proc_sb_info(proc_inode_sb(inode));
+	fs_info = proc_base_sb_info(proc_inode_sb(inode));
 
 	proc_nop_generic_fillattr(request_mask, inode, stat);
 
@@ -2604,29 +2628,33 @@ proc_map_files_update_inode(const struct task_struct *task, struct inode *inode)
  * performed a setuid(), etc.
  *
  */
+__unsafe static __always_inline int
+proc_pid_revalidate_rcu(const struct dentry *dentry)
+{
+	struct inode *__safec_nullable inode = proc_d_inode_rcu(dentry);
+	struct task_struct *task;
+
+	if (!inode)
+		return 0;
+	task = pid_task(proc_inode_pid(inode), PIDTYPE_PID);
+	if (!task)
+		return 0;
+	proc_pid_update_inode_const(task, inode);
+	return 1;
+}
+
 static int pid_revalidate(struct inode *dir, const struct qstr *name,
 			  struct dentry *dentry, unsigned int flags)
 {
-	struct inode *__safec_nullable inode;
-	struct task_struct *task;
-	int ret = 0;
+	int ret;
 
 	rcu_read_lock();
-	inode = proc_d_inode_rcu(dentry);
-	if (!inode)
-		goto out;
-	task = pid_task(proc_inode_pid(inode), PIDTYPE_PID);
-
-	if (task) {
-		proc_pid_update_inode_const(task, inode);
-		ret = 1;
-	}
-out:
+	ret = proc_pid_revalidate_rcu(dentry);
 	rcu_read_unlock();
 	return ret;
 }
 
-__unsafe static __always_inline bool proc_inode_is_dead(struct inode *inode)
+__unsafe static __always_inline bool proc_inode_is_dead(const struct inode *inode)
 {
 	return !proc_pid(inode)->tasks[PIDTYPE_PID].first;
 }
@@ -2670,6 +2698,23 @@ proc_finish_cache_child(struct dentry *child, ino_t *ino, unsigned int *type)
 	dput(child);
 }
 
+__unsafe static __always_inline bool
+proc_finish_fill_cache(struct dentry *child, struct task_struct *task,
+		       const void *ptr, instantiate_t instantiate,
+		       ino_t *ino, unsigned *type)
+{
+	struct dentry *res = instantiate(child, task, ptr);
+
+	proc_d_lookup_done(child);
+	if (unlikely(res)) {
+		dput(child);
+		if (!IS_ERR(res))
+			proc_finish_cache_child(res, ino, type);
+		return true;
+	}
+	return false;
+}
+
 bool proc_fill_cache(struct file *file, struct dir_context *ctx,
 	const char *name, unsigned int len,
 	instantiate_t instantiate, struct task_struct *task, const void *ptr)
@@ -2698,15 +2743,9 @@ bool proc_fill_cache(struct file *file, struct dir_context *ctx,
 	if (IS_ERR(child))
 		goto end_instantiate;
 	if (proc_d_in_lookup(child)) {
-		struct dentry *res = instantiate(child, task, ptr);
-
-		proc_d_lookup_done(child);
-		if (unlikely(res)) {
-			dput(child);
-			if (!IS_ERR(res))
-				proc_finish_cache_child(res, &ino, &type);
+		if (proc_finish_fill_cache(child, task, ptr, instantiate,
+					   &ino, &type))
 			goto end_instantiate;
-		}
 	}
 	proc_finish_cache_child(child, &ino, &type);
 end_instantiate:
@@ -2794,8 +2833,8 @@ static int dname_to_vma_addr(struct dentry *dentry,
 	return 0;
 }
 
-static int map_files_d_revalidate(struct inode *dir, const struct qstr *name,
-				  struct dentry *dentry, unsigned int flags)
+__unsafe static __always_inline int
+map_files_d_revalidate_impl(struct dentry *dentry, unsigned int flags)
 {
 	unsigned long vm_start, vm_end;
 	bool exact_vma_exists = false;
@@ -2810,33 +2849,32 @@ static int map_files_d_revalidate(struct inode *dir, const struct qstr *name,
 	inode = proc_d_inode(dentry);
 	task = proc_get_task(inode);
 	if (!task)
-		goto out_notask;
+		return 0;
 
 	mm = mm_access(task, PTRACE_MODE_READ_FSCREDS);
-	if (IS_ERR(mm))
-		goto out;
-
-	if (!dname_to_vma_addr(dentry, &vm_start, &vm_end)) {
-		status = mmap_read_lock_killable(mm);
-		if (!status) {
-			exact_vma_exists = !!find_exact_vma(mm, vm_start,
-							    vm_end);
-			mmap_read_unlock(mm);
+	if (!IS_ERR(mm)) {
+		if (!dname_to_vma_addr(dentry, &vm_start, &vm_end)) {
+			status = mmap_read_lock_killable(mm);
+			if (!status) {
+				exact_vma_exists = !!find_exact_vma(mm, vm_start,
+								    vm_end);
+				mmap_read_unlock(mm);
+			}
+		}
+		mmput(mm);
+		if (exact_vma_exists) {
+			proc_map_files_update_inode(task, inode);
+			status = 1;
 		}
 	}
-
-	mmput(mm);
-
-	if (exact_vma_exists) {
-		proc_map_files_update_inode(task, inode);
-		status = 1;
-	}
-
-out:
 	put_task_struct(task);
-
-out_notask:
 	return status;
+}
+
+static int map_files_d_revalidate(struct inode *dir, const struct qstr *name,
+				  struct dentry *dentry, unsigned int flags)
+{
+	return map_files_d_revalidate_impl(dentry, flags);
 }
 
 static const struct dentry_operations tid_map_files_dentry_operations = {
@@ -2870,7 +2908,7 @@ static int map_files_get_link(struct dentry *dentry, struct path *path,
 {
 	unsigned long vm_start, vm_end;
 	struct vm_area_struct *vma;
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	int rc;
 
 	rc = -ENOENT;
@@ -2944,11 +2982,10 @@ proc_call_splice_unmountable(struct dentry *dentry, struct inode *inode,
 	return proc_splice_unmountable(inode, dentry, d_ops);
 }
 
-static struct dentry *
-proc_map_files_instantiate(struct dentry *dentry,
-			   struct task_struct *task, const void *ptr)
+__unsafe static __always_inline struct dentry *
+proc_map_files_instantiate_impl(struct dentry *dentry,
+				struct task_struct *task, fmode_t mode)
 {
-	fmode_t mode = (fmode_t)(unsigned long)ptr;
 	struct proc_inode *ei;
 	struct inode *inode;
 
@@ -2968,6 +3005,14 @@ proc_map_files_instantiate(struct dentry *dentry,
 					    &tid_map_files_dentry_operations);
 }
 
+static struct dentry *
+proc_map_files_instantiate(struct dentry *dentry,
+			   struct task_struct *task, const void *ptr)
+{
+	return proc_map_files_instantiate_impl(dentry, task,
+					       (fmode_t)(unsigned long)ptr);
+}
+
 __unsafe static __always_inline struct dentry *
 proc_instantiate_map_file(struct dentry *dentry, const struct task_struct *task,
 			  fmode_t mode)
@@ -2984,7 +3029,7 @@ static struct dentry *proc_map_files_lookup_dentry(struct dentry *dentry,
 	struct vm_area_struct *vma;
 	struct task_struct *task;
 	struct dentry *result;
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	fmode_t mode;
 
 	result = proc_err_dentry(-ENOENT);
@@ -3064,12 +3109,12 @@ proc_map_files_radix_free(struct proc_map_files_radix *r)
 	genradix_free(&r->fa);
 }
 
-static int
-proc_map_files_readdir(struct file *file, struct dir_context *ctx)
+__unsafe static __always_inline int
+proc_map_files_readdir_impl(struct file *file, struct dir_context *ctx)
 {
 	struct vm_area_struct *vma;
 	struct task_struct *task;
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	unsigned long nr_files, pos, i;
 	struct proc_map_files_radix list;
 	struct map_files_info *__safec_nullable p;
@@ -3090,7 +3135,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	mm = mm_access(task, PTRACE_MODE_READ_FSCREDS);
 	if (IS_ERR(mm)) {
 		ret = PTR_ERR(mm);
-		/* if the task has no mm, the directory should just be empty */
 		if (ret == -ESRCH)
 			ret = 0;
 		goto out_put_task;
@@ -3101,17 +3145,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 		goto out_put_mm;
 
 	nr_files = 0;
-
-	/*
-	 * We need two passes here:
-	 *
-	 *  1) Collect vmas of mapped files with mmap_lock taken
-	 *  2) Release mmap_lock and instantiate entries
-	 *
-	 * otherwise we get lockdep complained, since filldir()
-	 * routine might require mmap_lock taken in might_fault().
-	 */
-
 	pos = 2;
 	vma_iter_init(&vmi, mm, 0);
 	for_each_vma(vmi, vma) {
@@ -3157,6 +3190,12 @@ out_put_task:
 out:
 	proc_map_files_radix_free(&list);
 	return ret;
+}
+
+static int
+proc_map_files_readdir(struct file *file, struct dir_context *ctx)
+{
+	return proc_map_files_readdir_impl(file, ctx);
 }
 
 static const struct file_operations proc_map_files_operations = {
@@ -3310,7 +3349,8 @@ out:
 	return count;
 }
 
-static int timerslack_ns_show(struct seq_file *m, void *v)
+__unsafe static __always_inline int
+timerslack_ns_show_impl(struct seq_file *m)
 {
 	struct inode *inode = proc_seq_inode(m);
 	struct task_struct *p;
@@ -3342,6 +3382,11 @@ out:
 	put_task_struct(p);
 
 	return err;
+}
+
+static int timerslack_ns_show(struct seq_file *m, void *v)
+{
+	return timerslack_ns_show_impl(m);
 }
 
 static int timerslack_ns_open(struct inode *inode, struct file *filp)
@@ -3398,10 +3443,10 @@ proc_pident_find(const struct pid_entry *p, const struct pid_entry *end,
 	return NULL;
 }
 
-static struct dentry *proc_pident_instantiate(struct dentry *dentry,
-	struct task_struct *task, const void *ptr)
+__unsafe static __always_inline struct dentry *
+proc_pident_instantiate_impl(struct dentry *dentry, struct task_struct *task,
+			     const struct pid_entry *p)
 {
-	const struct pid_entry *p = proc_pident_entry(ptr);
 	struct inode *inode;
 
 	inode = proc_pid_make_inode(proc_dentry_sb(dentry), task, p->mode);
@@ -3413,6 +3458,12 @@ static struct dentry *proc_pident_instantiate(struct dentry *dentry,
 	proc_pident_set_ops(inode, p);
 	pid_update_inode(task, inode);
 	return d_splice_alias_ops(inode, dentry, &pid_dentry_operations);
+}
+
+static struct dentry *proc_pident_instantiate(struct dentry *dentry,
+	struct task_struct *task, const void *ptr)
+{
+	return proc_pident_instantiate_impl(dentry, task, proc_pident_entry(ptr));
 }
 
 __unsafe static __always_inline bool
@@ -3460,9 +3511,10 @@ out_no_task:
 	return res;
 }
 
-static int proc_pident_readdir(struct file *file, struct dir_context *ctx,
-		const struct pid_entry *__safec_counted_by(nents) ents,
-		unsigned int nents)
+__unsafe static __always_inline int
+proc_pident_readdir_impl(struct file *file, struct dir_context *ctx,
+			 const struct pid_entry *__safec_counted_by(nents) ents,
+			 unsigned int nents)
 {
 	struct task_struct *task = proc_get_task(proc_file_inode(file));
 	unsigned int i;
@@ -3472,10 +3524,8 @@ static int proc_pident_readdir(struct file *file, struct dir_context *ctx,
 
 	if (!proc_dir_emit_dots(file, ctx))
 		goto out;
-
 	if (ctx->pos >= nents + 2)
 		goto out;
-
 	for (i = ctx->pos - 2; i < nents; i++) {
 		if (!proc_fill_cache_pident(file, ctx, task, ents, nents, i))
 			break;
@@ -3484,6 +3534,13 @@ static int proc_pident_readdir(struct file *file, struct dir_context *ctx,
 out:
 	put_task_struct(task);
 	return 0;
+}
+
+static int proc_pident_readdir(struct file *file, struct dir_context *ctx,
+		const struct pid_entry *__safec_counted_by(nents) ents,
+		unsigned int nents)
+{
+	return proc_pident_readdir_impl(file, ctx, ents, nents);
 }
 
 #ifdef CONFIG_SECURITY
@@ -3676,7 +3733,7 @@ static ssize_t proc_coredump_filter_read(struct file *file, char __user *buf,
 					 size_t count, loff_t *ppos)
 {
 	struct task_struct *task = get_proc_task(file_inode(file));
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	char buffer[PROC_NUMBUF];
 	size_t len;
 	int ret;
@@ -3707,7 +3764,7 @@ static ssize_t proc_coredump_filter_write(struct file *file,
 					  loff_t *ppos)
 {
 	struct task_struct *task;
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	unsigned int val;
 	int ret;
 	int i;
@@ -3993,7 +4050,7 @@ static int proc_pid_patch_state(struct seq_file *m, struct pid_namespace *ns,
 static int proc_pid_ksm_merging_pages(struct seq_file *m, struct pid_namespace *ns,
 				struct pid *pid, struct task_struct *task)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 
 	mm = get_task_mm(task);
 	if (mm) {
@@ -4006,7 +4063,7 @@ static int proc_pid_ksm_merging_pages(struct seq_file *m, struct pid_namespace *
 static int proc_pid_ksm_stat(struct seq_file *m, struct pid_namespace *ns,
 				struct pid *pid, struct task_struct *task)
 {
-	struct mm_struct *mm;
+	struct mm_struct *__single mm;
 	int ret = 0;
 
 	mm = get_task_mm(task);
@@ -4225,8 +4282,8 @@ void proc_flush_pid(struct pid *pid)
 	proc_invalidate_siblings_dcache(&pid->inodes, &pid->lock);
 }
 
-static struct dentry *proc_pid_instantiate(struct dentry * dentry,
-				   struct task_struct *task, const void *ptr)
+__unsafe static __always_inline struct dentry *
+proc_pid_instantiate_impl(struct dentry *dentry, struct task_struct *task)
 {
 	struct inode *inode;
 
@@ -4245,7 +4302,14 @@ static struct dentry *proc_pid_instantiate(struct dentry * dentry,
 	return d_splice_alias_ops(inode, dentry, &pid_dentry_operations);
 }
 
-struct dentry *proc_pid_lookup(struct dentry *dentry, unsigned int flags)
+static struct dentry *proc_pid_instantiate(struct dentry * dentry,
+				   struct task_struct *task, const void *ptr)
+{
+	return proc_pid_instantiate_impl(dentry, task);
+}
+
+__unsafe static __always_inline struct dentry *
+proc_pid_lookup_impl(struct dentry *dentry)
 {
 	struct task_struct *task;
 	unsigned tgid;
@@ -4267,19 +4331,21 @@ struct dentry *proc_pid_lookup(struct dentry *dentry, unsigned int flags)
 	if (!task)
 		goto out;
 
-	/* Limit procfs to only ptraceable tasks */
 	if (fs_info->hide_pid == HIDEPID_NOT_PTRACEABLE) {
 		if (!has_pid_permissions(fs_info, task, HIDEPID_NO_ACCESS))
 			goto out_put_task;
 	}
 
-	return proc_return_put_task(proc_instantiate_null(proc_pid_instantiate,
-							  dentry, task),
-				    task);
+	result = proc_pid_instantiate(dentry, task, NULL);
 out_put_task:
 	put_task_struct(task);
 out:
 	return result;
+}
+
+struct dentry *proc_pid_lookup(struct dentry *dentry, unsigned int flags)
+{
+	return proc_pid_lookup_impl(dentry);
 }
 
 /*
@@ -4379,7 +4445,7 @@ int proc_pid_readdir(struct file *file, struct dir_context *ctx)
 			continue;
 
 		cond_resched();
-		if (!has_pid_permissions(fs_info, task, HIDEPID_INVISIBLE))
+		if (!has_pid_permissions(proc_base_sb_info(proc_inode_sb(proc_file_inode(file))), task, HIDEPID_INVISIBLE))
 			continue;
 
 		len = snprintf(name, sizeof(name), "%u", iter.tgid);
@@ -4562,10 +4628,11 @@ static const struct inode_operations proc_tid_base_inode_operations = {
 	.setattr	= proc_nochmod_setattr,
 };
 
-static struct dentry *proc_task_instantiate(struct dentry *dentry,
-	struct task_struct *task, const void *ptr)
+__unsafe static __always_inline struct dentry *
+proc_task_instantiate_impl(struct dentry *dentry, struct task_struct *task)
 {
 	struct inode *inode;
+
 	inode = proc_pid_make_base_inode(proc_dentry_sb(dentry), task,
 					 S_IFDIR | S_IRUGO | S_IXUGO);
 	if (!inode)
@@ -4581,8 +4648,14 @@ static struct dentry *proc_task_instantiate(struct dentry *dentry,
 	return d_splice_alias_ops(inode, dentry, &pid_dentry_operations);
 }
 
-static struct dentry *proc_task_lookup_dentry(struct dentry *dentry,
-		struct inode *dir, unsigned int flags)
+static struct dentry *proc_task_instantiate(struct dentry *dentry,
+	struct task_struct *task, const void *ptr)
+{
+	return proc_task_instantiate_impl(dentry, task);
+}
+
+__unsafe static __always_inline struct dentry *
+proc_task_lookup_dentry_impl(struct dentry *dentry, struct inode *dir)
 {
 	struct task_struct *task;
 	struct task_struct *leader = proc_get_task(dir);
@@ -4610,16 +4683,19 @@ static struct dentry *proc_task_lookup_dentry(struct dentry *dentry,
 	if (!same_thread_group(leader, task))
 		goto out_drop_task;
 
-	result = proc_return_put_task(proc_instantiate_null(proc_task_instantiate,
-							    dentry, task),
-				      task);
-	goto out;
+	result = proc_task_instantiate(dentry, task, NULL);
 out_drop_task:
 	put_task_struct(task);
 out:
 	put_task_struct(leader);
 out_no_task:
 	return result;
+}
+
+static struct dentry *proc_task_lookup_dentry(struct dentry *dentry,
+		struct inode *dir, unsigned int flags)
+{
+	return proc_task_lookup_dentry_impl(dentry, dir);
 }
 
 __unsafe static struct dentry *proc_task_lookup(struct inode *dir,
@@ -4722,6 +4798,39 @@ static struct task_struct *__safec_nullable next_tid(struct task_struct *start)
 }
 
 /* for the /proc/TGID/task/ directories */
+__unsafe static __always_inline struct task_struct *__safec_nullable
+proc_first_tid_from_file(struct file *file, int tid, loff_t pos)
+{
+	struct inode *inode = proc_file_inode(file);
+
+	return first_tid(proc_inode_pid(inode), tid, pos,
+			 proc_pid_ns(proc_inode_sb(inode)));
+}
+
+__unsafe static __always_inline void
+proc_task_readdir_loop(struct file *file, struct dir_context *ctx, int tid)
+{
+	struct task_struct *__safec_nullable task;
+
+	for (task = proc_first_tid_from_file(file, tid, ctx->pos - 2);
+	     task;
+	     task = next_tid(task), ctx->pos++) {
+		char name[10 + 1];
+		unsigned int len;
+
+		tid = proc_file_task_pid_nr_ns(file, task);
+		if (!tid)
+			continue;	/* The task has just exited. */
+		len = snprintf(name, sizeof(name), "%d", tid);
+		if (!proc_fill_cache_cstr(file, ctx, name, len,
+					  proc_task_instantiate, task, 0)) {
+			proc_file_set_private_u64(file, (u64)tid);
+			put_task_struct(task);
+			break;
+		}
+	}
+}
+
 static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 {
 	struct inode *inode = proc_file_inode(file);
@@ -4738,28 +4847,10 @@ static int proc_task_readdir(struct file *file, struct dir_context *ctx)
 	/* We cache the tgid value that the last readdir call couldn't
 	 * return and lseek resets it to 0.
 	 */
-	ns = proc_pid_ns(proc_inode_sb(inode));
+	ns = proc_pid_ns(proc_inode_sb(proc_file_inode(file)));
 	tid = (int)proc_file_private_u64(file);
 	proc_file_set_private_u64(file, 0);
-	for (task = first_tid(proc_inode_pid(inode), tid, ctx->pos - 2, ns);
-	     task;
-	     task = next_tid(task), ctx->pos++) {
-		char name[10 + 1];
-		unsigned int len;
-
-		tid = proc_file_task_pid_nr_ns(file, task);
-		if (!tid)
-			continue;	/* The task has just exited. */
-		len = snprintf(name, sizeof(name), "%d", tid);
-		if (!proc_fill_cache_cstr(file, ctx, name, len,
-					  proc_task_instantiate, task, 0)) {
-			/* returning this tgid failed, save it as the first
-			 * pid for the next readir call */
-			proc_file_set_private_u64(file, (u64)tid);
-			put_task_struct(task);
-			break;
-		}
-	}
+	proc_task_readdir_loop(file, ctx, tid);
 
 	return 0;
 }

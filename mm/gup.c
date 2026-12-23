@@ -456,7 +456,7 @@ static void gup_put_folio(struct folio *folio, int refs, unsigned int flags)
 			return;
 		node_stat_mod_folio(folio, NR_FOLL_PIN_RELEASED, refs);
 		if (folio_has_pincount(folio))
-			atomic_sub(refs, &folio->_pincount);
+			__unsafe { atomic_sub(refs, &folio->_pincount); }
 		else
 			refs *= GUP_PIN_COUNTING_BIAS;
 	}
@@ -518,7 +518,7 @@ int __must_check try_grab_folio(struct folio *folio, int refs,
 		 */
 		if (folio_has_pincount(folio)) {
 			folio_ref_add(folio, refs);
-			atomic_add(refs, &folio->_pincount);
+			__unsafe { atomic_add(refs, &folio->_pincount); }
 		} else {
 			folio_ref_add(folio, refs * GUP_PIN_COUNTING_BIAS);
 		}
@@ -576,9 +576,9 @@ void folio_add_pin(struct folio *folio)
 	 * pinned.
 	 */
 	if (folio_has_pincount(folio)) {
-		WARN_ON_ONCE(atomic_read(&folio->_pincount) < 1);
+		__unsafe { WARN_ON_ONCE(atomic_read(&folio->_pincount) < 1); }
 		folio_ref_inc(folio);
-		atomic_inc(&folio->_pincount);
+		__unsafe { atomic_inc(&folio->_pincount); }
 	} else {
 		WARN_ON_ONCE(folio_ref_count(folio) < GUP_PIN_COUNTING_BIAS);
 		folio_ref_add(folio, GUP_PIN_COUNTING_BIAS);
@@ -915,7 +915,7 @@ static struct folio *__safec_nullable try_grab_folio_fast(struct page *page, int
 	 * try_get_folio() is left intact.
 	 */
 	if (folio_has_pincount(folio))
-		atomic_add(refs, &folio->_pincount);
+		__unsafe { atomic_add(refs, &folio->_pincount); }
 	else
 		folio_ref_add(folio,
 				refs * (GUP_PIN_COUNTING_BIAS - 1));
@@ -3967,6 +3967,14 @@ EXPORT_SYMBOL(pin_user_pages_unlocked);
  * as it depends on the folio sizes that cover the range [start, end].
  * If no folios were pinned, it returns -errno.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void __gup_put_folio_raw(unsigned long raw)
+{
+	if (raw)
+		folio_put(__unsafe_forge_single(struct folio *, raw));
+}
+#endif
+
 long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 		      struct folio *_Unchecked *folios, unsigned int max_folios,
 		      pgoff_t *offset)
@@ -4014,15 +4022,22 @@ long memfd_pin_folios(struct file *memfd, loff_t start, loff_t end,
 			 * reason, we try to allocate them and add them to the
 			 * page cache.
 			 */
+			unsigned long prev_folio_raw = (unsigned long)folio;
+
+			folio = NULL;
 			retry_idx = start_idx;
 			nr_found = filemap_get_folios_contig(__gup_file_mapping(memfd),
 							     &start_idx,
 							     end_idx,
 							     &fbatch);
+#ifdef __SAFE_C__
+			__gup_put_folio_raw(prev_folio_raw);
+#else
 			if (folio) {
 				folio_put(folio);
 				folio = NULL;
 			}
+#endif
 
 			for (i = 0; i < nr_found; i++) {
 				folio = __gup_fbatch_folio(&fbatch, i);

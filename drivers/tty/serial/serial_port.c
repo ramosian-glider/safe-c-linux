@@ -79,8 +79,10 @@ sp_get_irq(struct device *dev)
 /* Only considers pending TX for now. Caller must take care of locking */
 static int __serial_port_busy(struct uart_port *port)
 {
-	return port->x_char || (!sp_uart_tx_stopped(port) &&
-		!kfifo_is_empty(&port->state->port.xmit_fifo));
+	bool empty;
+
+	__unsafe { empty = kfifo_is_empty(&port->state->port.xmit_fifo); }
+	return port->x_char || (!sp_uart_tx_stopped(port) && !empty);
 }
 
 static int serial_port_runtime_resume(struct device *dev)
@@ -129,6 +131,7 @@ static int serial_port_runtime_suspend(struct device *dev)
 	if (!pm_runtime_enabled(dev))
 		return 0;
 
+	port_dev = sp_to_port_dev(dev);
 	sp_port_lock_irqsave(port, &flags);
 	if (!port_dev->tx_enabled) {
 		sp_port_unlock_irqrestore(port, flags);
@@ -371,14 +374,24 @@ __unsafe static struct device_driver serial_port_driver = {
 	.pm = pm_ptr(&serial_port_pm),
 };
 
-int serial_base_port_init(void)
+__unsafe static __always_inline int __safec_serial_port_register(void)
 {
 	return serial_base_driver_register(&serial_port_driver);
 }
 
-void serial_base_port_exit(void)
+__unsafe static __always_inline void __safec_serial_port_unregister(void)
 {
 	serial_base_driver_unregister(&serial_port_driver);
+}
+
+int serial_base_port_init(void)
+{
+	return __safec_serial_port_register();
+}
+
+void serial_base_port_exit(void)
+{
+	__safec_serial_port_unregister();
 }
 
 MODULE_AUTHOR("Tony Lindgren <tony@atomide.com>");

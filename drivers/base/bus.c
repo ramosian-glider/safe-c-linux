@@ -400,28 +400,51 @@ static const struct kset_uevent_ops bus_uevent_ops = {
 };
 
 /* Manually detach a device from its associated driver. */
+__unsafe static __always_inline ssize_t
+unbind_store_bus(struct device_driver *drv, const char *buf, size_t count)
+{
+	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
+	struct device *__safec_nullable dev;
+	int err = -ENODEV;
+
+	if (!bus)
+		return -ENODEV;
+	dev = bus_find_device_by_name(bus, NULL, buf);
+	if (dev && dev_get_driver(dev) == drv) {
+		device_driver_detach(dev);
+		err = count;
+	}
+	if (dev)
+		put_device(dev);
+	bus_put(bus);
+	return err;
+}
+
+__unsafe static __always_inline ssize_t
+bind_store_bus(struct device_driver *drv, const char *buf, size_t count)
+{
+	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
+	struct device *__safec_nullable dev;
+	int err = -ENODEV;
+
+	if (!bus)
+		return -ENODEV;
+	dev = bus_find_device_by_name(bus, NULL, buf);
+	if (dev && driver_match_device(drv, dev)) {
+		err = device_driver_attach(drv, dev);
+		if (!err)
+			err = count;
+	}
+	if (dev)
+		put_device(dev);
+	bus_put(bus);
+	return err;
+}
+
 static ssize_t unbind_store(struct device_driver *drv, const char *buf,
 			    size_t count)
 {
-	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
-#ifdef __SAFE_C__
-	struct device *__safec_nullable dev = 0;
-#else
-	struct device *dev = NULL;
-#endif
-	int err = -ENODEV;
-
-	if (bus) {
-		dev = bus_find_device_by_name(bus, NULL, buf);
-		if (dev && dev_get_driver(dev) == drv) {
-			device_driver_detach(dev);
-			err = count;
-		}
-		if (dev)
-			put_device(dev);
-		bus_put(bus);
-	}
-	return err;
+	return unbind_store_bus(drv, buf, count);
 }
 __unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(unbind, 0200, NULL, unbind_store);
 
@@ -433,28 +456,7 @@ __unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(unbind, 0200, NULL, unbind_store);
 static ssize_t bind_store(struct device_driver *drv, const char *buf,
 			  size_t count)
 {
-	const struct bus_type *__safec_nullable bus = bus_get(drv_get_bus(drv));
-#ifdef __SAFE_C__
-	struct device *__safec_nullable dev = 0;
-#else
-	struct device *dev = NULL;
-#endif
-	int err = -ENODEV;
-
-	if (bus) {
-		dev = bus_find_device_by_name(bus, NULL, buf);
-		if (dev && driver_match_device(drv, dev)) {
-			err = device_driver_attach(drv, dev);
-			if (!err) {
-				/* success */
-				err = count;
-			}
-		}
-		if (dev)
-			put_device(dev);
-		bus_put(bus);
-	}
-	return err;
+	return bind_store_bus(drv, buf, count);
 }
 __unsafe static DRIVER_ATTR_IGNORE_LOCKDEP(bind, 0200, NULL, bind_store);
 
@@ -491,8 +493,8 @@ static ssize_t drivers_autoprobe_store(const struct bus_type *bus,
 	return count;
 }
 
-static ssize_t drivers_probe_store(const struct bus_type *bus,
-				   const char *buf, size_t count)
+__unsafe static __always_inline ssize_t
+drivers_probe_store_impl(const struct bus_type *bus, const char *buf, size_t count)
 {
 	struct device *__safec_nullable dev;
 	int err = -EINVAL;
@@ -501,13 +503,17 @@ static ssize_t drivers_probe_store(const struct bus_type *bus,
 	dev = bus_find_device_by_name(bus, NULL, buf);
 	if (!dev)
 		return -ENODEV;
-	__unsafe {
-		res = bus_rescan_devices_helper(dev, NULL);
-	}
+	res = bus_rescan_devices_helper(dev, NULL);
 	if (res == 0)
 		err = count;
 	put_device(dev);
 	return err;
+}
+
+static ssize_t drivers_probe_store(const struct bus_type *bus,
+				   const char *buf, size_t count)
+{
+	return drivers_probe_store_impl(bus, buf, count);
 }
 
 static struct device *__safec_nullable next_device(struct klist_iter *i)
@@ -780,7 +786,7 @@ __unsafe static DEVICE_ATTR_RW(driver_override);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } driver_override_dev_attrs_box = {
 	{
 		&dev_attr_driver_override.attr,
@@ -897,7 +903,7 @@ bus_remove_interfaces(const struct subsys_private *sp, struct device *dev)
 			sif->remove_dev(dev, sif);
 }
 
-static void __bus_probe_device(struct device *dev)
+__unsafe static __always_inline void bus_probe_device_impl(struct device *dev)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev_get_bus(dev));
 
@@ -910,6 +916,11 @@ static void __bus_probe_device(struct device *dev)
 	bus_probe_interfaces(sp, dev);
 	mutex_unlock(&sp->mutex);
 	bus_subsys_put(sp);
+}
+
+static void __bus_probe_device(struct device *dev)
+{
+	bus_probe_device_impl(dev);
 }
 
 /**
@@ -1128,7 +1139,8 @@ bus_drv_unregister_priv(struct device_driver *drv)
  * it from its bus's list of drivers. Finally, we drop the reference
  * to the bus we took in bus_add_driver().
  */
-void bus_remove_driver(struct device_driver *drv)
+__unsafe static __always_inline void
+bus_remove_drv_files(struct device_driver *drv)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(drv_get_bus(drv));
 	const struct bus_type *sp_bus;
@@ -1145,13 +1157,13 @@ void bus_remove_driver(struct device_driver *drv)
 	driver_remove_file(drv, &driver_attr_uevent);
 	bus_drv_unregister_priv(drv);
 
-	/*
-	 * Decrement the reference count twice, once for the bus_to_subsys()
-	 * call in the start of this function, and the second one from the
-	 * reference increment in bus_add_driver()
-	 */
 	bus_subsys_put(sp);
 	bus_subsys_put(sp);
+}
+
+void bus_remove_driver(struct device_driver *drv)
+{
+	bus_remove_drv_files(drv);
 }
 
 /* Helper for bus_rescan_devices's iter */
@@ -1476,7 +1488,8 @@ bus_subsys_notify_chain(const struct subsys_private *sp,
 				     value, dev);
 }
 
-void bus_notify(struct device *dev, enum bus_notifier_event value)
+__unsafe static __always_inline void
+bus_notify_impl(struct device *dev, enum bus_notifier_event value)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(dev_get_bus(dev));
 
@@ -1485,6 +1498,11 @@ void bus_notify(struct device *dev, enum bus_notifier_event value)
 
 	bus_subsys_notify_chain(sp, value, dev);
 	bus_subsys_put(sp);
+}
+
+void bus_notify(struct device *dev, enum bus_notifier_event value)
+{
+	bus_notify_impl(dev, value);
 }
 
 __unsafe struct kset *bus_get_kset(const struct bus_type *bus)
@@ -1951,7 +1969,7 @@ struct device *__safec_nullable bus_get_dev_root(const struct bus_type *bus)
 }
 EXPORT_SYMBOL_GPL(bus_get_dev_root);
 
-__unsafe int __init buses_init(void)
+__unsafe static __always_inline int buses_init_impl(void)
 {
 	struct kset *__safec_nullable bk;
 	struct kset *__safec_nullable sk;
@@ -1975,4 +1993,9 @@ __unsafe int __init buses_init(void)
 	system_kset = sk;
 
 	return 0;
+}
+
+int __init buses_init(void)
+{
+	return buses_init_impl();
 }

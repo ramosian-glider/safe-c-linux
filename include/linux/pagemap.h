@@ -624,8 +624,6 @@ static inline struct address_space *__safec_nullable folio_flush_mapping(struct 
  * Do not call this for folios which aren't in the page cache.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline struct inode *folio_inode(struct folio *folio)
 {
 	struct address_space *__safec_nullable mapping = folio->mapping;
@@ -634,7 +632,6 @@ __unsafe static inline struct inode *folio_inode(struct folio *folio)
 		__builtin_trap();
 	return mapping->host;
 }
-#pragma clang diagnostic pop
 #else
 static inline struct inode *folio_inode(struct folio *folio)
 {
@@ -704,14 +701,14 @@ static inline void *__safec_nullable folio_change_private(struct folio *folio, v
  *
  * Return: Data that was attached to the folio.
  */
-static inline void *__safec_nullable folio_detach_private(struct folio *folio)
+__unsafe static inline void *__safec_nullable folio_detach_private(struct folio *folio)
 {
 #ifdef __SAFE_C__
 	void *__single __safec_nullable data = __pagemap_folio_get_private(folio);
 
 	if (!data)
 		return NULL;
-	__unsafe { folio->private = NULL; }
+	folio->private = NULL;
 	folio_put(folio);
 
 	return data;
@@ -752,8 +749,6 @@ static inline struct folio *_Owned __safec_nullable filemap_alloc_folio_noprof(g
 	alloc_hooks(filemap_alloc_folio_noprof(__VA_ARGS__))
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline struct page *_Owned __safec_nullable __page_cache_alloc(gfp_t gfp)
 {
 	struct folio *_Owned __safec_nullable __folio = filemap_alloc_folio(gfp, 0, NULL);
@@ -762,7 +757,6 @@ __unsafe static inline struct page *_Owned __safec_nullable __page_cache_alloc(g
 		return NULL;
 	return __unsafe_forge_single(struct page *_Owned, &__folio->page);
 }
-#pragma clang diagnostic pop
 #else
 static inline struct page *__safec_nullable __page_cache_alloc(gfp_t gfp)
 {

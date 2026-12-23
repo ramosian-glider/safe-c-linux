@@ -117,23 +117,25 @@ struct perf_ibs {
 static int
 perf_event_set_period(struct hw_perf_event *hwc, u64 min, u64 max, u64 *hw_period)
 {
-	s64 left = local64_read(&hwc->period_left);
+	s64 left;
 	s64 period = hwc->sample_period;
 	int overflow = 0;
+
+	__unsafe { left = local64_read(&hwc->period_left); }
 
 	/*
 	 * If we are way outside a reasonable range then just skip forward:
 	 */
 	if (unlikely(left <= -period)) {
 		left = period;
-		local64_set(&hwc->period_left, left);
+		__unsafe { local64_set(&hwc->period_left, left); }
 		hwc->last_period = period;
 		overflow = 1;
 	}
 
 	if (unlikely(left < (s64)min)) {
 		left += period;
-		local64_set(&hwc->period_left, left);
+		__unsafe { local64_set(&hwc->period_left, left); }
 		hwc->last_period = period;
 		overflow = 1;
 	}
@@ -189,7 +191,7 @@ perf_event_try_update(struct perf_event *event, u64 new_raw_count, int width)
 	delta >>= shift;
 
 	local64_add(delta, &event->count);
-	local64_sub(delta, &hwc->period_left);
+	__unsafe { local64_sub(delta, &hwc->period_left); }
 
 	return 1;
 }
@@ -394,31 +396,31 @@ static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
 		return ret;
 
 	if (perf_allow_kernel())
-		hwc->flags |= PERF_X86_EVENT_UNPRIVILEGED;
+		event->hw.flags |= PERF_X86_EVENT_UNPRIVILEGED;
 
 	if (ibs_caps & IBS_CAPS_DIS) {
-		hwc->extra_reg.config &= ~perf_ibs->disable_mask;
-		hwc->extra_reg.reg = perf_ibs->msr2;
+		event->hw.extra_reg.config &= ~perf_ibs->disable_mask;
+		event->hw.extra_reg.reg = perf_ibs->msr2;
 	}
 
 	if (ibs_caps & IBS_CAPS_BIT63_FILTER) {
 		if (perf_ibs == &perf_ibs_fetch) {
 			if (event->attr.exclude_kernel) {
-				hwc->extra_reg.config |= IBS_FETCH_2_EXCL_RIP_63_EQ_1;
-				hwc->extra_reg.reg = perf_ibs->msr2;
+				event->hw.extra_reg.config |= IBS_FETCH_2_EXCL_RIP_63_EQ_1;
+				event->hw.extra_reg.reg = perf_ibs->msr2;
 			}
 			if (event->attr.exclude_user) {
-				hwc->extra_reg.config |= IBS_FETCH_2_EXCL_RIP_63_EQ_0;
-				hwc->extra_reg.reg = perf_ibs->msr2;
+				event->hw.extra_reg.config |= IBS_FETCH_2_EXCL_RIP_63_EQ_0;
+				event->hw.extra_reg.reg = perf_ibs->msr2;
 			}
 		} else {
 			if (event->attr.exclude_kernel) {
-				hwc->extra_reg.config |= IBS_OP_2_EXCL_RIP_63_EQ_1;
-				hwc->extra_reg.reg = perf_ibs->msr2;
+				event->hw.extra_reg.config |= IBS_OP_2_EXCL_RIP_63_EQ_1;
+				event->hw.extra_reg.reg = perf_ibs->msr2;
 			}
 			if (event->attr.exclude_user) {
-				hwc->extra_reg.config |= IBS_OP_2_EXCL_RIP_63_EQ_0;
-				hwc->extra_reg.reg = perf_ibs->msr2;
+				event->hw.extra_reg.config |= IBS_OP_2_EXCL_RIP_63_EQ_0;
+				event->hw.extra_reg.reg = perf_ibs->msr2;
 			}
 		}
 	} else if (!(event->attr.config2 & IBS_SW_FILTER_MASK) &&
@@ -427,17 +429,17 @@ static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
 		return -EINVAL;
 	}
 
-	if (hwc->sample_period) {
+	if (event->hw.sample_period) {
 		if (config & perf_ibs->cnt_mask)
 			/* raw max_cnt may not be set */
 			return -EINVAL;
 
 		if (event->attr.freq) {
-			hwc->sample_period = perf_ibs->min_period;
+			event->hw.sample_period = perf_ibs->min_period;
 		} else {
 			/* Silently mask off lower nibble. IBS hw mandates it. */
-			hwc->sample_period &= ~0x0FULL;
-			if (hwc->sample_period < perf_ibs->min_period)
+			event->hw.sample_period &= ~0x0FULL;
+			if (event->hw.sample_period < perf_ibs->min_period)
 				return -EINVAL;
 		}
 	} else {
@@ -456,9 +458,9 @@ static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
 
 		config &= ~perf_ibs->cnt_mask;
 		event->attr.sample_period = period;
-		hwc->sample_period = period;
+		event->hw.sample_period = period;
 
-		if (hwc->sample_period < perf_ibs->min_period)
+		if (event->hw.sample_period < perf_ibs->min_period)
 			return -EINVAL;
 	}
 
@@ -483,8 +485,8 @@ static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
 			return -EINVAL;
 		fetchlat >>= 7;
 
-		hwc->extra_reg.reg = perf_ibs->msr2;
-		hwc->extra_reg.config |= fetchlat << IBS_FETCH_2_FETCHLAT_FILTER_SHIFT;
+		event->hw.extra_reg.reg = perf_ibs->msr2;
+		event->hw.extra_reg.config |= fetchlat << IBS_FETCH_2_FETCHLAT_FILTER_SHIFT;
 	}
 
 	if (perf_ibs_strmst_event(perf_ibs, event)) {
@@ -492,19 +494,19 @@ static int __perf_ibs_init(const struct perf_ibs *perf_ibs,
 
 		strmst >>= IBS_OP_CONFIG1_STRMST_SHIFT;
 
-		hwc->extra_reg.reg = perf_ibs->msr2;
-		hwc->extra_reg.config |= strmst << IBS_OP_2_STRM_ST_FILTER_SHIFT;
+		event->hw.extra_reg.reg = perf_ibs->msr2;
+		event->hw.extra_reg.config |= strmst << IBS_OP_2_STRM_ST_FILTER_SHIFT;
 	}
 
 	/*
 	 * If we modify hwc->sample_period, we also need to update
 	 * hwc->last_period and hwc->period_left.
 	 */
-	hwc->last_period = hwc->sample_period;
-	local64_set(&hwc->period_left, hwc->sample_period);
+	event->hw.last_period = event->hw.sample_period;
+	__unsafe { local64_set(&event->hw.period_left, event->hw.sample_period); }
 
-	hwc->config_base = perf_ibs->msr;
-	hwc->config = config;
+	event->hw.config_base = perf_ibs->msr;
+	event->hw.config = config;
 
 	return 0;
 }
@@ -728,7 +730,7 @@ static void perf_ibs_stop_dis(const struct perf_ibs *perf_ibs,
 		wrmsrq(hwc->config_base, config);
 
 	perf_ibs_event_update(perf_ibs, event, &config);
-	hwc->state |= PERF_HES_UPTODATE;
+	event->hw.state |= PERF_HES_UPTODATE;
 
 reset_state:
 	ibs_pcpu_clear_bit(IBS_STOPPING, pcpu);
@@ -788,7 +790,7 @@ static void __perf_ibs_stop(const struct perf_ibs *perf_ibs,
 	config &= ~perf_ibs->valid_mask;
 
 	perf_ibs_event_update(perf_ibs, event, &config);
-	hwc->state |= PERF_HES_UPTODATE;
+	event->hw.state |= PERF_HES_UPTODATE;
 }
 
 static void perf_ibs_stop(struct perf_event *event, int flags)
@@ -1498,9 +1500,9 @@ static void perf_ibs_get_data_src(struct perf_ibs_data *ibs_data,
 				  union ibs_op_data2 *op_data2,
 				  union ibs_op_data3 *op_data3)
 {
-	union perf_mem_data_src *data_src = &data->data_src;
+	__u64 lvl = perf_ibs_get_mem_lvl(op_data2, op_data3, data);
 
-	data_src->val |= perf_ibs_get_mem_lvl(op_data2, op_data3, data);
+	data->data_src.val |= lvl;
 	perf_ibs_get_mem_snoop(op_data2, data);
 	perf_ibs_get_tlb_lvl(op_data3, data);
 	perf_ibs_get_mem_lock(op_data3, data);
@@ -1966,7 +1968,7 @@ __unsafe static __always_inline void ibs_free_pcpu(struct perf_ibs *_Unchecked p
 	perf_ibs->pcpu = NULL;
 }
 
-__unsafe static __init int perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
+__unsafe static __always_inline int __safec_perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
 {
 	struct cpu_perf_ibs __percpu *pcpu;
 	int ret;
@@ -1984,6 +1986,16 @@ __unsafe static __init int perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ib
 	}
 
 	return ret;
+}
+
+static __init int perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
+{
+	return __safec_perf_ibs_pmu_init(perf_ibs, name);
+}
+
+__unsafe static __always_inline void __safec_ibs_pmu_unregister(struct perf_ibs *_Unchecked perf_ibs)
+{
+	perf_pmu_unregister(&perf_ibs->pmu);
 }
 
 __unsafe static __always_inline void ibs_fetch_set_attrs(void)
@@ -2064,10 +2076,10 @@ static __init int perf_event_ibs_init(void)
 	return 0;
 
 err_nmi:
-	perf_pmu_unregister(&perf_ibs_op.pmu);
+	__safec_ibs_pmu_unregister(&perf_ibs_op);
 	ibs_free_pcpu(&perf_ibs_op);
 err_op:
-	perf_pmu_unregister(&perf_ibs_fetch.pmu);
+	__safec_ibs_pmu_unregister(&perf_ibs_fetch);
 	ibs_free_pcpu(&perf_ibs_fetch);
 
 	return ret;

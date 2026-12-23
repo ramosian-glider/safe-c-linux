@@ -273,8 +273,6 @@ extern void disable_pid_allocation(struct pid_namespace *ns);
  * 	the resulting NULL pid-ns.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline struct pid_namespace *__safec_nullable ns_of_pid(struct pid *__safec_nullable pid)
 {
 	struct pid_namespace *__safec_nullable ns = NULL;
@@ -287,7 +285,6 @@ __unsafe static inline struct pid_namespace *__safec_nullable ns_of_pid(struct p
 	}
 	return ns;
 }
-#pragma clang diagnostic pop
 #else
 static inline struct pid_namespace *ns_of_pid(struct pid *pid)
 {
@@ -305,8 +302,6 @@ static inline struct pid_namespace *ns_of_pid(struct pid *pid)
  * with the pid number.
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline bool is_child_reaper(struct pid *pid)
 {
 	const struct upid *__nums = __unsafe_forge_bidi_indexable(
@@ -314,7 +309,6 @@ __unsafe static inline bool is_child_reaper(struct pid *pid)
 		(pid->level + 1) * sizeof(struct upid));
 	return __nums[pid->level].nr == 1;
 }
-#pragma clang diagnostic pop
 #else
 static inline bool is_child_reaper(struct pid *pid)
 {
@@ -334,8 +328,6 @@ static inline bool is_child_reaper(struct pid *pid)
  */
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline pid_t pid_nr(struct pid *__safec_nullable pid)
 {
 	pid_t nr = 0;
@@ -347,7 +339,6 @@ __unsafe static inline pid_t pid_nr(struct pid *__safec_nullable pid)
 	}
 	return nr;
 }
-#pragma clang diagnostic pop
 #else
 static inline pid_t pid_nr(struct pid *pid)
 {
@@ -397,13 +388,10 @@ pid_t pid_vnr(struct pid *pid);
 	} while_each_pid_task(pid, type, task)
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline struct pid *task_pid(struct task_struct *task)
 {
 	return __unsafe_forge_single(struct pid *, task->thread_pid);
 }
-#pragma clang diagnostic pop
 #else
 static inline struct pid *task_pid(struct task_struct *task)
 {
@@ -502,8 +490,6 @@ static inline pid_t task_tgid_vnr(struct task_struct *tsk)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, struct pid_namespace *__safec_nullable ns)
 {
 	pid_t pid = 0;
@@ -516,7 +502,6 @@ __unsafe static inline pid_t task_ppid_nr_ns(const struct task_struct *tsk, stru
 
 	return pid;
 }
-#pragma clang diagnostic pop
 
 static inline pid_t task_ppid_vnr(const struct task_struct *tsk)
 {

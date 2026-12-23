@@ -275,8 +275,10 @@ __safec_ioctl_figetbsz(struct inode *inode, int __user *p)
 }
 
 __unsafe static __always_inline int
-__safec_ioctl_fionread(struct file *filp, struct inode *inode, int __user *p)
+__safec_ioctl_fionread(struct file *filp, int __user *p)
 {
+	struct inode *inode = file_inode(filp);
+
 	return put_user(clamp_t(loff_t, i_size_read(inode) - filp->f_pos,
 				INT_MIN, INT_MAX), p);
 }
@@ -997,8 +999,7 @@ static int do_vfs_ioctl(struct file *filp, unsigned int fd,
 			return vfs_ioctl(filp, cmd, arg);
 
 #ifdef __SAFE_C__
-		return __safec_ioctl_fionread(filp, inode,
-					      __safec_ioctl_intp(arg));
+		return __safec_ioctl_fionread(filp, __safec_ioctl_intp(arg));
 #else
 		int __user *p = __ioctl_argp(int __user *, argp);
 

@@ -125,15 +125,12 @@ extern int commit_creds(struct cred *);
 extern void abort_creds(struct cred *);
 extern struct cred *__safec_nullable prepare_kernel_cred(struct task_struct *);
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline const struct cred *kernel_cred(void)
 {
 	/* shut up sparse */
 	return __unsafe_forge_single(const struct cred *,
 				     rcu_dereference_raw(init_task.cred));
 }
-#pragma clang diagnostic pop
 #else
 static inline const struct cred *kernel_cred(void)
 {
@@ -150,8 +147,6 @@ extern int set_cred_ucounts(struct cred *);
 static inline bool cap_ambient_invariant_ok(const struct cred *cred);
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline const struct cred *override_creds(const struct cred *override_cred)
 {
 	const struct cred *old = __unsafe_forge_single(const struct cred *, current->cred);
@@ -167,7 +162,6 @@ __unsafe static inline const struct cred *revert_creds(const struct cred *revert
 	current->cred = revert_cred;
 	return override_cred;
 }
-#pragma clang diagnostic pop
 #else
 static inline const struct cred *override_creds(const struct cred *override_cred)
 {

@@ -862,11 +862,25 @@ void ip_options_build(struct sk_buff *skb, struct ip_options *opt,
 
 int __ip_options_echo(struct net *net, struct ip_options *dopt,
 		      struct sk_buff *skb, const struct ip_options *sopt);
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_ip_options_echo(struct net *net, struct ip_options *dopt,
+			struct sk_buff *skb)
+{
+	return __ip_options_echo(net, dopt, skb, &IPCB(skb)->opt);
+}
+static inline int ip_options_echo(struct net *net, struct ip_options *dopt,
+				  struct sk_buff *skb)
+{
+	return __safec_ip_options_echo(net, dopt, skb);
+}
+#else
 static inline int ip_options_echo(struct net *net, struct ip_options *dopt,
 				  struct sk_buff *skb)
 {
 	return __ip_options_echo(net, dopt, skb, &IPCB(skb)->opt);
 }
+#endif
 
 void ip_options_fragment(struct sk_buff *skb);
 int __ip_options_compile(struct net *net, struct ip_options *opt,

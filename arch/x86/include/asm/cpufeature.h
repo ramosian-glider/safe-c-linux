@@ -38,14 +38,14 @@ enum cpuid_leafs
 	NR_CPUID_WORDS,
 };
 
-extern const char * const x86_cap_flags[NCAPINTS*32];
-extern const char * const x86_power_flags[32];
+extern const char *__safec_nullable const x86_cap_flags[NCAPINTS*32];
+extern const char *__safec_nullable const x86_power_flags[32];
 
 /*
  * In order to save room, we index into this array by doing
  * X86_BUG_<name> - NCAPINTS*32.
  */
-extern const char * const x86_bug_flags[NBUGINTS*32];
+extern const char *__safec_nullable const x86_bug_flags[NBUGINTS*32];
 #define x86_bug_flag(flag) x86_bug_flags[flag]
 
 #ifdef __SAFE_C__

@@ -198,6 +198,13 @@ __pageblock_pfn_to_page_contig(struct zone *zone, unsigned long pfn)
 	return pfn_to_page(pfn);
 }
 
+__unsafe static __always_inline bool
+__safec_page_is_buddy(const struct page *page, const struct page *buddy,
+		      unsigned int order)
+{
+	return page_is_buddy((struct page *)page, (struct page *)buddy, order);
+}
+
 static inline struct page *__safec_nullable find_buddy_page_pfn(struct page *page,
 			unsigned long pfn, unsigned int order,
 			unsigned long *__safec_nullable buddy_pfn)
@@ -209,7 +216,7 @@ static inline struct page *__safec_nullable find_buddy_page_pfn(struct page *pag
 	if (buddy_pfn)
 		*buddy_pfn = __buddy_pfn;
 
-	if (page_is_buddy(page, buddy, order))
+	if (__safec_page_is_buddy(page, buddy, order))
 		return buddy;
 	return NULL;
 }

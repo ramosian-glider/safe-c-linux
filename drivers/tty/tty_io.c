@@ -216,7 +216,7 @@ tty_drv_termios_set(struct tty_driver *driver, int idx, struct ktermios *__safec
 }
 
 __unsafe static __always_inline struct tty_port *__safec_nullable
-tty_drv_port_get(struct tty_driver *driver, int idx)
+tty_drv_port_get(const struct tty_driver *driver, int idx)
 {
 	struct tty_port *__safec_nullable *__bidi_indexable ports =
 		__unsafe_forge_bidi_indexable(struct tty_port *__safec_nullable *,
@@ -394,6 +394,12 @@ tty_drv_from_box(const struct tty_drv_box *box)
 struct tty_struct_box {
 	struct tty_struct *_Unchecked tty;
 };
+
+__unsafe static __always_inline struct tty_struct *
+tty_from_box(const struct tty_struct_box *box)
+{
+	return __unsafe_forge_single(struct tty_struct *, box->tty);
+}
 
 struct tty_ldisc_box {
 	struct tty_ldisc *_Unchecked __safec_nullable ld;
@@ -1463,7 +1469,7 @@ static ssize_t iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 static ssize_t tty_read(struct kiocb *iocb, struct iov_iter *to)
 {
 	struct file *file = tty_iocb_file(iocb);
-	struct inode *inode = tty_file_inode(file);
+	struct inode *inode;
 	struct tty_struct_box tty_box;
 	struct tty_ldisc_box ld_box;
 	struct tty_struct *tty;
@@ -1471,6 +1477,7 @@ static ssize_t tty_read(struct kiocb *iocb, struct iov_iter *to)
 	ssize_t ret;
 
 	tty_file_get_box(&tty_box, file);
+	inode = tty_file_inode(file);
 	__unsafe { tty = tty_box.tty; }
 	if (tty_paranoia_check(tty, inode, "tty_read"))
 		return -EIO;
@@ -1649,9 +1656,15 @@ static ssize_t file_tty_write(struct file *file, struct kiocb *iocb, struct iov_
 	return ret;
 }
 
-static ssize_t tty_write(struct kiocb *iocb, struct iov_iter *from)
+__unsafe static __always_inline ssize_t
+tty_write_iocb(struct kiocb *iocb, struct iov_iter *from)
 {
 	return file_tty_write(tty_iocb_file(iocb), iocb, from);
+}
+
+static ssize_t tty_write(struct kiocb *iocb, struct iov_iter *from)
+{
+	return tty_write_iocb(iocb, from);
 }
 
 __unsafe static __always_inline void
@@ -1950,13 +1963,13 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	if (!tty_drv_try_module_get(driver))
 		return tty_drv_err_tty(driver, -ENODEV);
 
+	tty_drv_to_box(&dbox, driver);
 	tty = alloc_tty_struct(driver, idx);
 	if (!tty) {
 		retval = -ENOMEM;
 		goto err_module_put;
 	}
 
-	tty_drv_to_box(&dbox, driver);
 	tty_lock(tty);
 	retval = tty_driver_install_tty_box(&dbox, tty);
 	if (retval < 0)
@@ -2373,6 +2386,7 @@ int tty_release(struct inode *inode, struct file *filp)
 	check_tty_count(tty, __func__);
 
 	__tty_fasync(-1, filp, 0);
+	tty = file_tty(filp);
 
 	idx = tty->index;
 	driver = tty_drv_get(tty);
@@ -2388,6 +2402,7 @@ int tty_release(struct inode *inode, struct file *filp)
 	tty_debug_hangup(tty, "releasing (count=%d)\n", tty->count);
 
 	tty_close_file(filp);
+	tty = file_tty(filp);
 
 	/* If tty is pty master, lock the slave pty (stable lock order) */
 #ifdef __SAFE_C__
@@ -2463,7 +2478,11 @@ int tty_release(struct inode *inode, struct file *filp)
 	 *  - do_tty_hangup no longer sees this file descriptor as
 	 *    something that needs to be handled for hangups.
 	 */
+	struct tty_struct_box tbox;
+
+	tbox.tty = tty;
 	tty_del_file(filp);
+	tty = tty_from_box(&tbox);
 
 	/*
 	 * Perform some housekeeping before deciding whether to return.
@@ -2569,8 +2588,7 @@ tty_vt_lookup_driver(struct tty_drv_box *box, int *index)
  * Return: driver for this inode (with increased refcount)
  */
 __unsafe static struct tty_driver *
-tty_lookup_driver(dev_t device, struct file *__safec_nullable filp,
-		  int *index)
+tty_lookup_driver(dev_t device, int *index)
 {
 	struct tty_driver *__safec_nullable driver = NULL;
 
@@ -2589,11 +2607,8 @@ tty_lookup_driver(dev_t device, struct file *__safec_nullable filp,
 
 		if (con_driver) {
 			driver = tty_drv_kref_get(con_driver);
-			if (driver && filp) {
-				/* Don't let /dev/console block */
-				filp->f_flags |= O_NONBLOCK;
+			if (driver)
 				break;
-			}
 		}
 		if (driver)
 			tty_driver_kref_put(driver);
@@ -2619,7 +2634,7 @@ __unsafe static struct tty_struct *tty_kopen(dev_t device, int shared)
 	int index = -1;
 
 	mutex_lock(&tty_mutex);
-	driver = tty_lookup_driver(device, NULL, &index);
+	driver = tty_lookup_driver(device, &index);
 	if (IS_ERR(driver)) {
 		mutex_unlock(&tty_mutex);
 		return ERR_CAST(driver);
@@ -2703,7 +2718,13 @@ EXPORT_SYMBOL_GPL(tty_kopen_shared);
  *
  * Return: the locked initialized or re-opened &tty_struct
  */
-static struct tty_struct *tty_open_by_driver(dev_t device,
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+tty_open_lookup(struct tty_driver *driver, struct file *filp, int index)
+{
+	return tty_driver_lookup_tty(driver, filp, index);
+}
+
+__unsafe static struct tty_struct *tty_open_by_driver(dev_t device,
 					     struct file *filp)
 {
 	struct tty_struct *__single __safec_nullable tty;
@@ -2712,14 +2733,17 @@ static struct tty_struct *tty_open_by_driver(dev_t device,
 	int retval;
 
 	mutex_lock(&tty_mutex);
-	driver = tty_lookup_driver(device, filp, &index);
+	driver = tty_lookup_driver(device, &index);
 	if (IS_ERR(driver)) {
 		mutex_unlock(&tty_mutex);
 		return tty_file_err_cast(filp, driver);
 	}
+	/* Don't let /dev/console block */
+	if (device == MKDEV(TTYAUX_MAJOR, 1))
+		filp->f_flags |= O_NONBLOCK;
 
 	/* check whether we're reopening an existing tty */
-	tty = tty_driver_lookup_tty(driver, filp, index);
+	tty = tty_open_lookup(driver, filp, index);
 	if (IS_ERR(tty)) {
 		mutex_unlock(&tty_mutex);
 		goto out;
@@ -2962,7 +2986,20 @@ out:
 	return retval;
 }
 
-static int tty_fasync(int fd, struct file *filp, int on)
+__unsafe static __always_inline void
+tty_drv_clear_termios(struct tty_driver *driver, int index)
+{
+	struct ktermios *__single __safec_nullable tp = tty_drv_termios_get(driver, index);
+
+	if (tp) {
+		tty_drv_termios_set(driver, index, NULL);
+		kfree(tp);
+	}
+}
+
+static int tty_fasync_impl(int fd, struct file *filp, int on);
+__unsafe static __always_inline int
+tty_fasync_locked(struct file *filp, int fd, int on)
 {
 	struct tty_struct *tty = file_tty(filp);
 	int retval = -ENOTTY;
@@ -2971,8 +3008,12 @@ static int tty_fasync(int fd, struct file *filp, int on)
 	if (!tty_hung_up_p(filp))
 		retval = __tty_fasync(fd, filp, on);
 	tty_unlock(tty);
-
 	return retval;
+}
+
+static int tty_fasync(int fd, struct file *filp, int on)
+{
+	return tty_fasync_locked(filp, fd, on);
 }
 
 __unsafe static bool tty_legacy_tiocsti __read_mostly = IS_ENABLED(CONFIG_LEGACY_TIOCSTI);
@@ -4080,12 +4121,6 @@ static void tty_device_create_release(struct device *dev)
 	tty_kfree_dev(dev);
 }
 
-__unsafe static struct device *__safec_nullable
-tty_kzalloc_device(struct tty_driver *driver)
-{
-	return kzalloc_obj(struct device);
-}
-
 __unsafe static void
 tty_init_device_fields(struct device *dev, dev_t devt,
 		       struct device *device,
@@ -4107,15 +4142,16 @@ __unsafe static void tty_dev_set_uevent_suppress(struct device *dev, int val)
 	dev_set_uevent_suppress(dev, val);
 }
 
-struct device *tty_register_device_attr(struct tty_driver *driver,
-				   unsigned index, struct device *device,
-				   void *drvdata,
-				   const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
+__unsafe static __always_inline struct device *
+tty_register_device_attr_impl(struct tty_driver *driver,
+			      unsigned index, struct device *device,
+			      void *drvdata,
+			      const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
 {
 	char name[64];
 	dev_t devt = MKDEV(driver->major, driver->minor_start) + index;
 	struct ktermios *tp;
-	struct device *dev;
+	struct device *__safec_nullable dev;
 	int retval;
 
 	if (index >= driver->num) {
@@ -4129,7 +4165,7 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 	else
 		tty_line_name(driver, index, name);
 
-	dev = tty_kzalloc_device(driver);
+	dev = kzalloc_obj(struct device);
 	if (!dev)
 		return tty_drv_err_dev(driver, -ENOMEM);
 
@@ -4142,17 +4178,12 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 		goto err_put;
 
 	if (!(driver->flags & TTY_DRIVER_DYNAMIC_ALLOC)) {
-		if (driver->flags & TTY_DRIVER_RESET_SAVED_TERMIOS) {
+		if (driver->flags & TTY_DRIVER_RESET_SAVED_TERMIOS)
 			/*
 			 * Free any saved termios data so that the termios
 			 * state is reset when reusing a minor number.
 			 */
-			tp = tty_drv_termios_get(driver, index);
-			if (tp) {
-				tty_drv_termios_set(driver, index, NULL);
-				kfree(tp);
-			}
-		}
+			tty_drv_clear_termios(driver, index);
 
 		retval = tty_cdev_add(driver, devt, index, 1);
 		if (retval)
@@ -4170,6 +4201,14 @@ err_put:
 	put_device(dev);
 
 	return tty_drv_err_dev(driver, retval);
+}
+
+struct device *tty_register_device_attr(struct tty_driver *driver,
+				   unsigned index, struct device *device,
+				   void *drvdata,
+				   const struct attribute_group *_Unchecked *__safec_nullable attr_grp)
+{
+	return tty_register_device_attr_impl(driver, index, device, drvdata, attr_grp);
 }
 EXPORT_SYMBOL_GPL(tty_register_device_attr);
 
@@ -4295,11 +4334,7 @@ static void destruct_tty_driver(struct kref *kref)
 
 	if (driver->flags & TTY_DRIVER_INSTALLED) {
 		for (i = 0; i < driver->num; i++) {
-			tp = tty_drv_termios_get(driver, i);
-			if (tp) {
-				tty_drv_termios_set(driver, i, NULL);
-				kfree(tp);
-			}
+			tty_drv_clear_termios(driver, i);
 			if (!(driver->flags & TTY_DRIVER_DYNAMIC_DEV))
 				tty_unregister_device(driver, i);
 		}
@@ -4555,7 +4590,7 @@ static ssize_t show_cons_active(struct device *dev,
 __unsafe static DEVICE_ATTR(active, S_IRUGO, show_cons_active, NULL);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[2];
+	const struct attribute *_Unchecked __safec_nullable attrs[2];
 } cons_dev_attrs_box = {
 	.attrs = {
 		&dev_attr_active.attr,
@@ -4568,7 +4603,7 @@ static const struct attribute_group cons_dev_group = {
 };
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } cons_dev_groups_box = {
 	.groups = {
 		&cons_dev_group,
@@ -4630,7 +4665,7 @@ static const struct ctl_table tty_table[] = {
  * Ok, now we can initialize the rest of the tty devices and can count
  * on memory allocations, interrupts etc..
  */
-__unsafe static void __init tty_init_sysctl(void)
+__unsafe static __always_inline void tty_init_sysctl_impl(void)
 {
 #ifdef __SAFE_C__
 	tty_table[0].data = &tty_legacy_tiocsti;
@@ -4640,7 +4675,12 @@ __unsafe static void __init tty_init_sysctl(void)
 	register_sysctl_init("dev/tty", tty_table);
 }
 
-__unsafe static void __init tty_init_devices(void)
+static void __init tty_init_sysctl(void)
+{
+	tty_init_sysctl_impl();
+}
+
+__unsafe static __always_inline void tty_init_devices_impl(void)
 {
 #ifdef __SAFE_C__
 	device_create(&tty_class, 0, MKDEV(TTYAUX_MAJOR, 0), NULL, "tty");
@@ -4665,6 +4705,11 @@ __unsafe static void __init tty_init_devices(void)
 #endif
 	if (IS_ERR(tty_consdev.dev))
 		tty_consdev.dev = NULL;
+}
+
+static void __init tty_init_devices(void)
+{
+	tty_init_devices_impl();
 }
 
 int __init tty_init(void)

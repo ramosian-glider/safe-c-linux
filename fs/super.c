@@ -332,10 +332,9 @@ __unsafe static __always_inline void sb_warn_on_mounts(struct super_block *s)
 	WARN_ON(s->s_mounts);
 }
 
-__unsafe static __always_inline void sb_fs_kill(struct file_system_type *fs,
-						struct super_block *s)
+__unsafe static __always_inline void sb_fs_kill(struct super_block *s)
 {
-	fs->kill_sb(s);
+	s->s_type->kill_sb(s);
 }
 
 __unsafe static __always_inline void sb_unregister_bdi(struct super_block *sb)
@@ -1047,7 +1046,7 @@ void deactivate_locked_super(struct super_block *s)
 	if (atomic_dec_and_test(&s->s_active)) {
 #ifdef __SAFE_C__
 		sb_free_shrinker(s);
-		sb_fs_kill(fs, s);
+		sb_fs_kill(s);
 #else
 		shrinker_free(s->s_shrink);
 		fs->kill_sb(s);
@@ -1239,6 +1238,9 @@ void generic_shutdown_super(struct super_block *sb)
 		}
 #endif
 
+#ifdef __SAFE_C__
+		sop = sb_op(sb);
+#endif
 		if (sop && sop->put_super)
 			sop->put_super(sb);
 

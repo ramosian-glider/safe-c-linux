@@ -133,11 +133,7 @@ static inline initcall_t initcall_from_entry(initcall_entry_t *entry)
 #endif
 
 
-#ifdef __SAFE_C__
-__unsafe extern initcall_entry_t __con_initcall_start[1], __con_initcall_end[1];
-#else
 __unsafe extern initcall_entry_t __con_initcall_start[], __con_initcall_end[];
-#endif
 
 /* Used for constructor calls. */
 typedef void (*ctor_fn_t)(void);
@@ -192,18 +188,6 @@ void time_init(void);
 void poking_init(void);
 void pgtable_cache_init(void);
 
-#ifdef __SAFE_C__
-__unsafe extern initcall_entry_t __initcall_start[1];
-__unsafe extern initcall_entry_t __initcall0_start[1];
-__unsafe extern initcall_entry_t __initcall1_start[1];
-__unsafe extern initcall_entry_t __initcall2_start[1];
-__unsafe extern initcall_entry_t __initcall3_start[1];
-__unsafe extern initcall_entry_t __initcall4_start[1];
-__unsafe extern initcall_entry_t __initcall5_start[1];
-__unsafe extern initcall_entry_t __initcall6_start[1];
-__unsafe extern initcall_entry_t __initcall7_start[1];
-__unsafe extern initcall_entry_t __initcall_end[1];
-#else
 __unsafe extern initcall_entry_t __initcall_start[];
 __unsafe extern initcall_entry_t __initcall0_start[];
 __unsafe extern initcall_entry_t __initcall1_start[];
@@ -214,7 +198,6 @@ __unsafe extern initcall_entry_t __initcall5_start[];
 __unsafe extern initcall_entry_t __initcall6_start[];
 __unsafe extern initcall_entry_t __initcall7_start[];
 __unsafe extern initcall_entry_t __initcall_end[];
-#endif
 
 void mark_rodata_ro(void);
 
@@ -306,7 +289,7 @@ extern struct module __this_module;
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
 #define ____define_initcall(fn, __stub, __name, __sec)		\
 	__define_initcall_stub(__stub, fn)			\
-	asm(".section	\"" __sec "\", \"a\"		\n"	\
+	__unsafe asm(".section	\"" __sec "\", \"a\"		\n"	\
 	    __stringify(__name) ":			\n"	\
 	    ".long	" __stringify(__stub) " - .	\n"	\
 	    ".previous					\n");	\
@@ -373,12 +356,7 @@ struct obs_kernel_param {
 	int early;
 };
 
-#ifdef __SAFE_C__
-__unsafe
-extern const struct obs_kernel_param __setup_start[1], __setup_end[1];
-#else
-extern const struct obs_kernel_param __setup_start[], __setup_end[];
-#endif
+__unsafe extern const struct obs_kernel_param __setup_start[], __setup_end[];
 
 /*
  * Only for really core code.  See moduleparam.h for the normal way.

@@ -1006,9 +1006,9 @@ struct safec_wq_ptr_box {
 };
 #define DEFINE_SAFEC_WQ_PTR(name, lic, attr) \
 	__unsafe struct safec_wq_ptr_box __safec_##name##_box attr; \
-	__asm__(".globl " #name "\n\t.set " #name ", __safec_" #name "_box"); \
+	__unsafe __asm__(".globl " #name "\n\t.set " #name ", __safec_" #name "_box"); \
 	__ADDRESSABLE(__safec_##name##_box) \
-	asm(__stringify(___EXPORT_SYMBOL(name, lic, "")))
+	__unsafe asm(__stringify(___EXPORT_SYMBOL(name, lic, "")))
 
 DEFINE_SAFEC_WQ_PTR(system_wq, "", __ro_after_init);
 #define system_wq (__safec_system_wq_box.ptr)
@@ -1062,7 +1062,7 @@ EXPORT_SYMBOL_GPL(system_dfl_long_wq);
 #endif
 
 static int worker_thread(void *__worker);
-static void workqueue_sysfs_unregister(struct workqueue_struct *wq);
+__unsafe static void workqueue_sysfs_unregister(struct workqueue_struct *wq);
 static void show_pwq(struct pool_workqueue *pwq);
 static void show_one_worker_pool(struct worker_pool *pool);
 
@@ -10078,7 +10078,7 @@ static ssize_t max_active_store(struct device *dev,
 __unsafe static DEVICE_ATTR_RW(max_active);
 
 static const struct {
-	struct attribute *_Unchecked attrs[3];
+	struct attribute *_Unchecked __safec_nullable attrs[3];
 } wq_sysfs_attrs_box = {
 	{
 		&dev_attr_per_cpu.attr,
@@ -10106,7 +10106,7 @@ __unsafe static struct attribute_group wq_sysfs_group = {
 };
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } wq_sysfs_groups_box = {
 	{
 		&wq_sysfs_group,
@@ -10386,7 +10386,7 @@ static ssize_t cpumask_store(struct device *dev,
 __unsafe static DEVICE_ATTR_RW(cpumask);
 
 static const struct {
-	struct attribute *_Unchecked attrs[4];
+	struct attribute *_Unchecked __safec_nullable attrs[4];
 } wq_sysfs_cpumask_attrs_box = {
 	{
 		&dev_attr_cpumask.attr,
@@ -10399,7 +10399,7 @@ static const struct {
 __unsafe static struct attribute_group wq_sysfs_cpumask_group;
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } wq_sysfs_cpumask_groups_box = {
 	{
 		&wq_sysfs_cpumask_group,
@@ -10407,13 +10407,18 @@ static const struct {
 	}
 };
 
-__unsafe static int __init wq_sysfs_init(void)
+__unsafe static int __safec_wq_sysfs_init(void)
 {
 	wq_sysfs_group.attrs = (struct attribute **)wq_sysfs_attrs_box.attrs;
 	wq_subsys.dev_groups = (const struct attribute_group **)wq_sysfs_groups_box.groups;
 	wq_sysfs_cpumask_group.attrs = (struct attribute **)wq_sysfs_cpumask_attrs_box.attrs;
 	return subsys_virtual_register(&wq_subsys,
 				       (const struct attribute_group **)wq_sysfs_cpumask_groups_box.groups);
+}
+
+__unsafe static int __init wq_sysfs_init(void)
+{
+	return __safec_wq_sysfs_init();
 }
 core_initcall(wq_sysfs_init);
 
@@ -10516,7 +10521,7 @@ int workqueue_sysfs_register(struct workqueue_struct *wq)
  *
  * If @wq is registered to sysfs by workqueue_sysfs_register(), unregister.
  */
-static void workqueue_sysfs_unregister(struct workqueue_struct *wq)
+__unsafe static void workqueue_sysfs_unregister(struct workqueue_struct *wq)
 {
 	struct wq_device *__safec_nullable wq_dev;
 
@@ -10528,7 +10533,7 @@ static void workqueue_sysfs_unregister(struct workqueue_struct *wq)
 	device_unregister(&wq_dev->dev);
 }
 #else	/* CONFIG_SYSFS */
-static void workqueue_sysfs_unregister(struct workqueue_struct *wq)	{ }
+__unsafe static void workqueue_sysfs_unregister(struct workqueue_struct *wq)	{ }
 #endif	/* CONFIG_SYSFS */
 
 /*

@@ -103,8 +103,9 @@ async_schedule_domain(async_func_t func, void *__safec_nullable data,
 static inline async_cookie_t
 async_schedule_dev(async_func_t func, struct device *dev)
 {
-	return async_schedule_node(func, __safec_async_dev_to_data(dev),
-				   __safec_async_dev_to_node(dev));
+	int node = __safec_async_dev_to_node(dev);
+
+	return async_schedule_node(func, __safec_async_dev_to_data(dev), node);
 }
 
 bool async_schedule_dev_nocall(async_func_t func, struct device *dev);
@@ -128,8 +129,10 @@ static inline async_cookie_t
 async_schedule_dev_domain(async_func_t func, struct device *dev,
 			  struct async_domain *domain)
 {
+	int node = __safec_async_dev_to_node(dev);
+
 	return async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
-					  __safec_async_dev_to_node(dev), domain);
+					  node, domain);
 }
 
 extern void async_synchronize_full(void);

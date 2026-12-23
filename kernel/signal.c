@@ -1675,9 +1675,14 @@ __unsafe static void print_fatal_signal(int signr)
 	preempt_enable();
 }
 
-__unsafe static int __init setup_print_fatal_signals(char *str)
+__unsafe static __always_inline void __safec_setup_print_fatal_signals_impl(char *str)
 {
 	get_option (&str, &print_fatal_signals);
+}
+
+static int __init setup_print_fatal_signals(char *str)
+{
+	__safec_setup_print_fatal_signals_impl(str);
 
 	return 1;
 }
@@ -4094,9 +4099,10 @@ __unsafe static inline char __user *si_expansion(const siginfo_t __user *info)
 
 int copy_siginfo_to_user(siginfo_t __user *to, const kernel_siginfo_t *from)
 {
-	char __user *expansion = si_expansion(to);
+	char __user *expansion;
 	if (sig_copy_siginfo_to_user(to, from))
 		return -EFAULT;
+	expansion = si_expansion(to);
 	if (clear_user(expansion, SI_EXPANSION_SIZE))
 		return -EFAULT;
 	return 0;

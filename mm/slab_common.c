@@ -45,7 +45,7 @@ struct __safec_kmem_cache_box {
 	struct kmem_cache *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_kmem_cache_box __safec_kmem_cache_box;
-__asm__(".globl kmem_cache\n\t.set kmem_cache, __safec_kmem_cache_box");
+__unsafe __asm__(".globl kmem_cache\n\t.set kmem_cache, __safec_kmem_cache_box");
 _Static_assert(sizeof(__safec_kmem_cache_box) == sizeof(struct kmem_cache *),
 	       "kmem_cache box size mismatch");
 
@@ -508,9 +508,9 @@ struct __safec_kmalloc_caches_box {
 	struct kmem_cache *_Unchecked __safec_nullable caches[NR_KMALLOC_TYPES][KMALLOC_SHIFT_HIGH + 1];
 };
 __unsafe struct __safec_kmalloc_caches_box __safec_kmalloc_caches_box __ro_after_init;
-__asm__(".globl kmalloc_caches\n\t.set kmalloc_caches, __safec_kmalloc_caches_box");
+__unsafe __asm__(".globl kmalloc_caches\n\t.set kmalloc_caches, __safec_kmalloc_caches_box");
 __ADDRESSABLE(__safec_kmalloc_caches_box)
-asm(__stringify(___EXPORT_SYMBOL(kmalloc_caches, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(kmalloc_caches, "", "")));
 _Static_assert(sizeof(__safec_kmalloc_caches_box) ==
 	       sizeof(kmem_buckets) * NR_KMALLOC_TYPES,
 	       "kmalloc_caches box size mismatch");
@@ -982,6 +982,14 @@ __unsafe static __always_inline bool __slab_below_page_size(const void *object)
 }
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__slab_kmem_obj_info(struct kmem_obj_info *kp, void *object)
+{
+	kmem_obj_info(kp, object, virt_to_slab(object));
+}
+#endif
+
 bool kmem_dump_obj(void *object)
 {
 	const char *cp = IS_ENABLED(CONFIG_MMU) ? "" : "/vmalloc";
@@ -1002,7 +1010,11 @@ bool kmem_dump_obj(void *object)
 	if (!slab)
 		return false;
 
+#ifdef __SAFE_C__
+	__slab_kmem_obj_info(&kp, object);
+#else
 	kmem_obj_info(&kp, object, slab);
+#endif
 	if (kp.kp_slab_cache) {
 #ifdef __SAFE_C__
 		__unsafe {
@@ -1126,21 +1138,15 @@ void __init create_boot_cache(struct kmem_cache *s, const char *name,
 }
 
 #ifdef __SAFE_C__
-__unsafe
-#endif
-static struct kmem_cache *__init create_kmalloc_cache(const char *name,
-						      unsigned int size,
-						      slab_flags_t flags)
+__unsafe static __always_inline struct kmem_cache *
+__slab_create_kmalloc_cache_impl(const char *name, unsigned int size,
+				 slab_flags_t flags)
 {
-#ifdef __SAFE_C__
 	struct kmem_cache *_Unchecked __safec_nullable root_cache = __slab_kmem_cache_get();
 	struct kmem_cache *__single __safec_nullable s = 0;
 
 	if (root_cache)
 		s = __slab_cache_zalloc(root_cache, GFP_NOWAIT);
-#else
-	struct kmem_cache *s = kmem_cache_zalloc(kmem_cache, GFP_NOWAIT);
-#endif
 
 	if (!s)
 		panic("Out of memory when creating slab %s\n", name);
@@ -1149,6 +1155,25 @@ static struct kmem_cache *__init create_kmalloc_cache(const char *name,
 	list_add(&s->list, &slab_caches);
 	s->refcount = 1;
 	return s;
+}
+#endif
+static struct kmem_cache *__init create_kmalloc_cache(const char *name,
+						      unsigned int size,
+						      slab_flags_t flags)
+{
+#ifdef __SAFE_C__
+	return __slab_create_kmalloc_cache_impl(name, size, flags);
+#else
+	struct kmem_cache *s = kmem_cache_zalloc(kmem_cache, GFP_NOWAIT);
+
+	if (!s)
+		panic("Out of memory when creating slab %s\n", name);
+
+	create_boot_cache(s, name, size, flags | SLAB_KMALLOC, 0, size);
+	list_add(&s->list, &slab_caches);
+	s->refcount = 1;
+	return s;
+#endif
 }
 
 

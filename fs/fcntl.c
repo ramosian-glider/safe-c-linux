@@ -133,9 +133,10 @@ fcntl_file_check_flags(struct file *filp, unsigned int arg)
 }
 
 __unsafe static __always_inline void
-fcntl_set_mapping_write_hint(struct file *file, const struct inode *inode,
-			     u64 hint)
+fcntl_set_mapping_write_hint(struct file *file, u64 hint)
 {
+	struct inode *inode = file_inode(file);
+
 	if (file->f_mapping->host != inode)
 		WRITE_ONCE(file->f_mapping->host->i_write_hint, hint);
 }
@@ -532,7 +533,7 @@ static long fcntl_set_rw_hint(struct file *file, unsigned long arg)
 	 * file->f_mapping->host may differ from inode. As an example,
 	 * blkdev_open() modifies file->f_mapping.
 	 */
-	fcntl_set_mapping_write_hint(file, inode, hint);
+	fcntl_set_mapping_write_hint(file, hint);
 
 	return 0;
 }

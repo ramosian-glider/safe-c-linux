@@ -220,9 +220,9 @@ proc_fd_path_dentry(const struct path *path)
 }
 
 __unsafe static __always_inline void
-proc_fd_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+proc_fd_fillattr(u32 request_mask, const struct inode *inode, struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
 }
 
 static __always_inline struct inode *__safec_nullable
@@ -439,10 +439,10 @@ struct fd_data {
 	unsigned fd;
 };
 
-static struct dentry *proc_fd_instantiate(struct dentry *dentry,
-	struct task_struct *task, const void *ptr)
+__unsafe static __always_inline struct dentry *
+proc_fd_instantiate_finish(struct dentry *dentry, struct task_struct *task,
+			   const struct fd_data *data)
 {
-	const struct fd_data *data = proc_fd_data(ptr);
 	struct inode *__safec_nullable inode;
 
 	inode = proc_fd_make_inode(dentry, task, S_IFLNK);
@@ -457,6 +457,31 @@ static struct dentry *proc_fd_instantiate(struct dentry *dentry,
 
 	return proc_fd_splice_unmountable(inode, dentry,
 					  &tid_fd_dentry_operations);
+}
+
+__unsafe static __always_inline struct dentry *
+proc_fdinfo_instantiate_finish(struct dentry *dentry, struct task_struct *task,
+			       const struct fd_data *data)
+{
+	struct inode *__safec_nullable inode;
+
+	inode = proc_fd_make_inode(dentry, task, S_IFREG | S_IRUGO);
+	if (!inode)
+		return proc_fd_err_dentry(-ENOENT);
+
+	proc_fdinfo_set_inode(inode, data->fd,
+			      &proc_fdinfo_file_inode_operations,
+			      &proc_fdinfo_file_operations);
+	tid_fd_update_inode(task, inode, 0);
+
+	return proc_fd_splice_unmountable(inode, dentry,
+					  &tid_fd_dentry_operations);
+}
+
+static struct dentry *proc_fd_instantiate(struct dentry *dentry,
+	struct task_struct *task, const void *ptr)
+{
+	return proc_fd_instantiate_finish(dentry, task, proc_fd_data(ptr));
 }
 
 static struct dentry *proc_lookupfd_common(struct inode *dir,
@@ -501,6 +526,12 @@ static int proc_readfd_common(struct file *file, struct dir_context *ctx,
 out:
 	proc_fd_put_task(p);
 	return 0;
+}
+
+__unsafe static __always_inline int
+proc_readfd_count_const(const struct inode *inode, loff_t *count)
+{
+	return proc_fd_count_open_fds((struct inode *)inode, count);
 }
 
 static int proc_readfd_count(struct inode *inode, loff_t *count)
@@ -557,7 +588,7 @@ static int proc_fd_getattr(const struct mnt_idmap *idmap,
 	inode = proc_fd_d_inode(dentry);
 
 	proc_fd_fillattr(request_mask, inode, stat);
-	return proc_readfd_count(inode, &stat->size);
+	return proc_readfd_count_const(inode, &stat->size);
 }
 
 const struct inode_operations proc_fd_inode_operations = {
@@ -570,20 +601,7 @@ const struct inode_operations proc_fd_inode_operations = {
 static struct dentry *proc_fdinfo_instantiate(struct dentry *dentry,
 	struct task_struct *task, const void *ptr)
 {
-	const struct fd_data *data = proc_fd_data(ptr);
-	struct inode *__safec_nullable inode;
-
-	inode = proc_fd_make_inode(dentry, task, S_IFREG | S_IRUGO);
-	if (!inode)
-		return proc_fd_err_dentry(-ENOENT);
-
-	proc_fdinfo_set_inode(inode, data->fd,
-			      &proc_fdinfo_file_inode_operations,
-			      &proc_fdinfo_file_operations);
-	tid_fd_update_inode(task, inode, 0);
-
-	return proc_fd_splice_unmountable(inode, dentry,
-					  &tid_fd_dentry_operations);
+	return proc_fdinfo_instantiate_finish(dentry, task, proc_fd_data(ptr));
 }
 
 static struct dentry *

@@ -2053,7 +2053,7 @@ __unsafe static DEVICE_ATTR_RO(available_clocksource);
 
 #ifdef __SAFE_C__
 static const struct {
-	const struct attribute *_Unchecked attrs[4];
+	const struct attribute *_Unchecked __safec_nullable attrs[4];
 } clocksource_attrs_box = {
 	{
 		&dev_attr_current_clocksource.attr,
@@ -2066,7 +2066,7 @@ static const struct {
 __unsafe static struct attribute_group clocksource_group;
 
 static const struct {
-	const struct attribute_group *_Unchecked groups[2];
+	const struct attribute_group *_Unchecked __safec_nullable groups[2];
 } clocksource_groups_box = {
 	{
 		&clocksource_group,
@@ -2094,7 +2094,7 @@ __unsafe static struct device device_clocksource = {
 	.bus	= &clocksource_subsys,
 };
 
-__unsafe static int __init init_clocksource_sysfs(void)
+__unsafe static __always_inline int __safec_init_clocksource_sysfs(void)
 {
 	int error;
 
@@ -2103,6 +2103,20 @@ __unsafe static int __init init_clocksource_sysfs(void)
 	device_clocksource.groups =
 		(const struct attribute_group **)clocksource_groups_box.groups;
 	error = subsys_system_register(&clocksource_subsys, NULL);
+	if (error)
+		return error;
+
+	error = device_register(&device_clocksource);
+	if (error)
+		bus_unregister(&clocksource_subsys);
+
+	return error;
+}
+
+static int __init init_clocksource_sysfs(void)
+{
+	return __safec_init_clocksource_sysfs();
+}
 #else
 static struct device device_clocksource = {
 	.id	= 0,
@@ -2113,7 +2127,6 @@ static struct device device_clocksource = {
 static int __init init_clocksource_sysfs(void)
 {
 	int error = subsys_system_register(&clocksource_subsys, NULL);
-#endif
 
 	if (error)
 		return error;
@@ -2124,6 +2137,7 @@ static int __init init_clocksource_sysfs(void)
 
 	return error;
 }
+#endif
 
 device_initcall(init_clocksource_sysfs);
 #endif /* CONFIG_SYSFS */
@@ -2144,10 +2158,15 @@ static int __init __boot_override_clocksource(const char *_Noescape __safec_null
 	return 1;
 }
 
-__unsafe static int __init boot_override_clocksource(char *str)
+__unsafe static __always_inline int __safec_boot_override_clocksource(char *str)
 {
 	return __boot_override_clocksource(
 		__unsafe_forge_null_terminated(const char *__safec_nullable, str));
+}
+
+static int __init boot_override_clocksource(char *str)
+{
+	return __safec_boot_override_clocksource(str);
 }
 
 __setup("clocksource=", boot_override_clocksource);
@@ -2159,13 +2178,19 @@ __setup("clocksource=", boot_override_clocksource);
  * DEPRECATED! Takes a clock= boot argument and uses it
  * as the clocksource override name
  */
-__unsafe static int __init boot_override_clock(char *str)
+__unsafe static __always_inline const char *__null_terminated
+__safec_clock_cstr(char *str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s = __unsafe_forge_null_terminated(const char *, str);
+	return __unsafe_forge_null_terminated(const char *, str);
 #else
-	const char *s = str;
+	return str;
 #endif
+}
+
+static int __init boot_override_clock(char *str)
+{
+	const char *__null_terminated s = __safec_clock_cstr(str);
 	if (!strcmp(s, "pmtmr")) {
 		pr_warn("clock=pmtmr is deprecated - use clocksource=acpi_pm\n");
 		return __boot_override_clocksource("acpi_pm");

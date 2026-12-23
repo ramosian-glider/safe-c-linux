@@ -37,8 +37,10 @@ __attr_inode_ns_capable(const struct inode *inode, int cap)
 
 __unsafe static __always_inline int
 __attr_do_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
-		  struct iattr *attr, struct inode *inode)
+		  struct iattr *attr)
 {
+	struct inode *inode = d_inode(dentry);
+
 	if (inode->i_op->setattr)
 		return inode->i_op->setattr(idmap, dentry, attr);
 	return simple_setattr(idmap, dentry, attr);
@@ -598,14 +600,14 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (ia_valid & ATTR_KILL_SUID) {
 		if (mode & S_ISUID) {
 			ia_valid = attr->ia_valid |= ATTR_MODE;
-			attr->ia_mode = (inode->i_mode & ~S_ISUID);
+			attr->ia_mode = (mode & ~S_ISUID);
 		}
 	}
 	if (ia_valid & ATTR_KILL_SGID) {
 		if (mode & S_ISGID) {
 			if (!(ia_valid & ATTR_MODE)) {
 				ia_valid = attr->ia_valid |= ATTR_MODE;
-				attr->ia_mode = inode->i_mode;
+				attr->ia_mode = mode;
 			}
 			attr->ia_mode &= ~S_ISGID;
 		}
@@ -617,6 +619,9 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	 * Verify that uid/gid changes are valid in the target
 	 * namespace of the superblock.
 	 */
+#ifdef __SAFE_C__
+	inode = __attr_d_inode(dentry);
+#endif
 	if (ia_valid & ATTR_UID &&
 	    !vfsuid_has_fsmapping(idmap, __attr_inode_user_ns(inode),
 				  attr->ia_vfsuid))
@@ -646,12 +651,13 @@ int notify_change(const struct mnt_idmap *idmap, struct dentry *dentry,
 	 * breaking the delegation in this case.
 	 */
 	if (!(ia_valid & ATTR_DELEG)) {
+		inode = __attr_d_inode(dentry);
 		error = try_break_deleg(inode, 0, delegated_inode);
 		if (error)
 			return error;
 	}
 
-	error = __attr_do_setattr(idmap, dentry, attr, inode);
+	error = __attr_do_setattr(idmap, dentry, attr);
 
 	if (!error) {
 		fsnotify_change(dentry, ia_valid);

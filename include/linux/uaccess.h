@@ -429,10 +429,6 @@ extern __must_check int check_zeroed_user(const void __user *from, size_t size);
  *  * -E2BIG:  (@usize > @ksize) and there are non-zero trailing bytes in @src.
  *  * -EFAULT: access to userspace failed.
  */
-#ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
-#endif
 __unsafe static __always_inline __must_check int
 copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 		      size_t usize)
@@ -469,9 +465,6 @@ copy_struct_from_user(void *dst, size_t ksize, const void __user *src,
 		return -EFAULT;
 	return 0;
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 /**
  * copy_struct_to_user: copy a struct to userspace

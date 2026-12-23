@@ -534,7 +534,7 @@ static inline void __init construct_default_ISA_mptable(int mpc_default_type)
 __unsafe static unsigned long mpf_base;
 __unsafe static bool mpf_found;
 
-__unsafe static unsigned long __init get_mpc_size(unsigned long physptr)
+__unsafe static __always_inline unsigned long get_mpc_size(unsigned long physptr)
 {
 	struct mpc_table *mpc;
 	unsigned long size;
@@ -549,7 +549,7 @@ __unsafe static unsigned long __init get_mpc_size(unsigned long physptr)
 	return size;
 }
 
-__unsafe static int __init mp_read_phys_mpc(unsigned long physptr,
+__unsafe static __always_inline int mp_read_phys_mpc(unsigned long physptr,
 					    unsigned long size,
 					    unsigned int early)
 {
@@ -608,7 +608,7 @@ static int __init check_physptr(struct mpf_intel *mpf, unsigned int early)
 /*
  * Scan the memory blocks for an SMP configuration block.
  */
-__unsafe static bool __init mp_read_mpf(struct mpf_intel *mpf_out)
+__unsafe static __always_inline bool mp_read_mpf(struct mpf_intel *mpf_out)
 {
 	struct mpf_intel *mpf = mpf_from_void(early_memremap(mpf_base, sizeof(*mpf)),
 					      sizeof(*mpf));
@@ -696,7 +696,7 @@ static void __init smp_reserve_memory(struct mpf_intel *mpf)
 	memblock_reserve(mpf->physptr, get_mpc_size(mpf->physptr));
 }
 
-__unsafe static int __init mp_scan_one(unsigned long base, unsigned long length)
+__unsafe static __always_inline int mp_scan_one(unsigned long base, unsigned long length)
 {
 	unsigned int *bp = mp_u32_from_void(early_memremap(base, length), length);
 	struct mpf_intel *mpf;
@@ -1006,7 +1006,7 @@ void __init e820__memblock_alloc_reserved_mpc_new(void)
 		mpc_new_phys = e820__memblock_alloc_reserved(mpc_new_length, 4);
 }
 
-__unsafe static int __init mp_update_mp_table(void)
+__unsafe static __always_inline int mp_update_mp_table(void)
 {
 	char str[16];
 	char oem[10];

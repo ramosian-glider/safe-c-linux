@@ -114,7 +114,7 @@ static int devm_ioremap_match(struct device *dev, void *res, void *match_data)
 	return __safec_devm_match_ptr(res, match_data);
 }
 
-static void __iomem *__safec_nullable __devm_ioremap(struct device *dev,
+__unsafe static void __iomem *__safec_nullable __devm_ioremap(struct device *dev,
 						    resource_size_t offset,
 						    resource_size_t size,
 						    enum devm_ioremap_type type)
@@ -198,7 +198,7 @@ void devm_iounmap(struct device *dev, void __iomem *addr)
 }
 EXPORT_SYMBOL(devm_iounmap);
 
-static void __iomem *
+__unsafe static void __iomem *
 __devm_ioremap_resource(struct device *dev, const struct resource *res,
 			enum devm_ioremap_type type)
 {
@@ -357,8 +357,9 @@ static int devm_ioport_map_match(struct device *dev, void *res,
  *
  * Return: a pointer to the remapped memory or NULL on failure.
  */
-void __iomem *devm_ioport_map(struct device *dev, unsigned long port,
-			       unsigned int nr)
+__unsafe static __always_inline void __iomem *__safec_nullable
+__safec_devm_ioport_map_impl(struct device *dev, unsigned long port,
+			     unsigned int nr)
 {
 	void *__single __safec_nullable ptr;
 	void __iomem *__single addr;
@@ -377,6 +378,12 @@ void __iomem *devm_ioport_map(struct device *dev, unsigned long port,
 	}
 
 	return addr;
+}
+
+void __iomem *devm_ioport_map(struct device *dev, unsigned long port,
+			       unsigned int nr)
+{
+	return __safec_devm_ioport_map_impl(dev, port, nr);
 }
 EXPORT_SYMBOL(devm_ioport_map);
 
@@ -471,8 +478,9 @@ static void devm_arch_io_free_memtype_wc_release(struct device *dev, void *res)
  * and sets up a release callback See arch_io_reserve_memtype_wc() for more
  * information.
  */
-int devm_arch_io_reserve_memtype_wc(struct device *dev, resource_size_t start,
-				    resource_size_t size)
+__unsafe static __always_inline int
+__safec_devm_arch_io_reserve_wc_impl(struct device *dev, resource_size_t start,
+				     resource_size_t size)
 {
 	struct arch_io_reserve_memtype_wc_devres *__single __safec_nullable dr;
 
@@ -493,5 +501,11 @@ int devm_arch_io_reserve_memtype_wc(struct device *dev, resource_size_t start,
 
 		return ret;
 	}
+}
+
+int devm_arch_io_reserve_memtype_wc(struct device *dev, resource_size_t start,
+				    resource_size_t size)
+{
+	return __safec_devm_arch_io_reserve_wc_impl(dev, start, size);
 }
 EXPORT_SYMBOL(devm_arch_io_reserve_memtype_wc);

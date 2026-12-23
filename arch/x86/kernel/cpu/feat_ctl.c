@@ -33,6 +33,7 @@ static void init_vmx_capabilities(struct cpuinfo_x86 *c)
 {
 	struct msr val;
 	u32 supported, funcs, ept, vpid;
+	u64 q;
 
 	BUILD_BUG_ON(NVMXINTS != NR_VMX_FEATURE_WORDS);
 
@@ -50,25 +51,29 @@ static void init_vmx_capabilities(struct cpuinfo_x86 *c)
 	supported = val.h;
 	c->vmx_capability[PRIMARY_CTLS] = supported;
 
-	rdmsrq_safe(MSR_IA32_VMX_PROCBASED_CTLS2, &val.q);
+	rdmsrq_safe(MSR_IA32_VMX_PROCBASED_CTLS2, &q);
+	val.q = q;
 	supported = val.h;
 	c->vmx_capability[SECONDARY_CTLS] = supported;
 
 	/* All 64 bits of tertiary controls MSR are allowed-1 settings. */
-	rdmsrq_safe(MSR_IA32_VMX_PROCBASED_CTLS3, &val.q);
+	rdmsrq_safe(MSR_IA32_VMX_PROCBASED_CTLS3, &q);
+	val.q = q;
 	c->vmx_capability[TERTIARY_CTLS_LOW] = val.l;
 	c->vmx_capability[TERTIARY_CTLS_HIGH] = val.h;
 
 	rdmsrq(MSR_IA32_VMX_PINBASED_CTLS, val.q);
 	supported = val.h;
-	rdmsrq_safe(MSR_IA32_VMX_VMFUNC, &val.q);
+	rdmsrq_safe(MSR_IA32_VMX_VMFUNC, &q);
+	val.q = q;
 	funcs = val.h;
 
 	/*
 	 * Except for EPT+VPID, which enumerates support for both in a single
 	 * MSR, low for EPT, high for VPID.
 	 */
-	rdmsrq_safe(MSR_IA32_VMX_EPT_VPID_CAP, &val.q);
+	rdmsrq_safe(MSR_IA32_VMX_EPT_VPID_CAP, &q);
+	val.q = q;
 	ept = val.l;
 	vpid = val.h;
 

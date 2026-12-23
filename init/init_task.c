@@ -123,13 +123,18 @@ __unsafe static struct cred init_cred = {
 };
 
 #ifdef __SAFE_C__
-__unsafe void __init safec_init_cred_groups(void)
+__unsafe static __always_inline void __safec_init_cred_groups_impl(void)
 {
 	init_cred.ucounts = &init_ucounts;
 	init_cred.group_info = &init_groups;
 	for (int i = 0; i < PIDTYPE_MAX; i++)
 		init_signals.pids[i] = &init_struct_pid;
 	init_task.thread_pid = &init_struct_pid;
+}
+
+void __init safec_init_cred_groups(void)
+{
+	__safec_init_cred_groups_impl();
 }
 #endif
 

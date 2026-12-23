@@ -287,8 +287,6 @@ extern void flush_signal_handlers(struct task_struct *, int force_default);
 extern int dequeue_signal(sigset_t *mask, kernel_siginfo_t *info, enum pid_type *type);
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe
 #endif
 static inline int kernel_dequeue_signal(void)
@@ -319,9 +317,6 @@ static inline void kernel_signal_stop(void)
 
 	schedule();
 }
-#ifdef __SAFE_C__
-#pragma clang diagnostic pop
-#endif
 
 int force_sig_fault_to_task(int sig, int code, void __user *__safec_nullable addr,
 			    struct task_struct *t);

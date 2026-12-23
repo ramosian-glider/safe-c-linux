@@ -126,6 +126,14 @@ __rmap_folio_write_anon_mapping(struct folio *folio,
 					 FOLIO_MAPPING_ANON));
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline struct page *
+__rmap_folio_nth_page(struct folio *folio, unsigned long n)
+{
+	return folio_page(folio, n);
+}
+#endif
+
 static inline atomic_t *__rmap_folio_mapcount(struct folio *folio)
 {
 	__unsafe {
@@ -2041,7 +2049,6 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
 		if (ret)
 			cleaned++;
 	}
-
 	mmu_notifier_invalidate_range_end(&range);
 
 	return cleaned;
@@ -2230,7 +2237,8 @@ static __always_inline void __folio_add_rmap(struct folio *folio,
 		struct page *page, int nr_pages, struct vm_area_struct *vma,
 		enum pgtable_level level)
 {
-	atomic_t *mapped = &folio->_nr_pages_mapped;
+	atomic_t *mapped;
+	__unsafe { mapped = &folio->_nr_pages_mapped; }
 	const int orig_nr_pages = nr_pages;
 	int first = 0, nr = 0, nr_pmdmapped = 0;
 
@@ -2269,7 +2277,7 @@ static __always_inline void __folio_add_rmap(struct folio *folio,
 		break;
 	case PGTABLE_LEVEL_PMD:
 	case PGTABLE_LEVEL_PUD:
-		first = atomic_inc_and_test(&folio->_entire_mapcount);
+		__unsafe { first = atomic_inc_and_test(&folio->_entire_mapcount); }
 		if (IS_ENABLED(CONFIG_NO_PAGE_MAPCOUNT)) {
 			if (level == PGTABLE_LEVEL_PMD && first)
 				nr_pmdmapped = folio_large_nr_pages(folio);
@@ -2437,6 +2445,7 @@ static __always_inline void __folio_add_anon_rmap(struct folio *folio,
 		default:
 			BUILD_BUG();
 		}
+		pvec = __rmap_pages_span(page, nr_pages);
 	}
 
 	VM_WARN_ON_FOLIO(!folio_test_large(folio) && PageAnonExclusive(page) &&
@@ -2569,14 +2578,14 @@ void folio_add_new_anon_rmap(struct folio *folio, struct vm_area_struct *vma,
 
 		folio_set_large_mapcount(folio, nr, vma);
 		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT))
-			atomic_set(&folio->_nr_pages_mapped, nr);
+			__unsafe { atomic_set(&folio->_nr_pages_mapped, nr); }
 	} else {
 		nr = folio_large_nr_pages(folio);
 		/* increment count (starts at -1) */
-		atomic_set(&folio->_entire_mapcount, 0);
+		__unsafe { atomic_set(&folio->_entire_mapcount, 0); }
 		folio_set_large_mapcount(folio, 1, vma);
 		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT))
-			atomic_set(&folio->_nr_pages_mapped, ENTIRELY_MAPPED);
+			__unsafe { atomic_set(&folio->_nr_pages_mapped, ENTIRELY_MAPPED); }
 		if (exclusive)
 			SetPageAnonExclusive(__rmap_folio_page(folio, 0));
 		nr_pmdmapped = nr;
@@ -2669,7 +2678,8 @@ static __always_inline void __folio_remove_rmap(struct folio *folio,
 		struct page *page, int nr_pages, struct vm_area_struct *vma,
 		enum pgtable_level level)
 {
-	atomic_t *mapped = &folio->_nr_pages_mapped;
+	atomic_t *mapped;
+	__unsafe { mapped = &folio->_nr_pages_mapped; }
 	int last = 0, nr = 0, nr_pmdmapped = 0;
 	bool partially_mapped = false;
 
@@ -2696,6 +2706,7 @@ static __always_inline void __folio_remove_rmap(struct folio *folio,
 		}
 
 		folio_sub_large_mapcount(folio, nr_pages, vma);
+		mapped = __rmap_folio_mapcount(folio);
 		{
 			struct page *__bidi_indexable cur = __rmap_pages_span(page, nr_pages);
 
@@ -2713,7 +2724,7 @@ static __always_inline void __folio_remove_rmap(struct folio *folio,
 	case PGTABLE_LEVEL_PMD:
 	case PGTABLE_LEVEL_PUD:
 		if (IS_ENABLED(CONFIG_NO_PAGE_MAPCOUNT)) {
-			last = atomic_add_negative(-1, &folio->_entire_mapcount);
+			__unsafe { last = atomic_add_negative(-1, &folio->_entire_mapcount); }
 			if (level == PGTABLE_LEVEL_PMD && last)
 				nr_pmdmapped = folio_large_nr_pages(folio);
 			nr = folio_dec_return_large_mapcount(folio, vma);
@@ -2729,7 +2740,8 @@ static __always_inline void __folio_remove_rmap(struct folio *folio,
 		}
 
 		folio_dec_large_mapcount(folio, vma);
-		last = atomic_add_negative(-1, &folio->_entire_mapcount);
+		__unsafe { last = atomic_add_negative(-1, &folio->_entire_mapcount); }
+		mapped = __rmap_folio_mapcount(folio);
 		if (last) {
 			nr = atomic_sub_return_relaxed(ENTIRELY_MAPPED, mapped);
 			if (likely(nr < ENTIRELY_MAPPED)) {
@@ -3042,16 +3054,57 @@ static pte_t swp_pte_prepare(swp_entry_t entry, pte_t old_pte,
 	return swp_pte;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline int
+__rmap_folio_try_share_pte(struct folio *folio, unsigned long off)
+{
+	return folio_try_share_anon_rmap_pte(folio, __rmap_folio_page(folio, off));
+}
+
+__unsafe static __always_inline void
+__rmap_folio_put_swap_off(struct folio *folio, unsigned long page_off)
+{
+	folio_put_swap(folio, __rmap_folio_page(folio, page_off));
+}
+
+__unsafe static __always_inline int
+__rmap_folio_dup_swap_off(struct folio *folio, unsigned long page_off)
+{
+	return folio_dup_swap(folio, __rmap_folio_page(folio, page_off));
+}
+
+__unsafe static __always_inline void
+__rmap_folio_remove_rmap_ptes_off(struct folio *folio, unsigned long page_off,
+				  unsigned int nr_pages,
+				  struct vm_area_struct *vma)
+{
+	folio_remove_rmap_ptes(folio, __rmap_folio_page(folio, page_off),
+			       nr_pages, vma);
+}
+
+__unsafe static __always_inline void
+__rmap_folio_remove_rmap_pte_off(struct folio *folio, unsigned long page_off,
+				 struct vm_area_struct *vma)
+{
+	folio_remove_rmap_pte(folio, __rmap_folio_page(folio, page_off), vma);
+}
+#endif
+
 static bool ttu_anon_swapbacked_folio(struct vm_area_struct *vma,
-		struct folio *folio, struct page *page, unsigned long address,
+		struct folio *folio, unsigned long page_off, unsigned long address,
 		pte_t *ptep, pte_t pteval)
 {
+	struct page *page = __rmap_folio_page(folio, page_off);
 	const bool anon_exclusive = folio_test_anon(folio) &&
 				    PageAnonExclusive(page);
 	swp_entry_t entry = folio_page_swap_entry(folio, page);
 	struct mm_struct *mm;
 
+#ifdef __SAFE_C__
+	if (__rmap_folio_dup_swap_off(folio, page_off) < 0)
+#else
 	if (folio_dup_swap(folio, page) < 0)
+#endif
 		return false;
 
 	/*
@@ -3060,13 +3113,25 @@ static bool ttu_anon_swapbacked_folio(struct vm_area_struct *vma,
 	 * so we'll not check/care.
 	 */
 	if (__rmap_arch_unmap_one(vma, address, pteval) < 0) {
+#ifdef __SAFE_C__
+		__rmap_folio_put_swap_off(folio, page_off);
+#else
 		folio_put_swap(folio, page);
+#endif
 		return false;
 	}
 
 	/* See folio_try_share_anon_rmap(): clear PTE first. */
+#ifdef __SAFE_C__
+	if (anon_exclusive && __rmap_folio_try_share_pte(folio, page_off)) {
+#else
 	if (anon_exclusive && folio_try_share_anon_rmap_pte(folio, page)) {
+#endif
+#ifdef __SAFE_C__
+		__rmap_folio_put_swap_off(folio, page_off);
+#else
 		folio_put_swap(folio, page);
+#endif
 		return false;
 	}
 
@@ -3080,9 +3145,10 @@ static bool ttu_anon_swapbacked_folio(struct vm_area_struct *vma,
 }
 
 static bool ttu_anon_folio(struct vm_area_struct *vma, struct folio *folio,
-		struct page *page, unsigned long address, pte_t *ptep,
+		unsigned long page_off, unsigned long address, pte_t *ptep,
 		pte_t pteval, unsigned long nr_pages)
 {
+	struct page *page = __rmap_folio_page(folio, page_off);
 	/*
 	 * Store the swap location in the pte.
 	 * See handle_pte_fault() ...
@@ -3095,7 +3161,7 @@ static bool ttu_anon_folio(struct vm_area_struct *vma, struct folio *folio,
 		return ttu_anon_lazyfree_folio(vma, folio, nr_pages);
 
 	/* nr_pages > 1 not supported yet */
-	return ttu_anon_swapbacked_folio(vma, folio, page, address, ptep,
+	return ttu_anon_swapbacked_folio(vma, folio, page_off, address, ptep,
 					 pteval);
 }
 
@@ -3262,7 +3328,13 @@ static bool try_to_unmap_one(struct folio *folio, struct vm_area_struct *vma,
 
 			/* unmap_poisoned_folio() only refs order-0 folios */
 			if (folio_test_hwpoison(folio) && (flags & TTU_HWPOISON)) {
-				pteval = swp_entry_to_pte(make_hwpoison_entry(page));
+#ifdef __SAFE_C__
+				struct page *hp_page = __rmap_folio_nth_page(folio, 0);
+#else
+				struct page *hp_page = folio_page(folio, 0);
+#endif
+
+				pteval = swp_entry_to_pte(make_hwpoison_entry(hp_page));
 				dec_mm_counter(__safec_vma_mm(vma), mm_counter(folio));
 				set_pte_at(__safec_vma_mm(vma), address, ptep, pteval);
 			} else if (likely(pte_present(pteval)) && pte_unused(pteval) &&
@@ -3279,8 +3351,10 @@ static bool try_to_unmap_one(struct folio *folio, struct vm_area_struct *vma,
 				 */
 				dec_mm_counter(__safec_vma_mm(vma), mm_counter(folio));
 			} else if (folio_test_anon(folio)) {
-				if (!ttu_anon_folio(vma, folio, page, address,
-						    ptep, pteval, nr_pages)) {
+				if (!ttu_anon_folio(vma, folio,
+						    pfn - folio_pfn(folio),
+						    address, ptep, pteval,
+						    nr_pages)) {
 					set_ptes(__safec_vma_mm(vma), address, ptep, pteval, nr_pages);
 					goto walk_abort;
 				}
@@ -3302,7 +3376,13 @@ static bool try_to_unmap_one(struct folio *folio, struct vm_area_struct *vma,
 			}
 		}
 finish_unmap:
+#ifdef __SAFE_C__
+		__rmap_folio_remove_rmap_ptes_off(folio, pfn - folio_pfn(folio),
+						  nr_pages, vma);
+#else
+		page = __rmap_folio_page(folio, pfn - folio_pfn(folio));
 		folio_remove_rmap_ptes(folio, page, nr_pages, vma);
+#endif
 		if (vma_test_any_mask(vma, VMA_LOCKED_MASK))
 			mlock_drain_local();
 		folio_put_refs(folio, nr_pages);
@@ -3320,7 +3400,6 @@ walk_done:
 		page_vma_mapped_walk_done(&pvmw);
 		break;
 	}
-
 	mmu_notifier_invalidate_range_end(&range);
 
 	return ret;
@@ -3584,6 +3663,12 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 			/* Update high watermark before we lower rss */
 			update_hiwater_rss(__safec_vma_mm(vma));
 
+#ifdef __SAFE_C__
+			subpage = __rmap_folio_nth_page(folio, pfn - folio_pfn(folio));
+#else
+			subpage = folio_page(folio, pfn - folio_pfn(folio));
+#endif
+			unsigned long subpage_pfn = page_to_pfn(subpage);
 			if (PageHWPoison(subpage)) {
 				VM_WARN_ON_FOLIO(__rmap_folio_is_device_private(folio), folio);
 
@@ -3640,7 +3725,12 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 						break;
 					}
 				} else if (anon_exclusive &&
+#ifdef __SAFE_C__
+					   __rmap_folio_try_share_pte(folio,
+						subpage_pfn - folio_pfn(folio))) {
+#else
 					   folio_try_share_anon_rmap_pte(folio, subpage)) {
+#endif
 					set_pte_at(__safec_vma_mm(vma), address, ptep, pteval);
 					ret = false;
 					page_vma_mapped_walk_done(&pvmw);
@@ -3654,13 +3744,13 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 				 */
 				if (writable)
 					entry = make_writable_migration_entry(
-								page_to_pfn(subpage));
+								subpage_pfn);
 				else if (anon_exclusive)
 					entry = make_readable_exclusive_migration_entry(
-								page_to_pfn(subpage));
+								subpage_pfn);
 				else
 					entry = make_readable_migration_entry(
-								page_to_pfn(subpage));
+								subpage_pfn);
 				if (likely(pte_present(pteval))) {
 					if (pte_young(pteval))
 						entry = make_migration_entry_young(entry);
@@ -3694,13 +3784,20 @@ static bool try_to_migrate_one(struct folio *folio, struct vm_area_struct *vma,
 
 		if (unlikely(folio_test_hugetlb(folio)))
 			hugetlb_remove_rmap(folio);
-		else
+		else {
+#ifdef __SAFE_C__
+			__rmap_folio_remove_rmap_pte_off(folio,
+							 pfn - folio_pfn(folio),
+							 vma);
+#else
+			subpage = __rmap_folio_page(folio, pfn - folio_pfn(folio));
 			folio_remove_rmap_pte(folio, subpage, vma);
+#endif
+		}
 		if (vma_test_any_mask(vma, VMA_LOCKED_MASK))
 			mlock_drain_local();
 		folio_put(folio);
 	}
-
 	mmu_notifier_invalidate_range_end(&range);
 
 	return ret;
@@ -3936,9 +4033,67 @@ out:
  * Find all the mappings of a folio using the mapping pointer and the vma
  * chains contained in the anon_vma struct it points to.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__rmap_call_rmap_one_avc(struct rmap_walk_control *rwc, struct folio *folio,
+			 unsigned long avc_raw, unsigned long address)
+{
+	const struct anon_vma_chain *avc =
+		__unsafe_forge_single(const struct anon_vma_chain *, avc_raw);
+	return __rmap_call_rmap_one(rwc, folio, avc->vma, address);
+}
+#endif
+
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__rmap_walk_anon_loop(struct folio *folio, pgoff_t pgoff_start,
+		      pgoff_t pgoff_end, struct rmap_walk_control *rwc,
+		      bool locked)
+{
+	struct anon_vma *anon_vma;
+	struct anon_vma_chain *avc;
+
+	if (locked) {
+		anon_vma = folio_anon_vma(folio);
+		VM_BUG_ON_FOLIO(!anon_vma, folio);
+	} else {
+		anon_vma = rmap_walk_anon_lock(folio, rwc);
+	}
+	if (!anon_vma)
+		return;
+
+	anon_rmap_tree_foreach(avc, anon_vma, pgoff_start, pgoff_end) {
+		struct vm_area_struct *vma = __rmap_avc_vma(avc);
+		const unsigned long address = vma_anon_address(vma, pgoff_start,
+				folio_nr_pages(folio));
+
+		VM_WARN_ON_ONCE_VMA(address == -EFAULT, vma);
+		cond_resched();
+
+		if (__rmap_call_invalid_vma(rwc, vma))
+			continue;
+
+		if (!__rmap_call_rmap_one(rwc, folio, avc->vma, address))
+			break;
+		if (rwc->done && rwc->done(folio))
+			break;
+	}
+	if (!locked)
+		anon_vma_unlock_read(anon_vma);
+}
+#endif
+
 static void rmap_walk_anon(struct folio *folio,
 		struct rmap_walk_control *rwc, bool locked)
 {
+#ifdef __SAFE_C__
+	pgoff_t pgoff_start, pgoff_end;
+
+	VM_WARN_ON_FOLIO(!folio_test_locked(folio), folio);
+	pgoff_start = folio_pgoff(folio);
+	pgoff_end = pgoff_start + folio_nr_pages(folio) - 1;
+	__rmap_walk_anon_loop(folio, pgoff_start, pgoff_end, rwc, locked);
+#else
 	struct anon_vma *anon_vma;
 	pgoff_t pgoff_start, pgoff_end;
 	struct anon_vma_chain *avc;
@@ -3988,6 +4143,7 @@ static void rmap_walk_anon(struct folio *folio,
 
 	if (!locked)
 		anon_vma_unlock_read(anon_vma);
+#endif
 }
 
 /**
@@ -4062,9 +4218,28 @@ done:
  * Find all the mappings of a folio using the mapping pointer and the vma chains
  * contained in the address_space struct it points to.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__rmap_walk_file_folio(struct folio *folio, struct rmap_walk_control *rwc,
+		       bool locked)
+{
+	struct address_space *mapping = __rmap_folio_mapping(folio);
+
+	if (!mapping)
+		return;
+
+	__rmap_walk_file(folio, mapping, __rmap_folio_index(folio),
+			 folio_nr_pages(folio), rwc, locked);
+}
+#endif
+
 static void rmap_walk_file(struct folio *folio,
 		struct rmap_walk_control *rwc, bool locked)
 {
+#ifdef __SAFE_C__
+	VM_BUG_ON_FOLIO(!folio_test_locked(folio), folio);
+	__rmap_walk_file_folio(folio, rwc, locked);
+#else
 	struct address_space *mapping;
 
 	/*
@@ -4081,6 +4256,7 @@ static void rmap_walk_file(struct folio *folio,
 
 	__rmap_walk_file(folio, mapping, __rmap_folio_index(folio),
 			 folio_nr_pages(folio), rwc, locked);
+#endif
 }
 
 void rmap_walk(struct folio *folio, struct rmap_walk_control *rwc)

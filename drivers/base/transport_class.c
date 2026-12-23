@@ -114,13 +114,13 @@ EXPORT_SYMBOL_GPL(anon_transport_class_register);
  * transport class.
  */
 __unsafe static __always_inline struct transport_class *
-__safec_cont_to_tclass(struct attribute_container *cont)
+__safec_cont_to_tclass(const struct attribute_container *cont)
 {
 	return class_to_transport_class(cont->class);
 }
 
 __unsafe static __always_inline struct transport_container *
-__safec_cont_to_tcont(struct attribute_container *cont)
+__safec_cont_to_tcont(const struct attribute_container *cont)
 {
 	return attribute_container_to_transport_container(cont);
 }

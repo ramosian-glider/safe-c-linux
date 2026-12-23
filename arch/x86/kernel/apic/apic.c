@@ -131,13 +131,18 @@ __unsafe static int force_enable_local_apic __initdata;
 /*
  * APIC command line parameters
  */
+__unsafe static __always_inline const char *__null_terminated
+__safec_apic_cstr(const char *arg)
+{
+	return __unsafe_forge_null_terminated(const char *, arg);
+}
+
 __unsafe static int __init parse_lapic(char *arg)
 {
 	if (IS_ENABLED(CONFIG_X86_32) && !arg)
 		force_enable_local_apic = 1;
 	else if (arg) {
-		const char *__null_terminated s =
-			__unsafe_forge_null_terminated(const char *, arg);
+		const char *__null_terminated s = __safec_apic_cstr(arg);
 
 		if (!strncmp(s, "notscdeadline", 13))
 			setup_clear_cpu_cap(X86_FEATURE_TSC_DEADLINE_TIMER);
@@ -839,7 +844,7 @@ bool __init apic_needs_pit(void)
 	return lapic_timer_period == 0;
 }
 
-__unsafe static int __init calibrate_APIC_clock(void)
+__unsafe static __always_inline int calibrate_APIC_clock(void)
 {
 	struct clock_event_device *levt = this_cpu_ptr(&lapic_events);
 	u64 tsc_perj = 0, tsc_start = 0;
@@ -1515,6 +1520,7 @@ union apic_ir {
 
 static bool apic_check_and_eoi_isr(union apic_ir *isr)
 {
+	unsigned long map[BITS_TO_LONGS(APIC_IR_BITS)];
 	int i, bit;
 
 	/* Read the ISRs */
@@ -1522,7 +1528,8 @@ static bool apic_check_and_eoi_isr(union apic_ir *isr)
 		isr->regs[i] = apic_read(APIC_ISR + i * 0x10);
 
 	/* If the ISR map empty, nothing to do here. */
-	if (bitmap_empty(isr->map, APIC_IR_BITS))
+	memcpy(map, isr->map, sizeof(map));
+	if (bitmap_empty(map, APIC_IR_BITS))
 		return true;
 
 	/*
@@ -1532,14 +1539,15 @@ static bool apic_check_and_eoi_isr(union apic_ir *isr)
 	 * can't be new ISR bits raised at this point. What matters is that
 	 * an EOI is issued for each ISR bit.
 	 */
-	for_each_set_bit(bit, isr->map, APIC_IR_BITS)
+	for_each_set_bit(bit, map, APIC_IR_BITS)
 		apic_eoi();
 
 	/* Reread the ISRs, they should be empty now */
 	for (i = 0; i < APIC_IR_REGS; i++)
 		isr->regs[i] = apic_read(APIC_ISR + i * 0x10);
 
-	return bitmap_empty(isr->map, APIC_IR_BITS);
+	memcpy(map, isr->map, sizeof(map));
+	return bitmap_empty(map, APIC_IR_BITS);
 }
 
 /*
@@ -1557,17 +1565,21 @@ static bool apic_check_and_eoi_isr(union apic_ir *isr)
  */
 static void apic_clear_isr(void)
 {
+	unsigned long map[BITS_TO_LONGS(APIC_IR_BITS)];
 	union apic_ir ir;
 	unsigned int i;
 
-	if (!apic_check_and_eoi_isr(&ir))
-		pr_warn("APIC: Stale ISR: %256pb\n", ir.map);
+	if (!apic_check_and_eoi_isr(&ir)) {
+		memcpy(map, ir.map, sizeof(map));
+		pr_warn("APIC: Stale ISR: %256pb\n", map);
+	}
 
 	for (i = 0; i < APIC_IR_REGS; i++)
 		ir.regs[i] = apic_read(APIC_IRR + i * 0x10);
 
-	if (!bitmap_empty(ir.map, APIC_IR_BITS))
-		pr_warn("APIC: Stale IRR: %256pb\n", ir.map);
+	memcpy(map, ir.map, sizeof(map));
+	if (!bitmap_empty(map, APIC_IR_BITS))
+		pr_warn("APIC: Stale IRR: %256pb\n", map);
 }
 
 /**
@@ -2795,8 +2807,7 @@ __unsafe static int __init apic_set_verbosity(char *arg)
 	}
 
 	{
-		const char *__null_terminated s =
-			__unsafe_forge_null_terminated(const char *, arg);
+		const char *__null_terminated s = __safec_apic_cstr(arg);
 
 		if (strcmp("debug", s) == 0)
 			apic_verbosity = APIC_DEBUG;
@@ -2840,8 +2851,7 @@ __unsafe static int __init apic_set_extnmi(char *arg)
 		return -EINVAL;
 
 	{
-		const char *__null_terminated s =
-			__unsafe_forge_null_terminated(const char *, arg);
+		const char *__null_terminated s = __safec_apic_cstr(arg);
 
 		if (!strncmp("all", s, 3))
 			apic_extnmi = APIC_EXTNMI_ALL;

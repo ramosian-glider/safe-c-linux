@@ -26,16 +26,17 @@
  */
 DEFINE_MUTEX(text_mutex);
 
-#ifdef __SAFE_C__
-__unsafe extern struct exception_table_entry __start___ex_table[1];
-__unsafe extern struct exception_table_entry __stop___ex_table[1];
-#else
-extern struct exception_table_entry __start___ex_table[];
-extern struct exception_table_entry __stop___ex_table[];
-#endif
+__unsafe extern struct exception_table_entry __start___ex_table[];
+__unsafe extern struct exception_table_entry __stop___ex_table[];
 
 /* Cleared by build time tools if the table is already sorted. */
 __unsafe u32 __initdata __visible main_extable_sort_needed = 1;
+
+__unsafe static __always_inline void __safec_sort_main_extable_impl(void)
+{
+	sort_extable((struct exception_table_entry *)&__start___ex_table,
+		     (struct exception_table_entry *)&__stop___ex_table);
+}
 
 /* Sort the kernel's built-in exception table */
 void __init sort_main_extable(void)
@@ -43,20 +44,24 @@ void __init sort_main_extable(void)
 	if (main_extable_sort_needed &&
 	    &__stop___ex_table > &__start___ex_table) {
 		pr_notice("Sorting __ex_table...\n");
-		__unsafe {
-			sort_extable(__start___ex_table, __stop___ex_table);
-		}
+		__safec_sort_main_extable_impl();
 	}
+}
+
+__unsafe static __always_inline const struct exception_table_entry *_Static
+__safec_search_kernel_extable_impl(unsigned long addr)
+{
+	return search_extable((const struct exception_table_entry *)&__start___ex_table,
+			      (const struct exception_table_entry *)&__stop___ex_table -
+			      (const struct exception_table_entry *)&__start___ex_table,
+			      addr);
 }
 
 /* Given an address, look for it in the kernel exception table */
 const
 struct exception_table_entry *search_kernel_exception_table(unsigned long addr)
 {
-	__unsafe {
-		return search_extable(__start___ex_table,
-				      __stop___ex_table - __start___ex_table, addr);
-	}
+	return __safec_search_kernel_extable_impl(addr);
 }
 
 /* Given an address, look for it in the exception tables. */

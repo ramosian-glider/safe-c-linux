@@ -258,7 +258,7 @@ lost:
 }
 EXPORT_SYMBOL_GPL(fserror_report);
 
-__unsafe static int __init fserror_init(void)
+__unsafe static __always_inline int __safec_fserror_init(void)
 {
 #ifdef __SAFE_C__
 	return mempool_init(&fserror_events_pool,
@@ -271,5 +271,10 @@ __unsafe static int __init fserror_init(void)
 					 FSERROR_DEFAULT_EVENT_POOL_SIZE,
 					 sizeof(struct fserror_event));
 #endif
+}
+
+static int __init fserror_init(void)
+{
+	return __safec_fserror_init();
 }
 fs_initcall(fserror_init);

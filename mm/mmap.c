@@ -849,6 +849,15 @@ static inline bool file_mmap_ok(struct file *file, struct inode *inode,
  * Returns: Either an error, or the address at which the requested mapping has
  * been performed.
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline bool
+__mmap_file_mmap_ok_wrap(struct file *file, unsigned long pgoff,
+			 unsigned long len)
+{
+	return file_mmap_ok(file, __mmap_file_inode(file), pgoff, len);
+}
+#endif
+
 static unsigned long do_mmap_mm(struct mm_struct *mm, struct file *file,
 				unsigned long addr, unsigned long len,
 				unsigned long prot, unsigned long flags,
@@ -955,9 +964,9 @@ static unsigned long do_mmap_mm(struct mm_struct *mm, struct file *file,
 		unsigned long flags_mask;
 		int err;
 
-		__unsafe { inode = __mmap_file_inode(file); }
-		if (!file_mmap_ok(file, inode, pgoff, len))
+		if (!__mmap_file_mmap_ok_wrap(file, pgoff, len))
 			return -EOVERFLOW;
+		__unsafe { inode = __mmap_file_inode(file); }
 
 		flags_mask = LEGACY_MAP_MASK;
 		__unsafe { fop_flags = __mmap_file_fop_flags(file); }

@@ -30,9 +30,9 @@ struct safec_mem_section_box {
 	void *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_mem_section_box __safec_mem_section_box;
-__asm__(".globl mem_section\n\t.set mem_section, __safec_mem_section_box");
+__unsafe __asm__(".globl mem_section\n\t.set mem_section, __safec_mem_section_box");
 __ADDRESSABLE(__safec_mem_section_box)
-asm(__stringify(___EXPORT_SYMBOL(mem_section, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(mem_section, "", "")));
 #else
 struct mem_section *__safec_nullable *__safec_nullable mem_section;
 EXPORT_SYMBOL(mem_section);
@@ -73,15 +73,45 @@ static inline void set_section_nid(unsigned long section_nr, int nid)
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
 #ifdef __SAFE_C__
-__unsafe
-#endif
-static noinline struct mem_section *__safec_nullable __ref sparse_index_alloc(int nid)
+__unsafe static __always_inline int
+__sparse_index_init_root_impl(unsigned long root, int nid)
 {
-#ifdef __SAFE_C__
+	struct mem_section *__safec_nullable *__bidi_indexable roots =
+		__unsafe_forge_bidi_indexable(
+			struct mem_section *__safec_nullable *,
+			__safec_mem_section_box.ptr,
+			NR_SECTION_ROOTS * sizeof(struct mem_section *));
 	struct mem_section *__single __safec_nullable section = NULL;
+	unsigned long array_size = SECTIONS_PER_ROOT *
+				   sizeof(struct mem_section);
+
+	if (roots[root])
+		return 0;
+
+	if (slab_is_available()) {
+		section = kzalloc_node(array_size, GFP_KERNEL, nid);
+	} else {
+		section = memblock_alloc_node(array_size, SMP_CACHE_BYTES,
+					      nid);
+		if (!section)
+			panic("%s: Failed to allocate %lu bytes nid=%d\n",
+			      __func__, array_size, nid);
+	}
+	if (!section)
+		return -ENOMEM;
+
+	roots[root] = section;
+	return 0;
+}
+
+static noinline int __ref sparse_index_init_root(unsigned long root, int nid)
+{
+	return __sparse_index_init_root_impl(root, nid);
+}
 #else
+static noinline struct mem_section *__ref sparse_index_alloc(int nid)
+{
 	struct mem_section *section = NULL;
-#endif
 	unsigned long array_size = SECTIONS_PER_ROOT *
 				   sizeof(struct mem_section);
 
@@ -97,6 +127,7 @@ static noinline struct mem_section *__safec_nullable __ref sparse_index_alloc(in
 
 	return section;
 }
+#endif
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool __sparse_has_section_root(unsigned long root)
@@ -112,20 +143,7 @@ __unsafe static __always_inline bool __sparse_has_section_root(unsigned long roo
 
 __unsafe static __always_inline int __sparse_init_section_root(unsigned long root, int nid)
 {
-	struct mem_section *__safec_nullable *__bidi_indexable roots =
-		__unsafe_forge_bidi_indexable(
-			struct mem_section *__safec_nullable *,
-			__safec_mem_section_box.ptr,
-			NR_SECTION_ROOTS * sizeof(struct mem_section *));
-	struct mem_section *__safec_nullable section;
-
-	if (roots[root])
-		return 0;
-	section = sparse_index_alloc(nid);
-	if (!section)
-		return -ENOMEM;
-	roots[root] = section;
-	return 0;
+	return sparse_index_init_root(root, nid);
 }
 
 __unsafe static __always_inline void __sparse_alloc_mem_section_roots(unsigned long size)

@@ -818,7 +818,7 @@ enum kernel_gp_hint {
 	GP_NULL_POINTER,
 };
 
-static const char * const kernel_gp_hint_help[] = {
+static const char *__safec_nullable const kernel_gp_hint_help[] = {
 	[GP_NON_CANONICAL]	= "probably for non-canonical address",
 	[GP_CANONICAL]		= "maybe for address",
 	[GP_LASS_VIOLATION]	= "probably LASS violation for address",
@@ -1080,7 +1080,7 @@ DEFINE_IDTENTRY_ERRORCODE(exc_general_protection)
 	else
 		hint = get_kernel_gp_address(regs, &gp_addr);
 
-	if (hint != GP_NO_HINT)
+	if (hint != GP_NO_HINT && kernel_gp_hint_help[hint])
 		snprintf(desc, sizeof(desc), GPFSTR ", %s 0x%lx",
 			 kernel_gp_hint_help[hint], gp_addr);
 
@@ -1167,7 +1167,7 @@ DEFINE_IDTENTRY_RAW(exc_int3)
  * to switch to the normal thread stack if the interrupted code was in
  * user mode. The actual stack switch is done in entry_64.S
  */
-__unsafe asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *eregs)
+__unsafe static __always_inline struct pt_regs *__safec_sync_regs(struct pt_regs *eregs)
 {
 	struct pt_regs *regs;
 
@@ -1176,6 +1176,11 @@ __unsafe asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *
 	if (regs != eregs)
 		*regs = *eregs;
 	return regs;
+}
+
+asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *eregs)
+{
+	return __safec_sync_regs(eregs);
 }
 
 #ifdef CONFIG_AMD_MEM_ENCRYPT
@@ -1221,7 +1226,7 @@ sync:
 }
 #endif
 
-__unsafe asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_regs)
+__unsafe static __always_inline struct pt_regs *__safec_fixup_bad_iret(struct pt_regs *bad_regs)
 {
 	struct pt_regs tmp, *new_stack;
 	const void *bad_sp_ptr;
@@ -1251,6 +1256,11 @@ __unsafe asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_r
 
 	BUG_ON(!user_mode(new_stack));
 	return new_stack;
+}
+
+asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_regs)
+{
+	return __safec_fixup_bad_iret(bad_regs);
 }
 #endif
 

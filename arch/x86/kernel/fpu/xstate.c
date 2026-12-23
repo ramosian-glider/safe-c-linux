@@ -195,12 +195,16 @@ static unsigned int xfeature_get_offset(u64 xcomp_bv, int xfeature)
 	 * field.
 	 */
 	offs = FXSAVE_SIZE + XSAVE_HDR_SIZE;
-	for_each_extended_xfeature(i, xcomp_bv) {
-		if (xfeature_is_aligned64(i))
-			offs = ALIGN(offs, 64);
-		if (i == xfeature)
-			break;
-		offs += xstate_sizes[i];
+	{
+		unsigned long __xcomp_bv = (unsigned long)xcomp_bv;
+
+		for_each_extended_xfeature(i, __xcomp_bv) {
+			if (xfeature_is_aligned64(i))
+				offs = ALIGN(offs, 64);
+			if (i == xfeature)
+				break;
+			offs += xstate_sizes[i];
+		}
 	}
 	return offs;
 }
@@ -277,23 +281,27 @@ static void __init setup_xstate_cache(void)
 	xstate_sizes[XFEATURE_SSE]	= sizeof_field(struct fxregs_state,
 						       xmm_space);
 
-	for_each_extended_xfeature(xfeature, fpu_kernel_cfg.max_features) {
-		cpuid_count(CPUID_LEAF_XSTATE, xfeature, &eax, &ebx, &ecx, &edx);
+	{
+		unsigned long __max_feat = (unsigned long)fpu_kernel_cfg.max_features;
 
-		xstate_sizes[xfeature] = eax;
-		xstate_flags[xfeature] = ecx;
+		for_each_extended_xfeature(xfeature, __max_feat) {
+			cpuid_count(CPUID_LEAF_XSTATE, xfeature, &eax, &ebx, &ecx, &edx);
 
-		/*
-		 * If an xfeature is supervisor state, the offset in EBX is
-		 * invalid, leave it to -1.
-		 */
-		if (xfeature_is_supervisor(xfeature))
-			continue;
+			xstate_sizes[xfeature] = eax;
+			xstate_flags[xfeature] = ecx;
 
-		xstate_offsets[xfeature] = ebx;
+			/*
+			 * If an xfeature is supervisor state, the offset in EBX is
+			 * invalid, leave it to -1.
+			 */
+			if (xfeature_is_supervisor(xfeature))
+				continue;
 
-		/* Populate the list of xfeatures before sorting */
-		xfeature_uncompact_order[i++] = xfeature;
+			xstate_offsets[xfeature] = ebx;
+
+			/* Populate the list of xfeatures before sorting */
+			xfeature_uncompact_order[i++] = xfeature;
+		}
 	}
 
 	/*
@@ -303,9 +311,9 @@ static void __init setup_xstate_cache(void)
 	sort(xfeature_uncompact_order, i, sizeof(unsigned int), compare_xstate_offsets, NULL);
 }
 
-__unsafe static __init void __safec_print_xstate_feature(u64 mask)
+__unsafe static __always_inline void __safec_print_xstate_feature(u64 mask)
 {
-	const char *_Unchecked __safec_nullable name;
+	const char *_Unchecked __safec_nullable name = NULL;
 
 	if (cpu_has_xfeatures(mask, &name))
 		pr_info("x86/fpu: Supporting XSAVE feature 0x%03Lx: '%s'\n",
@@ -339,10 +347,14 @@ static void __init print_xstate_offset_size(void)
 {
 	int i;
 
-	for_each_extended_xfeature(i, fpu_kernel_cfg.max_features) {
-		pr_info("x86/fpu: xstate_offset[%d]: %4d, xstate_sizes[%d]: %4d\n",
-			i, xfeature_get_offset(fpu_kernel_cfg.max_features, i),
-			i, xstate_sizes[i]);
+	{
+		unsigned long __max_feat = (unsigned long)fpu_kernel_cfg.max_features;
+
+		for_each_extended_xfeature(i, __max_feat) {
+			pr_info("x86/fpu: xstate_offset[%d]: %4d, xstate_sizes[%d]: %4d\n",
+				i, xfeature_get_offset(fpu_kernel_cfg.max_features, i),
+				i, xstate_sizes[i]);
+		}
 	}
 }
 
@@ -406,12 +418,12 @@ static void __init setup_init_fpu_buf(void)
 
 	print_xstate_features();
 
-	xstate_init_xcomp_bv(&init_fpstate.regs.xsave, init_fpstate.xfeatures);
+	__unsafe { xstate_init_xcomp_bv(&init_fpstate.regs.xsave, init_fpstate.xfeatures); }
 
 	/*
 	 * Init all the features state with header.xfeatures being 0x0
 	 */
-	os_xrstor_booting(&init_fpstate.regs.xsave);
+	__unsafe { os_xrstor_booting(&init_fpstate.regs.xsave); }
 
 	/*
 	 * All components are now in init state. Read the state back so
@@ -429,7 +441,7 @@ static void __init setup_init_fpu_buf(void)
 	 * state is all zeroes or if not to add the necessary handling
 	 * here.
 	 */
-	fxsave(&init_fpstate.regs.fxsave);
+	__unsafe { fxsave(&init_fpstate.regs.fxsave); }
 }
 
 int xfeature_size(int xfeature_nr)
@@ -640,16 +652,20 @@ static bool __init paranoid_xstate_size_valid(unsigned int kernel_size)
 	unsigned int size = FXSAVE_SIZE + XSAVE_HDR_SIZE;
 	int i;
 
-	for_each_extended_xfeature(i, fpu_kernel_cfg.max_features) {
-		if (!check_xstate_against_struct(i))
-			return false;
-		/*
-		 * Supervisor state components can be managed only by
-		 * XSAVES.
-		 */
-		if (!xsaves && xfeature_is_supervisor(i)) {
-			XSTATE_WARN_ON(1, "Got supervisor feature %d, but XSAVES not advertised\n", i);
-			return false;
+	{
+		unsigned long __max_feat = (unsigned long)fpu_kernel_cfg.max_features;
+
+		for_each_extended_xfeature(i, __max_feat) {
+			if (!check_xstate_against_struct(i))
+				return false;
+			/*
+			 * Supervisor state components can be managed only by
+			 * XSAVES.
+			 */
+			if (!xsaves && xfeature_is_supervisor(i)) {
+				XSTATE_WARN_ON(1, "Got supervisor feature %d, but XSAVES not advertised\n", i);
+				return false;
+			}
 		}
 	}
 	size = xstate_calculate_size(fpu_kernel_cfg.max_features, compacted);
@@ -1281,8 +1297,13 @@ void __copy_xstate_to_uabi_buf(struct membuf to, struct fpstate *fpstate,
 			       enum xstate_copy_mode copy_mode)
 {
 	const unsigned int off_mxcsr = offsetof(struct fxregs_state, mxcsr);
-	struct xregs_state *xinit = &init_fpstate.regs.xsave;
-	struct xregs_state *xsave = &fpstate->regs.xsave;
+	struct xregs_state *xinit;
+	struct xregs_state *xsave;
+
+	__unsafe {
+		xinit = &init_fpstate.regs.xsave;
+		xsave = &fpstate->regs.xsave;
+	}
 	unsigned int zerofrom, i, xfeature;
 	struct xstate_header header;
 	u64 mask;
@@ -1492,10 +1513,12 @@ static int copy_uabi_to_xstate(struct fpstate *fpstate,
 			       const void __user *__safec_nullable ubuf,
 			       u32 *__safec_nullable pkru)
 {
-	struct xregs_state *xsave = &fpstate->regs.xsave;
+	struct xregs_state *xsave;
 	unsigned int offset, size;
 	struct xstate_header hdr;
 	u64 mask;
+
+	__unsafe { xsave = &fpstate->regs.xsave; }
 	int i;
 
 	offset = offsetof(struct xregs_state, header);

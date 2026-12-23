@@ -68,6 +68,11 @@ EXPORT_SYMBOL(jiffies);
 
 __unsafe static bool cs_jiffies_registered __initdata;
 
+__unsafe static __always_inline void __safec_reg_cs_jiffies(void)
+{
+	__clocksource_register(&clocksource_jiffies);
+}
+
 struct clocksource * __init
 #ifndef __SAFE_C__
 __weak
@@ -75,7 +80,7 @@ __weak
 clocksource_default_clock(void)
 {
 	if (!cs_jiffies_registered) {
-		__clocksource_register(&clocksource_jiffies);
+		__safec_reg_cs_jiffies();
 		cs_jiffies_registered = true;
 	}
 	return &clocksource_jiffies;
@@ -90,6 +95,11 @@ __unsafe static __always_inline void __safec_init_refined_jiffies(void)
 	refined_jiffies.name = "refined-jiffies";
 }
 #endif
+
+__unsafe static __always_inline void __safec_reg_refined_jiffies(void)
+{
+	__clocksource_register(&refined_jiffies);
+}
 
 void __init register_refined_jiffies(long cycles_per_second)
 {
@@ -117,7 +127,7 @@ void __init register_refined_jiffies(long cycles_per_second)
 
 	refined_jiffies.mult = ((u32)nsec_per_tick) << JIFFIES_SHIFT;
 
-	__clocksource_register(&refined_jiffies);
+	__safec_reg_refined_jiffies();
 }
 
 #ifdef CONFIG_SYSCTL

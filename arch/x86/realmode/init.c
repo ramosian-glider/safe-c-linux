@@ -17,13 +17,13 @@ struct safec_real_mode_header_box {
 	struct real_mode_header *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_real_mode_header_box __safec_real_mode_header_box;
-__asm__(".globl real_mode_header\n\t.set real_mode_header, __safec_real_mode_header_box");
+__unsafe __asm__(".globl real_mode_header\n\t.set real_mode_header, __safec_real_mode_header_box");
 
 struct safec_trampoline_cr4_features_box {
 	u32 *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_trampoline_cr4_features_box __safec_trampoline_cr4_features_box;
-__asm__(".globl trampoline_cr4_features\n\t.set trampoline_cr4_features, __safec_trampoline_cr4_features_box");
+__unsafe __asm__(".globl trampoline_cr4_features\n\t.set trampoline_cr4_features, __safec_trampoline_cr4_features_box");
 
 static __always_inline bool real_mode_header_present(void)
 {
@@ -163,7 +163,7 @@ static void __init sme_sev_setup_real_mode(struct trampoline_header *th)
 #endif
 }
 
-__unsafe static void __init setup_real_mode(void)
+__unsafe static __always_inline void setup_real_mode(void)
 {
 	u16 real_mode_seg;
 #ifdef __SAFE_C__
@@ -319,7 +319,7 @@ __unsafe static void __init setup_real_mode(void)
  * need to mark it executable at do_pre_smp_initcalls() at least,
  * thus run it as a early_initcall().
  */
-__unsafe static void __init set_real_mode_permissions(void)
+__unsafe static __always_inline void set_real_mode_permissions(void)
 {
 #ifdef __SAFE_C__
 	struct real_mode_header *rmh = __safec_real_mode_header_box.ptr;

@@ -114,7 +114,7 @@ struct __safec_pcpu_base_addr_box {
 	void *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_pcpu_base_addr_box __safec_pcpu_base_addr_box __ro_after_init;
-__asm__(".globl pcpu_base_addr\n\t.set pcpu_base_addr, __safec_pcpu_base_addr_box");
+__unsafe __asm__(".globl pcpu_base_addr\n\t.set pcpu_base_addr, __safec_pcpu_base_addr_box");
 _Static_assert(sizeof(__safec_pcpu_base_addr_box) == sizeof(void *),
 	       "pcpu_base_addr box size mismatch");
 
@@ -187,7 +187,7 @@ struct __safec_pcpu_unit_offsets_box {
 	const unsigned long *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_pcpu_unit_offsets_box __safec_pcpu_unit_offsets_box __ro_after_init;
-__asm__(".globl pcpu_unit_offsets\n\t.set pcpu_unit_offsets, __safec_pcpu_unit_offsets_box");
+__unsafe __asm__(".globl pcpu_unit_offsets\n\t.set pcpu_unit_offsets, __safec_pcpu_unit_offsets_box");
 _Static_assert(sizeof(__safec_pcpu_unit_offsets_box) ==
 	       sizeof(const unsigned long *__unsafe_indexable __safec_nullable),
 	       "pcpu_unit_offsets box size mismatch");
@@ -208,12 +208,12 @@ struct __safec_pcpu_chunk_box {
 	struct pcpu_chunk *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct __safec_pcpu_chunk_box __safec_pcpu_first_chunk_box __ro_after_init;
-__asm__(".globl pcpu_first_chunk\n\t.set pcpu_first_chunk, __safec_pcpu_first_chunk_box");
+__unsafe __asm__(".globl pcpu_first_chunk\n\t.set pcpu_first_chunk, __safec_pcpu_first_chunk_box");
 _Static_assert(sizeof(__safec_pcpu_first_chunk_box) == sizeof(struct pcpu_chunk *),
 	       "pcpu_first_chunk box size mismatch");
 
 __unsafe struct __safec_pcpu_chunk_box __safec_pcpu_reserved_chunk_box __ro_after_init;
-__asm__(".globl pcpu_reserved_chunk\n\t.set pcpu_reserved_chunk, __safec_pcpu_reserved_chunk_box");
+__unsafe __asm__(".globl pcpu_reserved_chunk\n\t.set pcpu_reserved_chunk, __safec_pcpu_reserved_chunk_box");
 _Static_assert(sizeof(__safec_pcpu_reserved_chunk_box) == sizeof(struct pcpu_chunk *),
 	       "pcpu_reserved_chunk box size mismatch");
 
@@ -225,7 +225,7 @@ struct __safec_pcpu_chunk_lists_box {
 		__aligned(__alignof__(struct list_head *__bidi_indexable __safec_nullable));
 };
 __unsafe struct __safec_pcpu_chunk_lists_box __safec_pcpu_chunk_lists_box __ro_after_init;
-__asm__(".globl pcpu_chunk_lists\n\t.set pcpu_chunk_lists, __safec_pcpu_chunk_lists_box");
+__unsafe __asm__(".globl pcpu_chunk_lists\n\t.set pcpu_chunk_lists, __safec_pcpu_chunk_lists_box");
 _Static_assert(sizeof(__safec_pcpu_chunk_lists_box) ==
 	       sizeof(struct list_head *__bidi_indexable __safec_nullable),
 	       "pcpu_chunk_lists box size mismatch");
@@ -1726,7 +1726,7 @@ static void pcpu_init_md_blocks(struct pcpu_chunk *chunk)
  * Chunk serving the region at @tmp_addr of @map_size.
  */
 #ifdef __SAFE_C__
-__unsafe static struct pcpu_chunk *_Owned __bidi_indexable __init
+__unsafe static __always_inline struct pcpu_chunk *_Owned __bidi_indexable
 __pcpu_alloc_first_chunk_struct(int region_size)
 {
 	struct pcpu_chunk *__bidi_indexable chunk;
@@ -1748,7 +1748,7 @@ __pcpu_alloc_first_chunk_struct(int region_size)
 	return chunk;
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 __pcpu_first_chunk_init_maps(struct pcpu_chunk *chunk, unsigned long aligned_addr,
 			     int start_offset, int region_size, int map_size)
 {
@@ -3204,7 +3204,7 @@ phys_addr_t per_cpu_ptr_to_phys(void *addr)
  * failure.
  */
 #ifdef __SAFE_C__
-__unsafe static struct pcpu_alloc_info *__bidi_indexable __init
+__unsafe static __always_inline struct pcpu_alloc_info *__bidi_indexable
 __pcpu_init_alloc_info(void *ptr, size_t base_size, size_t ai_size,
 		       int nr_groups, int nr_units)
 {
@@ -3272,9 +3272,15 @@ pcpu_alloc_alloc_info(int nr_groups, int nr_units)
  *
  * Free @ai which was allocated by pcpu_alloc_alloc_info().
  */
-__unsafe void __init pcpu_free_alloc_info(struct pcpu_alloc_info *ai)
+__unsafe static __always_inline void
+__pcpu_free_alloc_info_impl(struct pcpu_alloc_info *ai)
 {
 	memblock_free(ai, ai->__ai_size);
+}
+
+void __init pcpu_free_alloc_info(struct pcpu_alloc_info *ai)
+{
+	__pcpu_free_alloc_info_impl(ai);
 }
 
 /**
@@ -3395,7 +3401,7 @@ static void pcpu_dump_alloc_info(const char *lvl,
  * and available for dynamic allocation like any other chunk.
  */
 #ifdef __SAFE_C__
-__unsafe static unsigned long *__bidi_indexable __init
+__unsafe static __always_inline unsigned long *__bidi_indexable
 __pcpu_mb_alloc_ul(size_t count)
 {
 	size_t bytes = count * sizeof(unsigned long);
@@ -3404,7 +3410,7 @@ __pcpu_mb_alloc_ul(size_t count)
 		memblock_alloc_or_panic(bytes, SMP_CACHE_BYTES), bytes);
 }
 
-__unsafe static size_t *__bidi_indexable __init
+__unsafe static __always_inline size_t *__bidi_indexable
 __pcpu_mb_alloc_size_t(size_t count)
 {
 	size_t bytes = count * sizeof(size_t);
@@ -3413,7 +3419,7 @@ __pcpu_mb_alloc_size_t(size_t count)
 		memblock_alloc_or_panic(bytes, SMP_CACHE_BYTES), bytes);
 }
 
-__unsafe static int *__bidi_indexable __init
+__unsafe static __always_inline int *__bidi_indexable
 __pcpu_mb_alloc_int(size_t count)
 {
 	size_t bytes = count * sizeof(int);
@@ -3422,7 +3428,7 @@ __pcpu_mb_alloc_int(size_t count)
 		memblock_alloc_or_panic(bytes, SMP_CACHE_BYTES), bytes);
 }
 
-__unsafe static struct list_head *__bidi_indexable __init
+__unsafe static __always_inline struct list_head *__bidi_indexable
 __pcpu_mb_alloc_list_head(size_t count)
 {
 	size_t bytes = count * sizeof(struct list_head);
@@ -3441,7 +3447,7 @@ __pcpu_mb_alloc_list_head(size_t count)
 	memblock_alloc_or_panic((count) * sizeof(struct list_head), SMP_CACHE_BYTES)
 #endif
 
-__unsafe static void __noreturn __init
+__unsafe static __always_inline void __noreturn
 __pcpu_setup_bug(const char *cond_str, const struct pcpu_alloc_info *ai)
 {
 	pr_emerg("failed to initialize, %s\n", cond_str);
@@ -3451,7 +3457,7 @@ __pcpu_setup_bug(const char *cond_str, const struct pcpu_alloc_info *ai)
 	BUG();
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 __pcpu_setup_group_tables(const struct pcpu_alloc_info *ai)
 {
 	unsigned long *__bidi_indexable group_offsets;
@@ -3518,7 +3524,7 @@ __pcpu_setup_group_tables(const struct pcpu_alloc_info *ai)
 	__pcpu_unit_offsets_set(unit_off);
 }
 
-__unsafe static void __init __pcpu_init_chunk_lists(int nr_slots)
+__unsafe static __always_inline void __pcpu_init_chunk_lists(int nr_slots)
 {
 	struct list_head *__bidi_indexable chunk_lists =
 		__pcpu_mb_alloc_list_head(nr_slots);
@@ -3529,12 +3535,12 @@ __unsafe static void __init __pcpu_init_chunk_lists(int nr_slots)
 	__pcpu_chunk_lists_set(chunk_lists);
 }
 
-__unsafe static void __init
+__unsafe static __always_inline void
 __pcpu_init_first_chunks(void *base_addr, size_t static_size,
 			 size_t reserved_size, size_t dyn_size)
 {
 	unsigned long tmp_addr;
-	struct pcpu_chunk *first_chunk;
+	struct pcpu_chunk *_Owned first_chunk;
 
 	tmp_addr = (unsigned long)base_addr + static_size;
 	if (reserved_size)
@@ -4240,7 +4246,7 @@ __unsafe void __init setup_per_cpu_areas(void)
  * Static percpu variables are indistinguishable from the usual static
  * variables and don't require any special preparation.
  */
-__unsafe void __init setup_per_cpu_areas(void)
+__unsafe static __always_inline void __pcpu_setup_per_cpu_areas_impl(void)
 {
 	const size_t unit_size =
 		roundup_pow_of_two(max_t(size_t, PCPU_MIN_UNIT_SIZE,
@@ -4254,6 +4260,10 @@ __unsafe void __init setup_per_cpu_areas(void)
 		panic("Failed to allocate memory for percpu areas.");
 	/* kmemleak tracks the percpu allocations separately */
 	kmemleak_ignore_phys(__pa(fc));
+
+	/*
+	 * Copy data to the allocation info struct.
+	 */
 
 	ai->dyn_size = unit_size;
 	ai->unit_size = unit_size;
@@ -4271,6 +4281,11 @@ __unsafe void __init setup_per_cpu_areas(void)
 
 	pcpu_setup_first_chunk(ai, fc);
 	pcpu_free_alloc_info(ai);
+}
+
+void __init setup_per_cpu_areas(void)
+{
+	__pcpu_setup_per_cpu_areas_impl();
 }
 
 #endif	/* CONFIG_SMP */

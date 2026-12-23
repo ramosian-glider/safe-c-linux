@@ -60,7 +60,7 @@ struct safec_fpu_owner_box {
 	struct fpu *_Unchecked __safec_nullable ptr;
 };
 __unsafe DEFINE_PER_CPU(struct safec_fpu_owner_box, __safec_fpu_fpregs_owner_ctx_box);
-__asm__(".globl fpu_fpregs_owner_ctx\n\t.set fpu_fpregs_owner_ctx, __safec_fpu_fpregs_owner_ctx_box");
+__unsafe __asm__(".globl fpu_fpregs_owner_ctx\n\t.set fpu_fpregs_owner_ctx, __safec_fpu_fpregs_owner_ctx_box");
 #else
 DEFINE_PER_CPU(struct fpu *__safec_nullable, fpu_fpregs_owner_ctx);
 #endif
@@ -282,7 +282,7 @@ void save_fpregs_to_fpstate(struct fpu *fpu)
 	}
 
 	if (likely(use_fxsr())) {
-		fxsave(&fpu_get_fpstate(fpu)->regs.fxsave);
+		__unsafe { fxsave(&fpu_get_fpstate(fpu)->regs.fxsave); }
 		return;
 	}
 
@@ -291,7 +291,7 @@ void save_fpregs_to_fpstate(struct fpu *fpu)
 	 * so we have to reload them from the memory state.
 	 */
 	fpu_fnsave_wait(fpu);
-	frstor(&fpu_get_fpstate(fpu)->regs.fsave);
+	__unsafe { frstor(&fpu_get_fpstate(fpu)->regs.fsave); }
 }
 
 void restore_fpregs_from_fpstate(struct fpstate *fpstate, u64 mask)
@@ -337,9 +337,9 @@ void restore_fpregs_from_fpstate(struct fpstate *fpstate, u64 mask)
 		os_xrstor(fpstate, mask);
 	} else {
 		if (use_fxsr())
-			fxrstor(&fpstate->regs.fxsave);
+			__unsafe { fxrstor(&fpstate->regs.fxsave); }
 		else
-			frstor(&fpstate->regs.fsave);
+			__unsafe { frstor(&fpstate->regs.fsave); }
 	}
 }
 
@@ -707,7 +707,7 @@ static inline void fpstate_init_fstate(struct fpstate *fpstate)
  */
 void fpstate_init_user(struct fpstate *fpstate)
 {
-	xstate_init_xcomp_bv(&fpstate->regs.xsave, fpstate->xfeatures);
+	__unsafe { xstate_init_xcomp_bv(&fpstate->regs.xsave, fpstate->xfeatures); }
 
 	if (cpu_feature_enabled(X86_FEATURE_FXSR))
 		fpstate_init_fxstate(fpstate);
@@ -930,9 +930,9 @@ static inline void restore_fpregs_from_init_fpstate(u64 features_mask)
 	if (use_xsave())
 		os_xrstor(&init_fpstate, features_mask);
 	else if (use_fxsr())
-		fxrstor(&init_fpstate.regs.fxsave);
+		__unsafe { fxrstor(&init_fpstate.regs.fxsave); }
 	else
-		frstor(&init_fpstate.regs.fsave);
+		__unsafe { frstor(&init_fpstate.regs.fsave); }
 
 	pkru_write_default();
 }

@@ -4693,7 +4693,7 @@ struct vm_struct *__safec_nullable remove_vm_area(const void *addr)
 	return vm;
 }
 
-static inline void set_area_direct_map(const struct vm_struct *area,
+static inline void set_area_direct_map(struct vm_struct *area,
 				       int (*set_direct_map)(struct page *page,
 							     unsigned int nr))
 {
@@ -4841,6 +4841,34 @@ static void vm_area_free_pages(struct vm_struct *vm, unsigned long start_idx,
  * if we have CONFIG_ARCH_HAVE_NMI_SAFE_CMPXCHG, but making the calling
  * conventions for vfree() arch-dependent would be a really bad idea).
  */
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__vm_vfree_area(struct vm_struct *vm, bool free_pages)
+{
+	if (free_pages) {
+		if (unlikely(vm->flags & VM_FLUSH_RESET_PERMS))
+			vm_reset_perms(vm);
+
+		vm_area_free_pages(vm, 0, vm->nr_pages);
+	}
+	__vm_free_vm_struct(vm, free_pages);
+}
+
+__unsafe static __always_inline void __vm_vfree_impl(const void *addr,
+						     bool free_pages)
+{
+	struct vm_struct *vm;
+
+	vm = remove_vm_area(addr);
+	if (unlikely(!vm)) {
+		WARN(1, KERN_ERR "Trying to %s() nonexistent vm area (%p)\n",
+		     free_pages ? "vfree" : "vunmap", addr);
+		return;
+	}
+	__vm_vfree_area(vm, free_pages);
+}
+#endif
+
 void vfree(const void *addr)
 {
 	struct vm_struct *vm;
@@ -4857,6 +4885,9 @@ void vfree(const void *addr)
 	if (!addr)
 		return;
 
+#ifdef __SAFE_C__
+	__vm_vfree_impl(addr, true);
+#else
 	vm = remove_vm_area(addr);
 	if (unlikely(!vm)) {
 		WARN(1, KERN_ERR "Trying to vfree() nonexistent vm area (%p)\n",
@@ -4869,6 +4900,7 @@ void vfree(const void *addr)
 
 	vm_area_free_pages(vm, 0, vm->nr_pages);
 	__vm_free_vm_struct(vm, true);
+#endif
 }
 EXPORT_SYMBOL(vfree);
 
@@ -4890,6 +4922,9 @@ void vunmap(const void *addr)
 
 	if (!addr)
 		return;
+#ifdef __SAFE_C__
+	__vm_vfree_impl(addr, false);
+#else
 	vm = remove_vm_area(addr);
 	if (unlikely(!vm)) {
 		WARN(1, KERN_ERR "Trying to vunmap() nonexistent vm area (%p)\n",
@@ -4897,6 +4932,7 @@ void vunmap(const void *addr)
 		return;
 	}
 	__vm_free_vm_struct(vm, false);
+#endif
 }
 EXPORT_SYMBOL(vunmap);
 

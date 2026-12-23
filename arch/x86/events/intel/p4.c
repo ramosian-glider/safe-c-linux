@@ -1050,7 +1050,7 @@ static int p4_pmu_set_period(struct perf_event *event)
 
 	ret = x86_perf_event_set_period(event);
 
-	if (hwc->event_base) {
+	if (event->hw.event_base) {
 		u64 cntval_mask;
 		/*
 		 * This handles erratum N15 in intel doc 249199-029,
@@ -1061,7 +1061,7 @@ static int p4_pmu_set_period(struct perf_event *event)
 		 * the former idea is taken from OProfile code
 		 */
 		cntval_mask = x86_pmu.cntval_mask;
-		wrmsrq(hwc->event_base, (u64)(-left) & cntval_mask);
+		wrmsrq(event->hw.event_base, (u64)(-left) & cntval_mask);
 	}
 
 	return ret;
@@ -1381,7 +1381,7 @@ PMU_FORMAT_ATTR(escr, "config:32-62");
 PMU_FORMAT_ATTR(ht,   "config:63"   );
 
 __unsafe static struct {
-	struct attribute *_Unchecked attrs[4];
+	struct attribute *_Unchecked __safec_nullable attrs[4];
 } intel_p4_formats_attr = {
 	{
 		&format_attr_cccr.attr,

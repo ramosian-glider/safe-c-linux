@@ -763,6 +763,9 @@ static void *m_next(struct seq_file *m, void *v, loff_t *ppos)
 
 	/* Return gate VMA at the end */
 	*ppos = SENTINEL_VMA_GATE;
+#ifdef __SAFE_C__
+	priv = tm_seq_priv(m);
+#endif
 	mm = tm_ctx_mm(&priv->lock_ctx);
 	return mm ? tm_gate_vma_void(mm) : tm_null_void();
 }
@@ -1436,6 +1439,12 @@ static void smaps_page_accumulate(struct mem_size_stats *mss,
 	}
 }
 
+__unsafe static __always_inline int
+tm_folio_precise_page_mapcount(struct page *page)
+{
+	return folio_precise_page_mapcount(page_folio(page), page);
+}
+
 static void smaps_account(struct mem_size_stats *mss, struct page *page,
 		bool compound, bool young, bool dirty, bool locked,
 		bool present)
@@ -1500,13 +1509,13 @@ static void smaps_account(struct mem_size_stats *mss, struct page *page,
 		unsigned long pss = PAGE_SIZE << PSS_SHIFT;
 
 		if (IS_ENABLED(CONFIG_PAGE_MAPCOUNT)) {
-			mapcount = folio_precise_page_mapcount(folio, page);
+			mapcount = tm_folio_precise_page_mapcount(page);
 			exclusive = mapcount < 2;
 		}
 
 		if (mapcount >= 2)
 			pss /= mapcount;
-		smaps_page_accumulate(mss, folio, PAGE_SIZE, pss,
+		smaps_page_accumulate(mss, page_folio(page), PAGE_SIZE, pss,
 				dirty, locked, exclusive);
 		page = __tm_page_next(page);
 	}
@@ -2090,7 +2099,11 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 		{
 			unsigned long start = vma->vm_start < last_vma_end
 					      ? last_vma_end : vma->vm_start;
+#ifdef __SAFE_C__
+			bool mmap_locked = tm_seq_priv(m)->lock_ctx.mmap_locked;
+#else
 			bool mmap_locked = lock_ctx->mmap_locked;
+#endif
 
 			last_vma_end = vma->vm_end;
 			if (smap_gather_stats_vma(mmap_locked, vma, &mss, start)) {
@@ -2571,6 +2584,12 @@ static bool __folio_page_mapped_exclusively(struct folio *folio, struct page *pa
 	return !folio_maybe_mapped_shared(folio);
 }
 
+__unsafe static __always_inline bool
+tm_folio_page_mapped_exclusively(struct page *page)
+{
+	return __folio_page_mapped_exclusively(page_folio(page), page);
+}
+
 static int pagemap_pte_hole(unsigned long start, unsigned long end,
 			    __always_unused int depth, struct mm_walk *walk)
 {
@@ -2676,7 +2695,7 @@ static pagemap_entry_t pte_to_pagemap_entry(bool show_pfn,
 		if (!folio_test_anon(folio))
 			flags |= PM_FILE;
 		if ((flags & PM_PRESENT) &&
-		    __folio_page_mapped_exclusively(folio, page))
+		    tm_folio_page_mapped_exclusively(page))
 			flags |= PM_MMAP_EXCLUSIVE;
 	}
 

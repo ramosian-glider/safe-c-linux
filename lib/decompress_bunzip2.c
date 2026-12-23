@@ -112,9 +112,14 @@ struct bunzip_data {
 };
 
 
-__unsafe static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
+__unsafe static void _bunzip_error_impl(void (*error)(char *x), const char *msg)
 {
 	error(__unsafe_forge_single(char *, msg));
+}
+
+__unsafe static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
+{
+	_bunzip_error_impl(error, msg);
 }
 
 __unsafe static inline long __safec_bunzip_fill(struct bunzip_data *bd)

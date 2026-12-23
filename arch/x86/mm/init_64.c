@@ -343,7 +343,7 @@ void arch_sync_kernel_mappings(unsigned long start, unsigned long end)
  * NOTE: This function is marked __ref because it calls __init function
  * (alloc_bootmem_pages). It's safe to do it ONLY when after_bootmem == 0.
  */
-__unsafe static __ref void *_Static spp_getpage(void)
+__unsafe static __always_inline void *_Static __safec_spp_getpage(void)
 {
 	void *_Static __single __safec_nullable ptr;
 	const char *__null_terminated phase;
@@ -362,6 +362,11 @@ __unsafe static __ref void *_Static spp_getpage(void)
 	pr_debug("spp_getpage %p\n", ptr);
 
 	return ptr;
+}
+
+static __ref void *_Static spp_getpage(void)
+{
+	return __safec_spp_getpage();
 }
 
 static p4d_t *fill_p4d(pgd_t *pgd, unsigned long vaddr)
@@ -1462,15 +1467,15 @@ void __init arch_mm_preinit(void)
 	pci_iommu_alloc();
 }
 
-__unsafe static void __init init64_register_kcore_vsyscall(void)
+__unsafe static __always_inline void init64_register_kcore_vsyscall(void)
 {
 	kclist_add(&kcore_vsyscall, __unsafe_forge_single(void *, (void *)VSYSCALL_ADDR),
 		   PAGE_SIZE, KCORE_USER);
 }
 
-__unsafe static void __init init64_free_image_gap(const char *__null_terminated what,
-						 unsigned long start,
-						 unsigned long end)
+__unsafe static __always_inline void init64_free_image_gap(const char *__null_terminated what,
+							   unsigned long start,
+							   unsigned long end)
 {
 	free_kernel_image_pages(what, __unsafe_forge_single(void *, (void *)start),
 				__unsafe_forge_single(void *, (void *)end));
@@ -1633,8 +1638,8 @@ __unsafe static long __meminitdata addr_start, addr_end;
 __unsafe static unsigned long __meminitdata p_start, p_end;
 __unsafe static int __meminitdata node_start;
 
-__unsafe static void __meminit init64_vmemmap_record_pmd(unsigned long phys_p, int node,
-							   unsigned long addr)
+__unsafe static __always_inline void init64_vmemmap_record_pmd(unsigned long phys_p, int node,
+							     unsigned long addr)
 {
 	if (p_end != phys_p || node_start != node) {
 		if (p_start) {
@@ -1653,7 +1658,7 @@ __unsafe static void __meminit init64_vmemmap_record_pmd(unsigned long phys_p, i
 	p_end = phys_p + PMD_SIZE;
 }
 
-__unsafe static void __meminit init64_vmemmap_flush_log(void)
+__unsafe static __always_inline void init64_vmemmap_flush_log(void)
 {
 	if (p_start) {
 		pr_debug(" [%lx-%lx] PMD -> [%p-%p] on node %d\n",

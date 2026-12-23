@@ -68,7 +68,7 @@ static inline void inetpeer_set_addr_v6(struct inetpeer_addr *iaddr,
 
 static inline struct in6_addr *inetpeer_get_addr_v6(struct inetpeer_addr *iaddr)
 {
-	return &iaddr->a6;
+	__unsafe { return &iaddr->a6; }
 }
 
 /* can be called with or without local BH being disabled */

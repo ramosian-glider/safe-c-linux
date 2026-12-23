@@ -43,7 +43,7 @@ struct safec_hardirq_stack_ptr_box {
 };
 __unsafe DEFINE_PER_CPU_CACHE_HOT(struct safec_hardirq_stack_ptr_box,
 				  __safec_hardirq_stack_ptr_box);
-__asm__(".globl hardirq_stack_ptr\n\t.set hardirq_stack_ptr, __safec_hardirq_stack_ptr_box");
+__unsafe __asm__(".globl hardirq_stack_ptr\n\t.set hardirq_stack_ptr, __safec_hardirq_stack_ptr_box");
 #else
 DEFINE_PER_CPU_CACHE_HOT(struct irq_stack *__safec_nullable, hardirq_stack_ptr);
 #endif
@@ -143,7 +143,7 @@ struct safec_x86_platform_ipi_callback_box {
 	void (*_Unchecked __safec_nullable ptr)(void);
 };
 __unsafe struct safec_x86_platform_ipi_callback_box __safec_x86_platform_ipi_callback_box __ro_after_init;
-__asm__(".globl x86_platform_ipi_callback\n\t.set x86_platform_ipi_callback, __safec_x86_platform_ipi_callback_box");
+__unsafe __asm__(".globl x86_platform_ipi_callback\n\t.set x86_platform_ipi_callback, __safec_x86_platform_ipi_callback_box");
 #else
 void (*__safec_nullable x86_platform_ipi_callback)(void) __ro_after_init = NULL;
 #endif

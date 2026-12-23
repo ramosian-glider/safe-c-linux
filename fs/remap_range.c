@@ -257,6 +257,10 @@ static int generic_remap_checks(struct file *file_in, loff_t pos_in,
 	}
 
 	/* Don't allow overlapped cloning within the same file. */
+#ifdef __SAFE_C__
+	inode_in = remap_file_mapping_host(file_in);
+	inode_out = remap_file_mapping_host(file_out);
+#endif
 	if (inode_in == inode_out &&
 	    pos_out + bcount > pos_in &&
 	    pos_out < pos_in + bcount)
@@ -484,6 +488,10 @@ __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 		return ret;
 
 	/* Wait for the completion of any pending IOs on both files */
+#ifdef __SAFE_C__
+	inode_in = remap_file_inode(file_in);
+	inode_out = remap_file_inode(file_out);
+#endif
 	inode_dio_wait(inode_in);
 	if (!same_inode)
 		inode_dio_wait(inode_out);
@@ -519,8 +527,9 @@ __generic_remap_file_range_prep(struct file *file_in, loff_t pos_in,
 			return -EBADE;
 	}
 
-	ret = generic_remap_check_len(inode_in, inode_out, pos_out, len,
-			remap_flags);
+	ret = generic_remap_check_len(remap_file_inode(file_in),
+				      remap_file_inode(file_out), pos_out, len,
+				      remap_flags);
 	if (ret || *len == 0)
 		return ret;
 
@@ -578,6 +587,19 @@ loff_t vfs_clone_file_range(struct file *file_in, loff_t pos_in,
 }
 EXPORT_SYMBOL(vfs_clone_file_range);
 
+__unsafe static __always_inline vfsuid_t
+remap_file_uid_into_vfsuid(struct file *file)
+{
+	return remap_i_uid_into_vfsuid(remap_file_mnt_idmap(file),
+				       remap_file_inode(file));
+}
+
+__unsafe static __always_inline int
+remap_file_inode_permission(struct file *file, int mask)
+{
+	return inode_permission(file_mnt_idmap(file), file_inode(file), mask);
+}
+
 /* Check whether we are allowed to dedupe the destination file */
 static bool may_dedupe_file(struct file *file)
 {
@@ -588,10 +610,10 @@ static bool may_dedupe_file(struct file *file)
 		return true;
 	if (file->f_mode & FMODE_WRITE)
 		return true;
-	if (vfsuid_eq_kuid(remap_i_uid_into_vfsuid(idmap, inode),
+	if (vfsuid_eq_kuid(remap_file_uid_into_vfsuid(file),
 			   remap_current_fsuid()))
 		return true;
-	if (!inode_permission(idmap, inode, MAY_WRITE))
+	if (!remap_file_inode_permission(file, MAY_WRITE))
 		return true;
 	return false;
 }
@@ -690,7 +712,7 @@ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 		return ret;
 	ret = 0;
 
-	if (off + len > remap_i_size_read(src))
+	if (off + len > remap_i_size_read(remap_file_inode(file)))
 		return -EINVAL;
 
 	/* Arbitrary 1G limit on a single dedupe request, can be raised. */

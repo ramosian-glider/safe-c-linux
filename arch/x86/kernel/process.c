@@ -1160,14 +1160,20 @@ void __init arch_post_acpi_subsys_init(void)
 	pr_info("System has AMD C1E erratum E400. Workaround enabled.\n");
 }
 
-__unsafe static int __init idle_setup(char *str)
+__unsafe static __always_inline const char *__null_terminated
+__safec_proc_cstr(char *str)
+{
+	return __unsafe_forge_null_terminated(const char *, str);
+}
+
+static int __init idle_setup(char *str)
 {
 	const char *__null_terminated s;
 
 	if (!str)
 		return -EINVAL;
 
-	s = __unsafe_forge_null_terminated(const char *, str);
+	s = __safec_proc_cstr(str);
 	if (!strcmp(s, "poll")) {
 		pr_info("using polling idle threads\n");
 		boot_option_idle_override = IDLE_POLL;

@@ -10,17 +10,10 @@
 #include <linux/processor.h>
 #include <asm/sections.h>
 
-#ifdef __SAFE_C__
-__unsafe extern struct static_call_site __start_static_call_sites[1],
-					__stop_static_call_sites[1];
-__unsafe extern struct static_call_tramp_key __start_static_call_tramp_key[1],
-					     __stop_static_call_tramp_key[1];
-#else
-extern struct static_call_site __start_static_call_sites[],
-			       __stop_static_call_sites[];
-extern struct static_call_tramp_key __start_static_call_tramp_key[],
-				    __stop_static_call_tramp_key[];
-#endif
+__unsafe extern struct static_call_site __start_static_call_sites[],
+					__stop_static_call_sites[];
+__unsafe extern struct static_call_tramp_key __start_static_call_tramp_key[],
+					     __stop_static_call_tramp_key[];
 
 int static_call_initialized;
 
@@ -223,6 +216,13 @@ __safec_sc_mod_next(const struct static_call_mod *m)
 	return m->next;
 }
 
+__unsafe static __always_inline struct static_call_site *_Static
+__safec_sc_sites_stop(void)
+{
+	return __unsafe_forge_single(struct static_call_site *,
+				     &__stop_static_call_sites);
+}
+
 void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 {
 #ifdef __SAFE_C__
@@ -268,7 +268,7 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 			continue;
 		}
 
-		stop = __stop_static_call_sites;
+		stop = __safec_sc_sites_stop();
 
 		if (mod) {
 #ifdef CONFIG_MODULES
@@ -496,9 +496,25 @@ static int __static_call_mod_text_reserved(void *start, void *end)
 
 static unsigned long tramp_key_lookup(unsigned long addr)
 {
+#ifdef __SAFE_C__
+	size_t bytes = (uintptr_t)&__stop_static_call_tramp_key -
+		       (uintptr_t)&__start_static_call_tramp_key;
+	struct static_call_tramp_key *__bidi_indexable start;
+	struct static_call_tramp_key *__single stop;
+	struct static_call_tramp_key *__bidi_indexable tramp_key;
+
+	__unsafe {
+		start = __unsafe_forge_bidi_indexable(struct static_call_tramp_key *,
+						      &__start_static_call_tramp_key,
+						      bytes);
+		stop = __unsafe_forge_single(struct static_call_tramp_key *,
+					     &__stop_static_call_tramp_key);
+	}
+#else
 	struct static_call_tramp_key *start = __start_static_call_tramp_key;
 	struct static_call_tramp_key *stop = __stop_static_call_tramp_key;
 	struct static_call_tramp_key *tramp_key;
+#endif
 
 	for (tramp_key = start; tramp_key != stop; tramp_key++) {
 		unsigned long tramp;
@@ -646,11 +662,29 @@ static inline int __static_call_mod_text_reserved(void *start, void *end)
 
 #endif /* CONFIG_MODULES */
 
+__unsafe static __always_inline int
+__safec_sc_text_reserved(void *start, void *end, bool init)
+{
+	return __static_call_text_reserved(
+		(struct static_call_site *)&__start_static_call_sites,
+		(struct static_call_site *)&__stop_static_call_sites,
+		start, end, init);
+}
+
+__unsafe static __always_inline int __safec_sc_init_builtin(void)
+{
+	return __static_call_init(
+		0,
+		(struct static_call_site *)&__start_static_call_sites,
+		(struct static_call_site *)&__stop_static_call_sites);
+}
+
 int static_call_text_reserved(void *start, void *end)
 {
 	bool init = system_state < SYSTEM_RUNNING;
-	int ret = __static_call_text_reserved(__start_static_call_sites,
-			__stop_static_call_sites, start, end, init);
+	int ret;
+
+	ret = __safec_sc_text_reserved(start, end, init);
 
 	if (ret)
 		return ret;
@@ -673,8 +707,7 @@ int __init static_call_init(void)
 
 	cpus_read_lock();
 	static_call_lock();
-	ret = __static_call_init(0, __start_static_call_sites,
-				 __stop_static_call_sites);
+	ret = __safec_sc_init_builtin();
 	static_call_unlock();
 	cpus_read_unlock();
 

@@ -38,7 +38,7 @@ struct safec_kthreadd_task_box {
 	struct task_struct *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_kthreadd_task_box __safec_kthreadd_task_box;
-__asm__(".globl kthreadd_task\n\t.set kthreadd_task, __safec_kthreadd_task_box");
+__unsafe __asm__(".globl kthreadd_task\n\t.set kthreadd_task, __safec_kthreadd_task_box");
 #define kthreadd_task (__safec_kthreadd_task_box.ptr)
 #else
 struct task_struct *__safec_nullable kthreadd_task = 0;
@@ -391,7 +391,7 @@ __safec_work_to_dwork(struct kthread_work *work)
 }
 
 __unsafe static __always_inline struct kthread_worker *__safec_nullable
-__safec_work_worker(struct kthread_work *work)
+__safec_work_worker(const struct kthread_work *work)
 {
 	return work->worker;
 }
@@ -417,7 +417,7 @@ __safec_worker_set_task(struct kthread_worker *worker,
 }
 
 __unsafe static __always_inline struct kthread_work *__safec_nullable
-__safec_worker_current_work(struct kthread_worker *worker)
+__safec_worker_current_work(const struct kthread_worker *worker)
 {
 	return worker->current_work;
 }
@@ -1675,7 +1675,7 @@ EXPORT_SYMBOL_GPL(kthread_queue_work);
  * The format of the function is defined by struct timer_list.
  * It should have been called from irqsafe timer with irq already off.
  */
-void kthread_delayed_work_timer_fn(struct timer_list *t)
+__unsafe static void __safec_kthread_delayed_work_timer_fn(struct timer_list *t)
 {
 	struct kthread_delayed_work *dwork = __safec_timer_to_dwork(t);
 	struct kthread_work *work = &dwork->work;
@@ -1705,6 +1705,11 @@ void kthread_delayed_work_timer_fn(struct timer_list *t)
 
 		raw_spin_unlock_irqrestore(&worker->lock, flags);
 	}
+}
+
+void kthread_delayed_work_timer_fn(struct timer_list *t)
+{
+	__safec_kthread_delayed_work_timer_fn(t);
 }
 EXPORT_SYMBOL(kthread_delayed_work_timer_fn);
 
@@ -1805,7 +1810,7 @@ static void kthread_flush_work_fn(struct kthread_work *work)
  *
  * If @work is queued or executing, wait for it to finish execution.
  */
-void kthread_flush_work(struct kthread_work *work)
+__unsafe void kthread_flush_work(struct kthread_work *work)
 {
 	struct kthread_flush_work fwork;
 	struct kthread_worker *worker;
@@ -1962,7 +1967,7 @@ out:
 }
 EXPORT_SYMBOL_GPL(kthread_mod_delayed_work);
 
-static bool __kthread_cancel_work_sync(struct kthread_work *work, bool is_dwork)
+__unsafe static bool __kthread_cancel_work_sync(struct kthread_work *work, bool is_dwork)
 {
 	struct kthread_worker *worker = __safec_work_worker(work);
 	unsigned long flags;

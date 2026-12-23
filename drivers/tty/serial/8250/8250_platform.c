@@ -58,7 +58,7 @@ void serial8250_set_isa_configurator(serial8250_isa_config_fn v)
 }
 EXPORT_SYMBOL(serial8250_set_isa_configurator);
 
-__unsafe static __init void serial8250_init_old_port(int i)
+__unsafe static __always_inline void serial8250_init_old_port(int i)
 {
 	struct uart_8250_port *up = serial8250_get_port(i);
 	struct uart_port *port = &up->port;
@@ -328,14 +328,18 @@ static void serial8250_remove_port(struct platform_device *dev, int i)
 	}
 }
 
+__unsafe static __always_inline void
+__safec_serial8250_suspend_one(struct platform_device *dev, int i)
+{
+	struct uart_8250_port *up = serial8250_get_port(i);
+
+	if (up->port.type != PORT_UNKNOWN && up->port.dev == &dev->dev)
+		uart_suspend_port(&serial8250_reg, &up->port);
+}
+
 static void serial8250_suspend_one(struct platform_device *dev, int i)
 {
-	__unsafe {
-		struct uart_8250_port *up = serial8250_get_port(i);
-
-		if (up->port.type != PORT_UNKNOWN && up->port.dev == &dev->dev)
-			uart_suspend_port(&serial8250_reg, &up->port);
-	}
+	__safec_serial8250_suspend_one(dev, i);
 }
 
 static void serial8250_resume_one(struct platform_device *dev, int i)
@@ -413,6 +417,12 @@ __unsafe static void serial8250_unregister_isa_driver(void)
 	platform_driver_unregister(&serial8250_isa_driver);
 }
 
+__unsafe static __always_inline void
+__safec_serial8250_register_isa_ports(void)
+{
+	serial8250_register_ports(&serial8250_reg, &serial8250_isa.devs->dev);
+}
+
 static int __init serial8250_init(void)
 {
 	struct platform_device *isa_dev;
@@ -454,7 +464,7 @@ static int __init serial8250_init(void)
 	if (ret)
 		goto put_dev;
 
-	serial8250_register_ports(&serial8250_reg, &isa_dev->dev);
+	__safec_serial8250_register_isa_ports();
 
 	ret = serial8250_register_isa_driver();
 	if (ret == 0)

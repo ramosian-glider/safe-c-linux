@@ -597,8 +597,10 @@ static inline void ipv6_addr_set(struct in6_addr *addr,
 				     __be32 w1, __be32 w2,
 				     __be32 w3, __be32 w4)
 {
-	__ipv6_addr_set_half(&addr->s6_addr32[0], w1, w2);
-	__ipv6_addr_set_half(&addr->s6_addr32[2], w3, w4);
+	__unsafe {
+		__ipv6_addr_set_half(&addr->s6_addr32[0], w1, w2);
+		__ipv6_addr_set_half(&addr->s6_addr32[2], w3, w4);
+	}
 }
 
 static inline bool ipv6_addr_equal(const struct in6_addr *a1,
@@ -718,8 +720,10 @@ static inline u32 ipv6_addr_hash(const struct in6_addr *a)
 /* more secured version of ipv6_addr_hash() */
 static inline u32 __ipv6_addr_jhash(const struct in6_addr *a, const u32 initval)
 {
-	return jhash2((__force const u32 *)a->s6_addr32,
-		      ARRAY_SIZE(a->s6_addr32), initval);
+	u32 w[4];
+
+	memcpy(w, a, sizeof(w));
+	return jhash2(w, ARRAY_SIZE(w), initval);
 }
 
 static inline bool ipv6_addr_loopback(const struct in6_addr *a)
@@ -784,8 +788,12 @@ static inline u32 ipv6_portaddr_hash(const struct net *net,
 		hash = jhash_1word(0, mix);
 	else if (ipv6_addr_v4mapped(addr6))
 		hash = jhash_1word((__force u32)addr6->s6_addr32[3], mix);
-	else
-		hash = jhash2((__force const u32 *)addr6->s6_addr32, 4, mix);
+	else {
+		u32 w[4];
+
+		memcpy(w, addr6, sizeof(w));
+		hash = jhash2(w, ARRAY_SIZE(w), mix);
+	}
 
 	return hash ^ port;
 }

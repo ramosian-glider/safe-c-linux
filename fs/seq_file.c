@@ -95,15 +95,15 @@ __safec_seq_op(const struct seq_file *m)
 }
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_op_start(struct seq_file *m, loff_t *pos)
+__safec_seq_op_start(struct seq_file *m)
 {
-	return m->op->start(m, pos);
+	return m->op->start(m, &m->index);
 }
 
 __unsafe static inline int
-__safec_seq_op_show(struct seq_file *m, void *p)
+__safec_seq_op_show(struct seq_file *m, const void *p)
 {
-	return m->op->show(m, p);
+	return m->op->show(m, (void *)p);
 }
 
 __unsafe static inline void *__safec_nullable
@@ -392,6 +392,59 @@ int seq_open(struct file *file, const struct seq_operations *op)
 }
 EXPORT_SYMBOL(seq_open);
 
+#ifdef __SAFE_C__
+struct __safec_seq_start_show_res {
+	unsigned long p_val;
+	int error;
+};
+
+__unsafe static inline void *__safec_nullable
+__safec_seq_op_next_u(struct seq_file *m, unsigned long p_val)
+{
+	return m->op->next(m, __unsafe_forge_single(void *, p_val), &m->index);
+}
+
+__unsafe static inline void
+__safec_seq_op_stop_u(struct seq_file *m, unsigned long p_val)
+{
+	m->op->stop(m, __unsafe_forge_single(void *, p_val));
+}
+
+__unsafe static inline int
+__safec_seq_op_show_u(struct seq_file *m, unsigned long p_val)
+{
+	return m->op->show(m, __unsafe_forge_single(void *, p_val));
+}
+
+__unsafe static inline unsigned long
+__safec_seq_ulong_from_ptr(const void *__safec_nullable p)
+{
+	return (unsigned long)p;
+}
+
+__unsafe static inline void *__safec_nullable
+__safec_seq_ptr_from_ulong(const struct seq_file *m, unsigned long v)
+{
+	(void)m;
+	return __unsafe_forge_single(void *, v);
+}
+
+__unsafe static inline struct __safec_seq_start_show_res
+__safec_seq_start_show(struct seq_file *m)
+{
+	struct __safec_seq_start_show_res res;
+	void *__single __safec_nullable p = m->op->start(m, &m->index);
+
+	res.p_val = (unsigned long)p;
+	if (!p || IS_ERR(p)) {
+		res.error = PTR_ERR(p);
+		return res;
+	}
+	res.error = m->op->show(m, p);
+	return res;
+}
+#endif
+
 static int traverse(struct seq_file *m, loff_t offset)
 {
 	loff_t pos = 0;
@@ -404,18 +457,30 @@ static int traverse(struct seq_file *m, loff_t offset)
 		return 0;
 
 #ifdef __SAFE_C__
+	unsigned long p_val = 0;
+
 	if (!__safec_seq_has_buf(m)) {
 		char *_Owned __safec_nullable buf = seq_buf_alloc(m->size = PAGE_SIZE);
 		if (!buf)
 			return -ENOMEM;
 		__safec_seq_set_buf(m, buf);
 	}
-	p = __safec_seq_op_start(m, &m->index);
+	{
+		struct __safec_seq_start_show_res ss = __safec_seq_start_show(m);
+
+		p_val = ss.p_val;
+		p = __safec_seq_ptr_from_ulong(m, p_val);
+		error = ss.error;
+		if (p && !IS_ERR(p))
+			goto traverse_first_shown;
+	}
 	while (p) {
 		error = PTR_ERR(p);
 		if (IS_ERR(p))
 			break;
-		error = __safec_seq_op_show(m, p);
+		p_val = __safec_seq_ulong_from_ptr(p);
+		error = __safec_seq_op_show_u(m, p_val);
+traverse_first_shown:
 		if (error < 0)
 			break;
 		if (unlikely(error)) {
@@ -424,7 +489,8 @@ static int traverse(struct seq_file *m, loff_t offset)
 		}
 		if (__safec_seq_has_overflowed(m))
 			goto Eoverflow;
-		p = __safec_seq_op_next(m, p, &m->index);
+		p = __safec_seq_op_next_u(m, p_val);
+		p_val = __safec_seq_ulong_from_ptr(p);
 		if (pos + m->count > offset) {
 			m->from = offset - pos;
 			m->count -= m->from;
@@ -435,11 +501,11 @@ static int traverse(struct seq_file *m, loff_t offset)
 		if (pos == offset)
 			break;
 	}
-	__safec_seq_op_stop(m, p);
+	__safec_seq_op_stop_u(m, p_val);
 	return error;
 
 Eoverflow:
-	__safec_seq_op_stop(m, p);
+	__safec_seq_op_stop_u(m, p_val);
 	__safec_seq_drop_buf(m);
 	m->count = 0;
 	__safec_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
@@ -582,36 +648,51 @@ ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 			goto Done;
 	}
 	// get a non-empty record in the buffer
+	unsigned long p_val = 0;
+
 	m->from = 0;
-	p = __safec_seq_op_start(m, &m->index);
-	while (1) {
-		err = PTR_ERR(p);
-		if (!p || IS_ERR(p))	// EOF or an error
-			break;
-		err = __safec_seq_op_show(m, p);
-		if (err < 0)		// hard error
-			break;
-		if (unlikely(err))	// ->show() says "skip it"
+	{
+		struct __safec_seq_start_show_res ss = __safec_seq_start_show(m);
+
+		p_val = ss.p_val;
+
+		p = __safec_seq_ptr_from_ulong(m, p_val);
+		err = ss.error;
+		if (p && !IS_ERR(p))
+			goto read_first_shown;
+		while (1) {
+			err = PTR_ERR(p);
+			if (!p || IS_ERR(p))	// EOF or an error
+				break;
+			p_val = __safec_seq_ulong_from_ptr(p);
+			err = __safec_seq_op_show_u(m, p_val);
+read_first_shown:
+			if (err < 0)		// hard error
+				break;
+			if (unlikely(err))	// ->show() says "skip it"
+				m->count = 0;
+			if (unlikely(!m->count)) { // empty record
+				p = __safec_seq_op_next_u(m, p_val);
+				p_val = __safec_seq_ulong_from_ptr(p);
+				continue;
+			}
+			if (!__safec_seq_has_overflowed(m)) // got it
+				goto Fill;
+			// need a bigger buffer
+			__safec_seq_op_stop_u(m, p_val);
+			__safec_seq_drop_buf(m);
 			m->count = 0;
-		if (unlikely(!m->count)) { // empty record
-			p = __safec_seq_op_next(m, p, &m->index);
-			continue;
+			__safec_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
+			if (!__safec_seq_has_buf(m))
+				goto Enomem;
+			p = __safec_seq_op_start(m);
+			p_val = __safec_seq_ulong_from_ptr(p);
 		}
-		if (!__safec_seq_has_overflowed(m)) // got it
-			goto Fill;
-		// need a bigger buffer
-		__safec_seq_op_stop(m, p);
-		__safec_seq_drop_buf(m);
+		// EOF or an error
+		__safec_seq_op_stop_u(m, p_val);
 		m->count = 0;
-		__safec_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
-		if (!__safec_seq_has_buf(m))
-			goto Enomem;
-		p = __safec_seq_op_start(m, &m->index);
+		goto Done;
 	}
-	// EOF or an error
-	__safec_seq_op_stop(m, p);
-	m->count = 0;
-	goto Done;
 Fill:
 	// one non-empty record is in the buffer; if they want more,
 	// try to fit more in, but in any case we need to advance
@@ -620,7 +701,8 @@ Fill:
 		size_t offs = m->count;
 		loff_t pos = m->index;
 
-		p = __safec_seq_op_next(m, p, &m->index);
+		p = __safec_seq_op_next_u(m, p_val);
+		p_val = __safec_seq_ulong_from_ptr(p);
 		if (pos == m->index) {
 			__safec_seq_warn_bad_next(m);
 			m->index++;
@@ -629,7 +711,7 @@ Fill:
 			break;
 		if (m->count >= __safec_iov_iter_count(iter))
 			break;
-		err = __safec_seq_op_show(m, p);
+		err = __safec_seq_op_show_u(m, p_val);
 		if (err > 0) {		// ->show() says "skip it"
 			m->count = offs;
 		} else if (err || __safec_seq_has_overflowed(m)) {
@@ -637,7 +719,7 @@ Fill:
 			break;
 		}
 	}
-	__safec_seq_op_stop(m, p);
+	__safec_seq_op_stop_u(m, p_val);
 	__unsafe {
 		n = copy_to_iter(seq_buf_ptr(m), m->count, iter);
 	}
@@ -1135,13 +1217,21 @@ int single_open_size(struct file *file, int (*show)(struct seq_file *, void *),
 }
 EXPORT_SYMBOL(single_open_size);
 
-int single_release(struct inode *inode, struct file *file)
-{
 #ifdef __SAFE_C__
+__unsafe static __always_inline int
+__safec_single_release(struct inode *inode, struct file *file)
+{
 	const struct seq_operations *op = __safec_seq_op(file_seq(file));
 	int res = seq_release(inode, file);
 	__safec_seq_free_op(op);
 	return res;
+}
+#endif
+
+int single_release(struct inode *inode, struct file *file)
+{
+#ifdef __SAFE_C__
+	return __safec_single_release(inode, file);
 #else
 	const struct seq_operations *op = file_seq(file)->op;
 	int res = seq_release(inode, file);

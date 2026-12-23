@@ -1505,7 +1505,7 @@ void amd_check_microcode(void)
 		on_each_cpu(zenbleed_check_cpu, NULL, 1);
 }
 
-static const char * const s5_reset_reason_txt[] = {
+static const char *__safec_nullable const s5_reset_reason_txt[] = {
 	[0]  = "thermal pin BP_THERMTRIP_L was tripped",
 	[1]  = "power button was pressed for 4 seconds",
 	[2]  = "shutdown pin was tripped",

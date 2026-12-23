@@ -186,8 +186,10 @@ __ft_clone_finish(struct file *f, struct file *base)
 }
 
 __unsafe static __always_inline void
-__ft_fput_ops(struct file *file, struct inode *inode)
+__ft_fput_ops(struct file *file)
 {
+	struct inode *inode = file->f_inode;
+
 	if (unlikely(file->f_flags & FASYNC)) {
 		if (file->f_op->fasync)
 			file->f_op->fasync(-1, file, 0);
@@ -487,6 +489,12 @@ static int init_backing_file(struct backing_file *ff,
  * This is only for kernel internal use, and the allocate file must not be
  * installed into file tables or such.
  */
+__unsafe static __always_inline int
+__ft_init_bfile(struct backing_file *ff, int flags, const struct cred *cred)
+{
+	return init_file(&ff->file, flags, cred);
+}
+
 struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 				      const struct file *user_file)
 {
@@ -497,7 +505,7 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 	if (unlikely(!ff))
 		return __safec_file_err(-ENOMEM);
 
-	error = init_file(&ff->file, flags, cred);
+	error = __ft_init_bfile(ff, flags, cred);
 	if (unlikely(error)) {
 		__ft_free_bfile(ff);
 		return __safec_file_err(error);
@@ -731,10 +739,11 @@ static void __fput(struct file *file)
 	locks_remove_file(file);
 
 	security_file_release(file);
-	__ft_fput_ops(file, inode);
+	__ft_fput_ops(file);
 	__ft_file_f_owner_release(file);
 	put_file_access(file);
-	dput(dentry);
+	dput(__ft_file_dentry(file));
+	mnt = __ft_file_mnt(file);
 	if (unlikely(mode & FMODE_NEED_UNMOUNT)) {
 		if (mnt)
 			dissolve_on_fput(mnt);

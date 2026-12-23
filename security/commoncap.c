@@ -497,6 +497,13 @@ int cap_capset(struct cred *new,
  * Return: 1 if security.capability has a value, meaning inode_killpriv()
  * is required, 0 otherwise, meaning inode_killpriv() is not required.
  */
+__unsafe static __always_inline int
+__safec_cap_getxattr_size(const struct dentry *dentry, const struct inode *inode)
+{
+	return __vfs_getxattr((struct dentry *)dentry, (struct inode *)inode,
+			      XATTR_NAME_CAPS, NULL, 0);
+}
+
 int cap_inode_need_killpriv(struct dentry *dentry)
 {
 #ifdef __SAFE_C__
@@ -509,8 +516,10 @@ int cap_inode_need_killpriv(struct dentry *dentry)
 #ifdef __SAFE_C__
 	if (!inode)
 		return 0;
-#endif
+	error = __safec_cap_getxattr_size(dentry, inode);
+#else
 	error = __vfs_getxattr(dentry, inode, XATTR_NAME_CAPS, NULL, 0);
+#endif
 	return error > 0;
 }
 
@@ -1136,10 +1145,10 @@ static inline int bprm_caps_from_vfs_caps(struct cpu_vfs_cap_data *caps,
  */
 #ifdef __SAFE_C__
 __unsafe static int safec_read_vfs_caps_xattr(const struct dentry *dentry,
-					      struct inode *inode,
+					      const struct inode *inode,
 					      struct vfs_ns_cap_data *data)
 {
-	return __vfs_getxattr((struct dentry *)dentry, inode,
+	return __vfs_getxattr((struct dentry *)dentry, (struct inode *)inode,
 			      XATTR_NAME_CAPS, data, XATTR_CAPS_SZ);
 }
 

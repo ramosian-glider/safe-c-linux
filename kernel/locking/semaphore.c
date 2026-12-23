@@ -416,8 +416,8 @@ static noinline int __sched __down_timeout(struct semaphore *sem, long timeout)
 	return __down_common(sem, TASK_UNINTERRUPTIBLE, timeout);
 }
 
-__unsafe static noinline void __sched __up(struct semaphore *sem,
-					   struct wake_q_head *wake_q)
+__unsafe static __always_inline void __safec_up_impl(struct semaphore *sem,
+						     struct wake_q_head *wake_q)
 {
 	struct semaphore_waiter *waiter = sem->first_waiter;
 
@@ -427,4 +427,10 @@ __unsafe static noinline void __sched __up(struct semaphore *sem,
 	sem_del_waiter(sem, waiter);
 	waiter->up = true;
 	wake_q_add(wake_q, waiter->task);
+}
+
+static noinline void __sched __up(struct semaphore *sem,
+				  struct wake_q_head *wake_q)
+{
+	__safec_up_impl(sem, wake_q);
 }

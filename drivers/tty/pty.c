@@ -1053,7 +1053,7 @@ static const struct tty_operations slave_pty_ops_bsd = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static void __init pty_legacy_init_raw(void)
+__unsafe static __always_inline void pty_legacy_init_raw(void)
 {
 	struct tty_driver *pty_driver, *pty_slave_driver;
 
@@ -1656,7 +1656,7 @@ out_free_file:
 __unsafe static struct file_operations ptmx_fops __ro_after_init;
 
 #ifdef __SAFE_C__
-__unsafe static void __init pty_unix98_init_drivers(void)
+__unsafe static __always_inline void pty_unix98_init_drivers(void)
 {
 	struct tty_driver *ptm, *pts;
 
@@ -1724,7 +1724,7 @@ static __always_inline void __init pty_create_ptmx_device(void)
 	}
 }
 
-__unsafe static __always_inline void __init pty_init_ptmx_fops(void)
+__unsafe static __always_inline void pty_init_ptmx_fops(void)
 {
 	tty_default_fops(&ptmx_fops);
 	ptmx_fops.open = ptmx_open;

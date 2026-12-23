@@ -19,9 +19,9 @@ struct safec_firmware_kobj_box {
 	struct kobject *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_firmware_kobj_box __safec_firmware_kobj_box;
-__asm__(".globl firmware_kobj\n\t.set firmware_kobj, __safec_firmware_kobj_box");
+__unsafe __asm__(".globl firmware_kobj\n\t.set firmware_kobj, __safec_firmware_kobj_box");
 __ADDRESSABLE(__safec_firmware_kobj_box)
-asm(__stringify(___EXPORT_SYMBOL(firmware_kobj, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(firmware_kobj, "GPL", "")));
 #define firmware_kobj (__safec_firmware_kobj_box.ptr)
 #else
 struct kobject *__safec_nullable firmware_kobj;

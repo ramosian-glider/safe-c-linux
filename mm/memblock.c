@@ -182,7 +182,7 @@ __unsafe struct safec_memblock_box __safec_memblock_box __initdata_memblock = {
 	.bottom_up		= false,
 	.current_limit		= MEMBLOCK_ALLOC_ANYWHERE,
 };
-__asm__(".globl memblock\n\t.set memblock, __safec_memblock_box");
+__unsafe __asm__(".globl memblock\n\t.set memblock, __safec_memblock_box");
 __ADDRESSABLE(__safec_memblock_box)
 #else
 struct memblock memblock __initdata_memblock = {
@@ -3294,8 +3294,8 @@ static __always_inline void mmb_reserve_mem_unlock(void)
 #endif
 
 /* Add wildcard region with a lookup name */
-__unsafe static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size,
-					     const char *name)
+__unsafe static __always_inline void
+reserved_mem_add_impl(phys_addr_t start, phys_addr_t size, const char *name)
 {
 	struct reserve_mem_table *map;
 
@@ -3303,6 +3303,12 @@ __unsafe static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size
 	map->start = start;
 	map->size = size;
 	strscpy(map->name, name);
+}
+
+static void __init reserved_mem_add(phys_addr_t start, phys_addr_t size,
+				    const char *name)
+{
+	reserved_mem_add_impl(start, size, name);
 }
 
 static struct reserve_mem_table *__safec_nullable
@@ -3648,14 +3654,14 @@ static bool __init reserve_mem_kho_revive(const char *name, phys_addr_t size,
  * Parse reserve_mem=nn:align:name
  */
 #ifdef __SAFE_C__
-__unsafe static const char *__safec_nullable __null_terminated __init
+__unsafe static __always_inline const char *__safec_nullable __null_terminated
 mmb_parse_reserve_mem(char *p, phys_addr_t *size_out, phys_addr_t *align_out,
 		      int *err_out)
 {
 	const char *__null_terminated name_nt;
 	char *__bidi_indexable cur;
 	char *__bidi_indexable end_ptr;
-	char *_Unchecked __single endp;
+	char *_Unchecked __single endp = NULL;
 	unsigned long oldp;
 	phys_addr_t size, align;
 	size_t plen;

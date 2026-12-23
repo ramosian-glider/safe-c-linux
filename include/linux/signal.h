@@ -26,8 +26,6 @@ static inline void clear_siginfo(kernel_siginfo_t *info)
 #define SI_EXPANSION_SIZE (sizeof(struct siginfo) - sizeof(struct kernel_siginfo))
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void copy_siginfo_to_external(siginfo_t *to,
 						     const kernel_siginfo_t *from)
 {
@@ -37,7 +35,6 @@ __unsafe static inline void copy_siginfo_to_external(siginfo_t *to,
 	memset(dst + sizeof(struct kernel_siginfo), 0,
 	       SI_EXPANSION_SIZE);
 }
-#pragma clang diagnostic pop
 #else
 static inline void copy_siginfo_to_external(siginfo_t *to,
 					    const kernel_siginfo_t *from)

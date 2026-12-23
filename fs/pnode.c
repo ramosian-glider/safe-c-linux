@@ -30,7 +30,7 @@ __unsafe static inline struct mount *next_slave(struct mount *p)
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_mnt_master(struct mount *m)
+pnode_mnt_master(const struct mount *m)
 {
 	return m->mnt_master;
 }
@@ -48,25 +48,25 @@ pnode_set_mnt_master(struct mount *m, struct mount *__safec_nullable master)
 }
 
 __unsafe static __always_inline struct mount *
-pnode_mnt_parent(struct mount *m)
+pnode_mnt_parent(const struct mount *m)
 {
 	return m->mnt_parent;
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_overmount(struct mount *m)
+pnode_overmount(const struct mount *m)
 {
 	return m->overmount;
 }
 
 __unsafe static __always_inline struct mnt_namespace *__safec_nullable
-pnode_mnt_ns(struct mount *m)
+pnode_mnt_ns(const struct mount *m)
 {
 	return m->mnt_ns;
 }
 
 __unsafe static __always_inline struct dentry *
-pnode_mnt_mountpoint(struct mount *m)
+pnode_mnt_mountpoint(const struct mount *m)
 {
 	return m->mnt_mountpoint;
 }
@@ -144,16 +144,16 @@ pnode_attach_secondary(struct mount *copy, struct mount *n,
 	return this;
 }
 
-static __always_inline struct mount *__safec_nullable
-pnode_lookup_mnt(struct mount *m, struct dentry *d)
+__unsafe static __always_inline struct mount *__safec_nullable
+pnode_lookup_mnt(const struct mount *m, const struct dentry *d)
 {
-	return __lookup_mnt(&m->mnt, d);
+	return __lookup_mnt(&((struct mount *)m)->mnt, (struct dentry *)d);
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_lookup_mnt_mp(struct mount *m, const struct mount *src)
+pnode_lookup_mnt_mp(const struct mount *m, const struct mount *src)
 {
-	return __lookup_mnt(&m->mnt, src->mnt_mountpoint);
+	return __lookup_mnt(&((struct mount *)m)->mnt, src->mnt_mountpoint);
 }
 
 __unsafe static __always_inline int
@@ -210,25 +210,25 @@ pnode_mnt_list_first(struct list_head *head)
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_mnt_list_next(struct mount *pos, const struct list_head *head)
+pnode_mnt_list_next(const struct mount *pos, const struct list_head *head)
 {
 	if (list_is_last(&pos->mnt_list, head))
 		return NULL;
-	return list_next_entry(pos, mnt_list);
+	return list_entry((struct list_head *)pos->mnt_list.next, struct mount, mnt_list);
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_child_first(struct mount *m)
+pnode_child_first(const struct mount *m)
 {
-	return list_first_entry_or_null(&m->mnt_mounts, struct mount, mnt_child);
+	return list_first_entry_or_null((struct list_head *)&m->mnt_mounts, struct mount, mnt_child);
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_child_next(struct mount *pos, const struct mount *m)
+pnode_child_next(const struct mount *pos, const struct mount *m)
 {
 	if (list_is_last(&pos->mnt_child, &m->mnt_mounts))
 		return NULL;
-	return list_next_entry(pos, mnt_child);
+	return list_entry((struct list_head *)pos->mnt_child.next, struct mount, mnt_child);
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
@@ -244,9 +244,10 @@ pnode_hash_next(struct mount *pos)
 }
 
 __unsafe static __always_inline struct mount *__safec_nullable
-pnode_unshare_propagation(struct mount *mnt,
-			  struct mount *__safec_nullable m)
+pnode_unshare_propagation(struct mount *mnt)
 {
+	struct mount *__safec_nullable m = mnt->mnt_master;
+
 	if (list_empty(&mnt->mnt_share)) {
 		mnt_release_group_id(mnt);
 	} else {
@@ -297,22 +298,27 @@ pnode_trace_step(struct mount *m)
 	return next;
 }
 
+__unsafe static __always_inline struct mount *__safec_nullable
+pnode_get_peer_under_root(struct mount *mnt,
+			  const struct mnt_namespace *__safec_nullable ns,
+			  const struct path *root)
+{
+	struct mount *m = mnt;
+
+	do {
+		if (pnode_in_mnt_ns(m, ns) && pnode_is_path_reachable(m, root))
+			return m;
+		m = next_peer(m);
+	} while (m != mnt);
+	return NULL;
+}
+
 /* locks: namespace_shared && is_mounted(mnt) */
 static struct mount *__safec_nullable get_peer_under_root(struct mount *mnt,
 							  const struct mnt_namespace *__safec_nullable ns,
 							  const struct path *root)
 {
-	struct mount *m = mnt;
-
-	do {
-		/* Check the namespace first for optimization */
-		if (pnode_in_mnt_ns(m, ns) && pnode_is_path_reachable(m, root))
-			return m;
-
-		m = next_peer(m);
-	} while (m != mnt);
-
-	return NULL;
+	return pnode_get_peer_under_root(mnt, ns, root);
 }
 
 /*
@@ -321,7 +327,7 @@ static struct mount *__safec_nullable get_peer_under_root(struct mount *mnt,
  *
  * locks: namespace_shared
  */
-int get_dominating_id(struct mount *mnt, const struct path *root)
+__unsafe int get_dominating_id(struct mount *mnt, const struct path *root)
 {
 	struct mount *__safec_nullable m;
 
@@ -334,7 +340,7 @@ int get_dominating_id(struct mount *mnt, const struct path *root)
 	return 0;
 }
 
-static inline bool will_be_unmounted(struct mount *m)
+static inline bool will_be_unmounted(const struct mount *m)
 {
 	return m->mnt.mnt_flags & MNT_UMOUNT;
 }
@@ -345,10 +351,15 @@ static void transfer_propagation(struct mount *mnt,
 	pnode_transfer_slaves(mnt, to);
 }
 
-/*
- * EXCL[namespace_sem]
- */
-void change_mnt_propagation(struct mount *mnt, int type)
+__unsafe static __always_inline void
+pnode_finish_prop_from_mnt(struct mount *mnt, struct mount *__safec_nullable m,
+			   int type)
+{
+	pnode_finish_propagation_change(mnt, m, type);
+}
+
+__unsafe static __always_inline void
+pnode_change_mnt_propagation(struct mount *mnt, int type)
 {
 	struct mount *__safec_nullable m = pnode_mnt_master(mnt);
 
@@ -357,8 +368,16 @@ void change_mnt_propagation(struct mount *mnt, int type)
 		return;
 	}
 	if (IS_MNT_SHARED(mnt))
-		m = pnode_unshare_propagation(mnt, m);
-	pnode_finish_propagation_change(mnt, m, type);
+		m = pnode_unshare_propagation(mnt);
+	pnode_finish_prop_from_mnt(mnt, m, type);
+}
+
+/*
+ * EXCL[namespace_sem]
+ */
+void change_mnt_propagation(struct mount *mnt, int type)
+{
+	pnode_change_mnt_propagation(mnt, type);
 }
 
 static struct mount *__safec_nullable trace_transfers(struct mount *m)
@@ -374,17 +393,36 @@ static struct mount *__safec_nullable trace_transfers(struct mount *m)
 	}
 }
 
+__unsafe static __always_inline struct mount *__safec_nullable
+pnode_set_mnt_master_next(struct mount *m, struct mount *__safec_nullable master)
+{
+	struct mount *__safec_nullable next = m->mnt_master;
+
+	if (next != master)
+		m->mnt_master = master;
+	return next;
+}
+
 static void set_destinations(struct mount *m,
 			     struct mount *__safec_nullable master)
 {
 	struct mount *__safec_nullable next;
 
-	while ((next = pnode_mnt_master(m)) != master) {
-		pnode_set_mnt_master(m, master);
+	while ((next = pnode_set_mnt_master_next(m, master)) != master) {
 		if (!next)
 			break;
 		m = next;
 	}
+}
+
+__unsafe static __always_inline void pnode_bulk_trace_one(struct mount *m)
+{
+	set_destinations(m, trace_transfers(m));
+}
+
+__unsafe static __always_inline void pnode_transfer_to_master(struct mount *m)
+{
+	transfer_propagation(m, pnode_mnt_master(m));
 }
 
 void bulk_make_private(struct list_head *set)
@@ -393,26 +431,44 @@ void bulk_make_private(struct list_head *set)
 
 	for (m = pnode_mnt_list_first(set); m; m = pnode_mnt_list_next(m, set))
 		if (!IS_MNT_MARKED(m))
-			set_destinations(m, trace_transfers(m));
+			pnode_bulk_trace_one(m);
 
 	for (m = pnode_mnt_list_first(set); m; m = pnode_mnt_list_next(m, set)) {
-		transfer_propagation(m, pnode_mnt_master(m));
+		pnode_transfer_to_master(m);
 		pnode_set_mnt_master(m, NULL);
 		CLEAR_MNT_MARK(m);
 	}
 }
 
-static struct mount *__safec_nullable __propagation_next(struct mount *m,
-							 struct mount *origin)
+__unsafe static __always_inline struct mount *
+pnode_next_peer_const(const struct mount *p)
+{
+	return list_entry(p->mnt_share.next, struct mount, mnt_share);
+}
+
+__unsafe static __always_inline struct mount *
+pnode_first_slave_const(const struct mount *p)
+{
+	return hlist_entry(p->mnt_slave_list.first, struct mount, mnt_slave);
+}
+
+__unsafe static __always_inline struct mount *
+pnode_next_slave_const(const struct mount *p)
+{
+	return hlist_entry(p->mnt_slave.next, struct mount, mnt_slave);
+}
+
+static struct mount *__safec_nullable __propagation_next(const struct mount *m,
+							 const struct mount *origin)
 {
 	while (1) {
-		struct mount *__safec_nullable master = pnode_mnt_master(m);
+		const struct mount *__safec_nullable master = pnode_const_mnt_master(m);
 
-		if (master == pnode_mnt_master(origin)) {
-			struct mount *next = next_peer(m);
+		if (master == pnode_const_mnt_master(origin)) {
+			struct mount *next = pnode_next_peer_const(m);
 			return (next == origin) ? NULL : next;
 		} else if (pnode_has_next_slave(m))
-			return next_slave(m);
+			return pnode_next_slave_const(m);
 
 		/* back at master */
 		if (!master)
@@ -431,18 +487,18 @@ static struct mount *__safec_nullable __propagation_next(struct mount *m,
  * vfsmount found while iterating with propagation_next() is
  * a peer of one we'd found earlier.
  */
-static struct mount *__safec_nullable propagation_next(struct mount *m,
-						       struct mount *origin)
+static struct mount *__safec_nullable propagation_next(const struct mount *m,
+						       const struct mount *origin)
 {
 	/* are there any slaves of this mount? */
 	if (!pnode_is_mnt_new(m) && !hlist_empty(&m->mnt_slave_list))
-		return first_slave(m);
+		return pnode_first_slave_const(m);
 
 	return __propagation_next(m, origin);
 }
 
-static struct mount *__safec_nullable skip_propagation_subtree(struct mount *m,
-								struct mount *origin)
+static struct mount *__safec_nullable skip_propagation_subtree(const struct mount *m,
+								const struct mount *origin)
 {
 	/*
 	 * Advance m past everything that gets propagation from it.
@@ -455,15 +511,15 @@ static struct mount *__safec_nullable skip_propagation_subtree(struct mount *m,
 	return p;
 }
 
-static struct mount *__safec_nullable next_group(struct mount *m,
-						 struct mount *origin)
+static struct mount *__safec_nullable next_group(const struct mount *m,
+						 const struct mount *origin)
 {
 	while (1) {
 		while (1) {
 			struct mount *next;
 			if (!pnode_is_mnt_new(m) && !hlist_empty(&m->mnt_slave_list))
-				return first_slave(m);
-			next = next_peer(m);
+				return pnode_first_slave_const(m);
+			next = pnode_next_peer_const(m);
 			if (m->mnt_group_id == origin->mnt_group_id) {
 				if (next == origin)
 					return NULL;
@@ -473,12 +529,12 @@ static struct mount *__safec_nullable next_group(struct mount *m,
 		}
 		/* m is the last peer */
 		while (1) {
-			struct mount *__safec_nullable master = pnode_mnt_master(m);
+			const struct mount *__safec_nullable master = pnode_const_mnt_master(m);
 			if (pnode_has_next_slave(m))
-				return next_slave(m);
+				return pnode_next_slave_const(m);
 			if (!master)
 				return NULL;
-			m = next_peer(master);
+			m = pnode_next_peer_const(master);
 			if (master->mnt_group_id == origin->mnt_group_id)
 				break;
 			if (pnode_slave_next_is(master, m))
@@ -504,31 +560,38 @@ static bool need_secondary(struct mount *m, struct mountpoint *dest_mp)
 	return true;
 }
 
-static struct mount *find_master(struct mount *last_copy,
-				struct mount *m,
-				struct mount *original)
+__unsafe static struct mount *find_master(const struct mount *last_copy,
+					  const struct mount *m,
+					  const struct mount *original)
 {
-	struct mount *__safec_nullable p;
-	struct mount *__safec_nullable cur;
+	const struct mount *__safec_nullable p;
+	const struct mount *__safec_nullable cur;
 
 	// ascend until there's a copy for something with the same master
 	for (;;) {
-		p = pnode_mnt_master(m);
+		p = pnode_const_mnt_master(m);
 		if (!p || IS_MNT_MARKED(p))
 			break;
 		m = p;
 	}
 	cur = last_copy;
 	while (cur && !peers(cur, original)) {
-		struct mount *parent = pnode_mnt_parent(cur);
-		if (pnode_mnt_master(parent) == p) {
+		const struct mount *parent = pnode_mnt_parent(cur);
+		if (pnode_const_mnt_master(parent) == p) {
 			if (!peers(parent, m))
-				cur = pnode_mnt_master(cur);
+				cur = pnode_const_mnt_master(cur);
 			break;
 		}
-		cur = pnode_mnt_master(cur);
+		cur = pnode_const_mnt_master(cur);
 	}
-	return cur ? cur : last_copy;
+	return (struct mount *)(cur ? cur : last_copy);
+}
+
+__unsafe static __always_inline struct mount *
+pnode_find_master(const struct mount *last_copy, const struct mount *m,
+		  const struct mount *original)
+{
+	return find_master(last_copy, m, original);
 }
 
 /**
@@ -577,7 +640,7 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 			if (!need_secondary(n, dest_mp))
 				continue;
 			if (type & CL_SLAVE) // first in this peer group
-				copy = find_master(copy, n, source_mnt);
+				copy = pnode_find_master(copy, n, source_mnt);
 			copy = pnode_attach_secondary(copy, n, dest_mp,
 						      tree_list, type, &err);
 			if (err)
@@ -605,9 +668,9 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
 /*
  * return true if the refcount is greater than count
  */
-static inline int do_refcount_check(struct mount *mnt, int count)
+__unsafe static inline int do_refcount_check(const struct mount *mnt, int count)
 {
-	return mnt_get_count(mnt) > count;
+	return mnt_get_count((struct mount *)mnt) > count;
 }
 
 /**
@@ -648,13 +711,13 @@ bool propagation_would_overmount(const struct mount *from,
 }
 
 /* Does @m receive propagation from @parent? */
-static bool receives_from(struct mount *m, struct mount *parent)
+static bool receives_from(const struct mount *m, const struct mount *parent)
 {
-	struct mount *__safec_nullable cur = m;
+	const struct mount *__safec_nullable cur = m;
 
 	if (m == parent)
 		return false;
-	for (; cur; cur = pnode_mnt_master(cur))
+	for (; cur; cur = pnode_const_mnt_master(cur))
 		if (cur == parent || peers(cur, parent))
 			return true;
 	return false;
@@ -666,8 +729,8 @@ static bool receives_from(struct mount *m, struct mount *parent)
  * well. So it's the next candidate in the chain. Otherwise the chain ends at
  * @m.
  */
-static struct mount *__safec_nullable next_candidate(struct mount *m,
-						     struct mount *victim)
+static struct mount *__safec_nullable next_candidate(const struct mount *m,
+						     const struct mount *victim)
 {
 	if (!receives_from(m, pnode_mnt_parent(victim)))
 		return NULL;
@@ -691,7 +754,7 @@ static struct mount *__safec_nullable next_candidate(struct mount *m,
  * down has a child outside the chain.  Keep this in sync with
  * Documentation/filesystems/propagate_umount.txt.
  */
-static bool chain_busy(struct mount *c, struct mount *victim)
+static bool chain_busy(struct mount *c, const struct mount *victim)
 {
 	struct mount *__safec_nullable m, *__safec_nullable n, *__safec_nullable next, *__safec_nullable deepest = NULL;
 	bool above;
@@ -738,11 +801,30 @@ static bool chain_busy(struct mount *c, struct mount *victim)
  *
  * vfsmount lock must be held for write
  */
-int propagate_mount_busy(struct mount *mnt, int refcnt)
+__unsafe static __always_inline int
+pnode_propagate_mount_busy_loop(struct mount *mnt)
 {
 	struct mount *parent = pnode_mnt_parent(mnt);
 	struct dentry *mp = pnode_mnt_mountpoint(mnt);
 	struct mount *__safec_nullable m;
+
+	for (m = propagation_next(parent, parent); m;
+	     m = propagation_next(m, parent)) {
+		struct mount *__safec_nullable c = pnode_lookup_mnt(m, mp);
+
+		/* each chain once, from its top: skip receivers that are candidates */
+		if (!c || (pnode_mnt_has_parent(m) && pnode_mnt_mountpoint(m) == mp &&
+			   receives_from(pnode_mnt_parent(m), parent)))
+			continue;
+		if (chain_busy(c, mnt))
+			return 1;
+	}
+	return 0;
+}
+
+int propagate_mount_busy(struct mount *mnt, int refcnt)
+{
+	struct mount *parent = pnode_mnt_parent(mnt);
 
 	/*
 	 * quickly check if the current mount can be unmounted.
@@ -756,18 +838,7 @@ int propagate_mount_busy(struct mount *mnt, int refcnt)
 		return 0;
 
 	/* the candidates are the mounts at @mp below the receivers */
-	for (m = propagation_next(parent, parent); m;
-	     m = propagation_next(m, parent)) {
-		struct mount *__safec_nullable c = pnode_lookup_mnt(m, mp);
-
-		/* each chain once, from its top: skip receivers that are candidates */
-		if (!c || (pnode_mnt_has_parent(m) && pnode_mnt_mountpoint(m) == mp &&
-			   receives_from(pnode_mnt_parent(m), parent)))
-			continue;
-		if (chain_busy(c, mnt))
-			return 1;
-	}
-	return 0;
+	return pnode_propagate_mount_busy_loop(mnt);
 }
 
 /*
@@ -791,7 +862,7 @@ void propagate_mount_unlock(struct mount *mnt)
 	}
 }
 
-static inline bool is_candidate(struct mount *m)
+static inline bool is_candidate(const struct mount *m)
 {
 	return m->mnt_t_flags & T_UMOUNT_CANDIDATE;
 }
@@ -907,7 +978,7 @@ static void trim_one(struct mount *m, struct list_head *to_umount)
 	}
 }
 
-static void handle_locked(struct mount *m, struct list_head *to_umount)
+__unsafe static void handle_locked(struct mount *m, struct list_head *to_umount)
 {
 	struct mount *cutoff = m, *p;
 
@@ -959,9 +1030,20 @@ static void reparent(struct mount *m)
  * Locks held:
  * mount_lock (write_seqlock), namespace_sem (exclusive).
  */
-void propagate_umount(struct list_head *set)
+__unsafe static __always_inline void pnode_trim_loop(struct list_head *candidates,
+						   struct list_head *to_umount)
 {
 	struct mount *__safec_nullable m, *__safec_nullable p;
+
+	for (m = pnode_mnt_list_first(candidates); m; m = p) {
+		p = pnode_mnt_list_next(m, candidates);
+		trim_one(m, to_umount);
+	}
+}
+
+void propagate_umount(struct list_head *set)
+{
+	struct mount *__safec_nullable m;
 	LIST_HEAD(to_umount);	// committed to unmounting
 	LIST_HEAD(candidates);	// undecided umount candidates
 
@@ -969,10 +1051,7 @@ void propagate_umount(struct list_head *set)
 	gather_candidates(set, &candidates);
 
 	// reduce the set until it's non-shifting
-	for (m = pnode_mnt_list_first(&candidates); m; m = p) {
-		p = pnode_mnt_list_next(m, &candidates);
-		trim_one(m, &to_umount);
-	}
+	pnode_trim_loop(&candidates, &to_umount);
 
 	// ... and non-revealing
 	while ((m = pnode_mnt_list_first(&candidates)) != NULL)

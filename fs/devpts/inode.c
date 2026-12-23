@@ -314,8 +314,10 @@ pts_inval_max(struct fs_context *fc, const char *msg)
 }
 
 __unsafe static __always_inline int
-pts_make_sb_root(struct super_block *s, struct inode *inode)
+pts_make_sb_root(struct inode *inode)
 {
+	struct super_block *s = inode->i_sb;
+
 	s->s_root = d_make_root(inode);
 	if (!s->s_root) {
 		pr_err("get root dentry failed\n");
@@ -504,14 +506,63 @@ static int devpts_parse_param(struct fs_context *fc, struct fs_parameter *param)
 	return 0;
 }
 
+__unsafe static __always_inline void
+pts_set_inode_ids_from_sb(struct inode *inode)
+{
+	pts_set_inode_ids(inode, &DEVPTS_SB(inode->i_sb)->mount_opts);
+}
+
+__unsafe static __always_inline int
+pts_finish_ptmx_inode(struct dentry *dentry, umode_t mode)
+{
+	struct inode *inode = new_inode(dentry->d_sb);
+
+	if (!inode) {
+		pr_err("Unable to alloc inode for ptmx node\n");
+		simple_done_creating(dentry);
+		return -ENOMEM;
+	}
+	inode->i_ino = 2;
+	simple_inode_init_ts(inode);
+	init_special_inode(inode, mode, MKDEV(TTYAUX_MAJOR, 2));
+	pts_set_inode_ids(inode, NULL);
+	DEVPTS_SB(dentry->d_sb)->ptmx_inode = inode;
+	d_make_persistent(dentry, inode);
+	simple_done_creating(dentry);
+	return 0;
+}
+
+__unsafe static __always_inline struct dentry *__safec_nullable
+pts_create_pty_dentry(struct inode *inode, int index, void *priv)
+{
+	struct dentry *__safec_nullable root = pts_sb_root(inode->i_sb);
+	struct dentry *__safec_nullable dentry;
+
+	if (!root) {
+		iput(inode);
+		return NULL;
+	}
+	dentry = pts_d_alloc_pty_name(root, index);
+	if (!dentry) {
+		iput(inode);
+		return NULL;
+	}
+	pts_set_dentry_fsdata(dentry, priv);
+	d_make_persistent(dentry, inode);
+	fsnotify_create(pts_d_inode(root), dentry);
+	dput(dentry);
+	return dentry;
+}
+
 static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 {
 	int mode;
 	struct dentry *dentry;
 	struct inode *inode;
-	struct dentry *__safec_nullable root = pts_sb_root(sb);
 	struct pts_fs_info *fsi = DEVPTS_SB(sb);
 	struct pts_mount_opts *opts = &fsi->mount_opts;
+	umode_t ptmxmode = opts->ptmxmode;
+	struct dentry *__safec_nullable root = pts_sb_root(sb);
 
 	if (!root)
 		return -EINVAL;
@@ -524,26 +575,8 @@ static int mknod_ptmx(struct super_block *sb, struct fs_context *fc)
 	/*
 	 * Create a new 'ptmx' node in this mount of devpts.
 	 */
-	inode = new_inode(sb);
-	if (!inode) {
-		simple_done_creating(dentry);
-		pr_err("Unable to alloc inode for ptmx node\n");
-		return -ENOMEM;
-	}
-
-	inode->i_ino = 2;
-	simple_inode_init_ts(inode);
-
-	mode = S_IFCHR|opts->ptmxmode;
-	init_special_inode(inode, mode, MKDEV(TTYAUX_MAJOR, 2));
-	pts_set_inode_ids(inode, NULL);
-	fsi->ptmx_inode = inode;
-
-	d_make_persistent(dentry, inode);
-
-	simple_done_creating(dentry);
-
-	return 0;
+	mode = S_IFCHR|ptmxmode;
+	return pts_finish_ptmx_inode(dentry, mode);
 }
 
 static void update_ptmx_mode(struct pts_fs_info *fsi)
@@ -560,6 +593,11 @@ static int devpts_reconfigure(struct fs_context *fc)
 	if (!root || !new)
 		return -EINVAL;
 	fsi = DEVPTS_SB(pts_dentry_sb(root));
+#ifdef __SAFE_C__
+	new = pts_fc_fsi(fc);
+	if (!new)
+		return -EINVAL;
+#endif
 
 	/* Apply the revised options.  We don't want to change ->reserve.
 	 * Ideally, we'd update each option conditionally on it having been
@@ -610,6 +648,9 @@ static int devpts_fill_super(struct super_block *s, struct fs_context *fc)
 	pts_sb_set_ops(s, &devpts_sops);
 	s->s_d_flags = DCACHE_DONTCACHE;
 	s->s_time_gran = 1;
+#ifdef __SAFE_C__
+	fsi = DEVPTS_SB(s);
+#endif
 	fsi->sb = s;
 
 	inode = new_inode(s);
@@ -622,7 +663,7 @@ static int devpts_fill_super(struct super_block *s, struct fs_context *fc)
 			      &simple_dir_operations);
 	set_nlink(inode, 2);
 
-	if (pts_make_sb_root(s, inode))
+	if (pts_make_sb_root(inode))
 		return -ENOMEM;
 
 	return mknod_ptmx(s, fc);
@@ -761,30 +802,26 @@ struct dentry *devpts_pty_new(struct pts_fs_info *fsi, int index, void *priv)
 	struct inode *inode;
 	struct dentry *__safec_nullable root;
 	struct pts_mount_opts *opts;
+	umode_t mode;
 
 	root = pts_sb_root(sb);
 	if (!root)
 		return pts_err_dentry(fsi, -EINVAL);
 	opts = &fsi->mount_opts;
+	mode = opts->mode;
 
 	inode = new_inode(sb);
 	if (!inode)
 		return pts_err_dentry(fsi, -ENOMEM);
 
 	inode->i_ino = index + 3;
-	pts_set_inode_ids(inode, opts);
+	pts_set_inode_ids_from_sb(inode);
 	simple_inode_init_ts(inode);
-	init_special_inode(inode, S_IFCHR|opts->mode, MKDEV(UNIX98_PTY_SLAVE_MAJOR, index));
+	init_special_inode(inode, S_IFCHR|mode, MKDEV(UNIX98_PTY_SLAVE_MAJOR, index));
 
-	dentry = pts_d_alloc_pty_name(root, index);
-	if (!dentry) {
-		iput(inode);
+	dentry = pts_create_pty_dentry(inode, index, priv);
+	if (!dentry)
 		return pts_err_dentry(fsi, -ENOMEM);
-	}
-	pts_set_dentry_fsdata(dentry, priv);
-	d_make_persistent(dentry, inode);
-	fsnotify_create(pts_d_inode(root), dentry);
-	dput(dentry);
 	return dentry; // borrowed
 }
 
@@ -807,6 +844,11 @@ void *__safec_nullable devpts_get_priv(struct dentry *dentry)
  *
  * This is an inverse operation of devpts_pty_new.
  */
+__unsafe static __always_inline void pts_fsnotify_unlink(struct dentry *dentry)
+{
+	fsnotify_unlink(pts_d_parent_inode(dentry), dentry);
+}
+
 void devpts_pty_kill(struct dentry *dentry)
 {
 	WARN_ON_ONCE(pts_dentry_sb(dentry)->s_magic != DEVPTS_SUPER_MAGIC);
@@ -814,16 +856,21 @@ void devpts_pty_kill(struct dentry *dentry)
 	pts_set_dentry_fsdata(dentry, NULL);
 	drop_nlink(pts_d_inode(dentry));
 	d_drop(dentry);
-	fsnotify_unlink(pts_d_parent_inode(dentry), dentry);
+	pts_fsnotify_unlink(dentry);
 	d_make_discardable(dentry);
 }
 
-static int __init init_devpts_fs(void)
+__unsafe static __always_inline int __safec_init_devpts_fs(void)
 {
 	int err = register_filesystem(&devpts_fs_type);
 	if (!err) {
 		register_sysctl("kernel/pty", pty_table);
 	}
 	return err;
+}
+
+static int __init init_devpts_fs(void)
+{
+	return __safec_init_devpts_fs();
 }
 module_init(init_devpts_fs)

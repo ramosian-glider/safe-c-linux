@@ -205,7 +205,7 @@ static const unsigned char x86nops[] =
 #endif
 };
 
-const unsigned char * const x86_nops[ASM_NOP_MAX+1] =
+const unsigned char *__safec_nullable const x86_nops[ASM_NOP_MAX+1] =
 {
 	NULL,
 	x86nops,
@@ -466,12 +466,16 @@ static void add_nop(u8 *__safec_counted_by(len) buf, unsigned int len)
 		return;
 
 	if (len <= ASM_NOP_MAX) {
+		const unsigned char *__safec_nullable nop_bytes = x86_nops[len];
+
+		if (unlikely(!nop_bytes))
+			return;
 #ifdef __SAFE_C__
 		const void *__bidi_indexable nop =
-			alt_forge_const_bytes(x86_nops[len], len);
+			alt_forge_const_bytes(nop_bytes, len);
 		memcpy(buf, nop, len);
 #else
-		memcpy(buf, x86_nops[len], len);
+		memcpy(buf, nop_bytes, len);
 #endif
 		return;
 	}
@@ -686,9 +690,14 @@ void text_poke_apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen
 DEFINE_ASM_FUNC(nop_func, "", .entry.text);
 EXPORT_SYMBOL_GPL(nop_func);
 
-__unsafe noinstr void BUG_func(void)
+__unsafe static __always_inline void __safec_bug_func_body(void)
 {
 	BUG();
+}
+
+noinstr void BUG_func(void)
+{
+	__safec_bug_func_body();
 }
 EXPORT_SYMBOL(BUG_func);
 
@@ -2452,7 +2461,7 @@ void __init_or_module apply_fineibt(s32 *__safec_nullable __safec_bidi_indexable
 
 extern void int3_selftest_asm(unsigned int *ptr);
 
-asm (
+__unsafe asm (
 "	.pushsection	.init.text, \"ax\", @progbits\n"
 "	.type		int3_selftest_asm, @function\n"
 "int3_selftest_asm:\n"
@@ -2470,7 +2479,7 @@ asm (
 
 extern void int3_selftest_callee(unsigned int *ptr);
 
-asm (
+__unsafe asm (
 "	.pushsection	.init.text, \"ax\", @progbits\n"
 "	.type		int3_selftest_callee, @function\n"
 "int3_selftest_callee:\n"
@@ -2745,7 +2754,7 @@ struct safec_text_poke_mm_box {
 	struct mm_struct *_Unchecked __safec_nullable ptr;
 };
 __unsafe __ro_after_init struct safec_text_poke_mm_box __safec_text_poke_mm_box;
-__asm__(".globl text_poke_mm\n\t.set text_poke_mm, __safec_text_poke_mm_box");
+__unsafe __asm__(".globl text_poke_mm\n\t.set text_poke_mm, __safec_text_poke_mm_box");
 #else
 __ro_after_init struct mm_struct *__safec_nullable text_poke_mm;
 #endif
@@ -3573,12 +3582,15 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 		case 2: /* NOP2 -- emulate as JMP8+0 */
 		case 5: /* NOP5 -- emulate as JMP32+0 */
 		{
+			const unsigned char *__safec_nullable nop_bytes = x86_nops[len];
 			int cmp_ret;
 
+			if (unlikely(!nop_bytes))
+				__safec_bug();
 			if (emulate)
-				cmp_ret = alt_memcmp_raw(emulate, x86_nops[len], len);
+				cmp_ret = alt_memcmp_raw(emulate, nop_bytes, len);
 			else
-				cmp_ret = alt_memcmp_raw(opcode, x86_nops[len], len);
+				cmp_ret = alt_memcmp_raw(opcode, nop_bytes, len);
 			__safec_bug_on(cmp_ret);
 			text_poke_array.vec[idx].opcode = (len == 2) ? JMP8_INSN_OPCODE : JMP32_INSN_OPCODE;
 			text_poke_array.vec[idx].disp = 0;

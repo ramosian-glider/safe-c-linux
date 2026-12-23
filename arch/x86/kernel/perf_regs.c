@@ -339,8 +339,6 @@ u64 perf_reg_abi(struct task_struct *task)
 static DEFINE_PER_CPU(struct pt_regs, nmi_user_regs);
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void
 __safec_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
 {
@@ -388,7 +386,6 @@ __safec_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
 
 	regs_user->regs = regs_user_copy;
 }
-#pragma clang diagnostic pop
 
 void perf_get_regs_user(struct perf_regs *regs_user,
 			struct pt_regs *regs)

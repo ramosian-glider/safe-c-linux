@@ -256,9 +256,22 @@ proc_setattr_copy(struct inode *inode, struct iattr *iattr)
 }
 
 __unsafe static __always_inline void
-proc_generic_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+proc_generic_fillattr(u32 request_mask, const struct inode *inode, struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
+}
+
+__unsafe static __always_inline void
+proc_set_nlink_const(const struct inode *inode, nlink_t nlink)
+{
+	set_nlink((struct inode *)inode, nlink);
+}
+
+__unsafe static __always_inline struct proc_dir_entry *__safec_nullable
+proc_pde_subdir_find_str(const struct proc_dir_entry *resolved,
+			 const char *__null_terminated fn, unsigned int len)
+{
+	return pde_subdir_find((struct proc_dir_entry *)resolved, fn, len);
 }
 
 static int proc_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
@@ -272,10 +285,12 @@ static int proc_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 	if (error)
 		return error;
 
-	proc_setattr_copy(inode, iattr);
+	proc_setattr_copy(proc_dentry_inode(dentry), iattr);
 
-	proc_set_user(de, inode->i_uid, inode->i_gid);
-	de->mode = inode->i_mode;
+	de = proc_inode_pde(proc_dentry_inode(dentry));
+	proc_set_user(de, proc_dentry_inode(dentry)->i_uid,
+		      proc_dentry_inode(dentry)->i_gid);
+	de->mode = proc_dentry_inode(dentry)->i_mode;
 	return 0;
 }
 
@@ -294,7 +309,7 @@ static int proc_getattr(const struct mnt_idmap *idmap,
 	if (de) {
 		nlink_t nlink = READ_ONCE(de->nlink);
 		if (nlink > 0) {
-			set_nlink(inode, nlink);
+			proc_set_nlink_const(inode, nlink);
 		}
 	}
 
@@ -434,6 +449,27 @@ struct dentry *proc_lookup_de(struct inode *dir, struct dentry *dentry,
 	return proc_err_dentry(-ENOENT);
 }
 
+__unsafe static __always_inline struct dentry *
+proc_lookup_dir_de(struct inode *dir, struct dentry *dentry)
+{
+	return proc_lookup_de(dir, dentry, proc_inode_pde(dir));
+}
+
+__unsafe static __always_inline int
+proc_readdir_file_de(struct file *file, struct dir_context *ctx)
+{
+	return proc_readdir_de(file, ctx, proc_inode_pde(proc_file_inode(file)));
+}
+
+__unsafe static __always_inline struct proc_dir_entry *__safec_nullable
+proc_pde_next_and_put(struct proc_dir_entry *de)
+{
+	struct proc_dir_entry *__safec_nullable next = pde_subdir_next(de);
+
+	pde_put(de);
+	return next;
+}
+
 struct dentry *proc_lookup(struct inode *dir, struct dentry *dentry,
 		unsigned int flags)
 {
@@ -442,7 +478,7 @@ struct dentry *proc_lookup(struct inode *dir, struct dentry *dentry,
 	if (fs_info->pidonly == PROC_PIDONLY_ON)
 		return proc_err_dentry(-ENOENT);
 
-	return proc_lookup_de(dir, dentry, proc_inode_pde(dir));
+	return proc_lookup_dir_de(dir, dentry);
 }
 
 __unsafe static __always_inline bool
@@ -499,9 +535,7 @@ int proc_readdir_de(struct file *file, struct dir_context *ctx,
 		}
 		ctx->pos++;
 		read_lock(&proc_subdir_lock);
-		next = pde_subdir_next(de);
-		pde_put(de);
-		de = next;
+		de = proc_pde_next_and_put(de);
 	} while (de);
 	read_unlock(&proc_subdir_lock);
 	return 1;
@@ -515,7 +549,7 @@ int proc_readdir(struct file *file, struct dir_context *ctx)
 	if (fs_info->pidonly == PROC_PIDONLY_ON)
 		return 1;
 
-	return proc_readdir_de(file, ctx, proc_inode_pde(inode));
+	return proc_readdir_file_de(file, ctx);
 }
 
 /*
@@ -683,6 +717,14 @@ proc_init_new_pde(struct proc_dir_entry *ent, const struct proc_dir_entry *paren
 		pde_force_lookup(ent);
 }
 
+__unsafe static __always_inline void
+proc_init_pde_parent(struct proc_dir_entry *ent,
+		     const struct proc_dir_entry *resolved)
+{
+	proc_set_parent(ent, (struct proc_dir_entry *)resolved);
+	proc_init_new_pde(ent, (struct proc_dir_entry *)resolved);
+}
+
 __unsafe static __always_inline struct proc_dir_entry *
 proc_pde_parent_req(const struct proc_dir_entry *de)
 {
@@ -741,8 +783,7 @@ __proc_create(struct proc_dir_entry *__safec_nullable parent,
 	refcount_set(&ent->refcnt, 1);
 	spin_lock_init(&ent->pde_unload_lock);
 	INIT_LIST_HEAD(&ent->pde_openers);
-	proc_set_parent(ent, resolved);
-	proc_init_new_pde(ent, resolved);
+	proc_init_pde_parent(ent, resolved);
 
 	return ent;
 }
@@ -1040,6 +1081,12 @@ static void pde_erase(struct proc_dir_entry *pde, struct proc_dir_entry *parent)
 		parent->nlink--;
 }
 
+__unsafe static __always_inline void
+proc_pde_erase_parent(const struct proc_dir_entry *de)
+{
+	pde_erase((struct proc_dir_entry *)de, de->parent);
+}
+
 static __always_inline void
 proc_warn_perm_pde(const struct proc_dir_entry *de)
 {
@@ -1075,77 +1122,23 @@ proc_pde_parent(const struct proc_dir_entry *de)
 	return de->parent;
 }
 
-/*
- * Remove a /proc entry and free it if it's not currently in use.
- */
-void remove_proc_entry(const char *name, struct proc_dir_entry *__safec_nullable parent)
+__unsafe static __always_inline void
+proc_entry_rundown_and_put(const struct proc_dir_entry *de_const)
 {
-	struct proc_dir_entry *resolved;
-	struct proc_dir_entry *__safec_nullable de = NULL;
-	const char *__null_terminated fn;
-	unsigned int len;
-
-	write_lock(&proc_subdir_lock);
-	resolved = __xlate_proc_parent(name, parent);
-	if (IS_ERR(resolved)) {
-		write_unlock(&proc_subdir_lock);
-		return;
-	}
-	fn = proc_last_component(name);
-	len = strlen(fn);
-
-	de = pde_subdir_find(resolved, fn, len);
-	if (de) {
-		if (unlikely(proc_pde_is_permanent(de))) {
-			proc_warn_perm_pde(de);
-			de = NULL;
-		} else {
-			pde_erase(de, resolved);
-		}
-	}
-	write_unlock(&proc_subdir_lock);
-	if (!de) {
-		WARN(1, "name '%s'\n", name);
-		return;
-	}
+	struct proc_dir_entry *de = (struct proc_dir_entry *)de_const;
 
 	proc_entry_rundown(de);
-
 	proc_warn_nonempty_pde(de);
 	pde_put(de);
 }
-EXPORT_SYMBOL(remove_proc_entry);
 
-int remove_proc_subtree(const char *name, struct proc_dir_entry *__safec_nullable parent)
+__unsafe static __always_inline int
+proc_remove_subtree_walk(const struct proc_dir_entry *root_const)
 {
-	struct proc_dir_entry *resolved;
-	struct proc_dir_entry *__safec_nullable root = NULL;
-	struct proc_dir_entry *__safec_nullable cur, *__safec_nullable next_de;
-	const char *__null_terminated fn;
-	unsigned int len;
+	struct proc_dir_entry *root = (struct proc_dir_entry *)root_const;
+	struct proc_dir_entry *cur = root;
+	struct proc_dir_entry *__safec_nullable next_de;
 
-	write_lock(&proc_subdir_lock);
-	resolved = __xlate_proc_parent(name, parent);
-	if (IS_ERR(resolved)) {
-		write_unlock(&proc_subdir_lock);
-		return -ENOENT;
-	}
-	fn = proc_last_component(name);
-	len = strlen(fn);
-
-	root = pde_subdir_find(resolved, fn, len);
-	if (!root) {
-		write_unlock(&proc_subdir_lock);
-		return -ENOENT;
-	}
-	if (unlikely(proc_pde_is_permanent(root))) {
-		write_unlock(&proc_subdir_lock);
-		proc_warn_perm_pair(root);
-		return -EINVAL;
-	}
-	pde_erase(root, resolved);
-
-	cur = root;
 	while (cur) {
 		next_de = pde_subdir_first(cur);
 		if (next_de) {
@@ -1171,6 +1164,76 @@ int remove_proc_subtree(const char *name, struct proc_dir_entry *__safec_nullabl
 	}
 	pde_put(root);
 	return 0;
+}
+
+/*
+ * Remove a /proc entry and free it if it's not currently in use.
+ */
+void remove_proc_entry(const char *name, struct proc_dir_entry *__safec_nullable parent)
+{
+	struct proc_dir_entry *resolved;
+	struct proc_dir_entry *__safec_nullable de = NULL;
+	const char *__null_terminated fn;
+	unsigned int len;
+
+	write_lock(&proc_subdir_lock);
+	resolved = __xlate_proc_parent(name, parent);
+	if (IS_ERR(resolved)) {
+		write_unlock(&proc_subdir_lock);
+		return;
+	}
+	fn = proc_last_component(name);
+	len = strlen(fn);
+
+	de = proc_pde_subdir_find_str(resolved, fn, len);
+	if (de) {
+		if (unlikely(proc_pde_is_permanent(de))) {
+			proc_warn_perm_pde(de);
+			de = NULL;
+		} else {
+			proc_pde_erase_parent(de);
+		}
+	}
+	write_unlock(&proc_subdir_lock);
+	if (!de) {
+		WARN(1, "name '%s'\n", name);
+		return;
+	}
+
+	proc_entry_rundown_and_put(de);
+}
+EXPORT_SYMBOL(remove_proc_entry);
+
+int remove_proc_subtree(const char *name, struct proc_dir_entry *__safec_nullable parent)
+{
+	struct proc_dir_entry *resolved;
+	struct proc_dir_entry *__safec_nullable root = NULL;
+	struct proc_dir_entry *__safec_nullable cur, *__safec_nullable next_de;
+	const char *__null_terminated fn;
+	unsigned int len;
+
+	write_lock(&proc_subdir_lock);
+	resolved = __xlate_proc_parent(name, parent);
+	if (IS_ERR(resolved)) {
+		write_unlock(&proc_subdir_lock);
+		return -ENOENT;
+	}
+	fn = proc_last_component(name);
+	len = strlen(fn);
+
+	root = proc_pde_subdir_find_str(resolved, fn, len);
+	if (!root) {
+		write_unlock(&proc_subdir_lock);
+		return -ENOENT;
+	}
+	if (unlikely(proc_pde_is_permanent(root))) {
+		write_unlock(&proc_subdir_lock);
+		proc_warn_perm_pair(root);
+		return -EINVAL;
+	}
+	proc_pde_erase_parent(root);
+
+	return proc_remove_subtree_walk(root);
 }
 EXPORT_SYMBOL(remove_proc_subtree);
 
@@ -1225,10 +1288,9 @@ __unsafe static __always_inline void proc_free_buf(char *_Owned buf)
 }
 
 __unsafe static __always_inline int
-proc_pde_call_write(struct proc_dir_entry *pde, struct file *f,
-		    char *buf, size_t size)
+proc_pde_call_write(struct file *f, char *buf, size_t size)
 {
-	return pde->write(f, buf, size);
+	return proc_inode_pde(proc_file_inode(f))->write(f, buf, size);
 }
 
 /*
@@ -1250,7 +1312,7 @@ ssize_t proc_simple_write(struct file *f, const char __user *ubuf, size_t size,
 	buf = proc_memdup_user_nul(ubuf, size, &ret);
 	if (!buf)
 		return ret;
-	ret = proc_pde_call_write(pde, f, buf, size);
+	ret = proc_pde_call_write(f, buf, size);
 	proc_free_buf(buf);
 	return ret == 0 ? size : ret;
 }

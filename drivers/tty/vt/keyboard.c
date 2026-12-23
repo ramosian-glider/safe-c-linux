@@ -1627,6 +1627,12 @@ static void kbd_rawcode(unsigned char data)
 		put_queue(vc, data);
 }
 
+__unsafe static __always_inline struct tty_struct *__safec_nullable
+kbd_vc_tty_get(struct vc_data *vc)
+{
+	return tty_port_tty_get(&vc->port);
+}
+
 static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 {
 	struct vc_data *__safec_nullable vc = kbd_vc_at(fg_console);
@@ -1649,7 +1655,7 @@ static void kbd_keycode(unsigned int keycode, int down, bool hw_raw)
 
 	__unsafe { param.vc = vc; }
 
-	tty = tty_port_tty_get(&vc->port);
+	tty = kbd_vc_tty_get(vc);
 
 	if (tty) {
 		/* No driver data? Strange. Okay we fix it then. */

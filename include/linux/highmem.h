@@ -212,7 +212,7 @@ static inline void invalidate_kernel_vmap_range(void *vaddr, int size)
  * our only caller is the generic clear_user_highpage(), not defining
  * is not much of a loss.
  */
-static inline void clear_user_page(void *addr, unsigned long vaddr, struct page *page)
+static inline void clear_user_page(void *addr, unsigned long vaddr, const struct page *page)
 {
 	clear_page(addr);
 }
@@ -232,7 +232,7 @@ static inline void clear_user_page(void *addr, unsigned long vaddr, struct page 
  * otherwise, we can safely use clear_pages().
  */
 static inline void clear_user_pages(void *addr, unsigned long vaddr,
-		struct page *page, unsigned int npages)
+		const struct page *page, unsigned int npages)
 {
 
 #ifdef clear_user_page
@@ -815,8 +815,6 @@ static inline void memcpy_to_folio(struct folio *folio, size_t offset,
  * Return: An address which can be passed to kunmap_local().
  */
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline __must_check void *folio_zero_tail(struct folio *folio,
 		size_t offset, void *kaddr)
 {
@@ -843,7 +841,6 @@ __unsafe static inline __must_check void *folio_zero_tail(struct folio *folio,
 
 	return __unsafe_forge_single(void *, __kaddr);
 }
-#pragma clang diagnostic pop
 #else
 static inline __must_check void *folio_zero_tail(struct folio *folio,
 		size_t offset, void *kaddr)

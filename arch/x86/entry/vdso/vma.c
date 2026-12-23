@@ -48,7 +48,7 @@ static inline int vdso_do_munmap(struct mm_struct *mm, unsigned long start,
 	}
 }
 
-__unsafe static __init void __safec_init_vdso_image_alt(const struct vdso_image *image)
+__unsafe static __always_inline void __safec_init_vdso_image_alt(const struct vdso_image *image)
 {
 	BUG_ON(image->size % PAGE_SIZE != 0);
 	apply_alternatives((struct alt_instr *)(image->data + image->alt),
@@ -446,7 +446,7 @@ bool arch_syscall_is_vdso_sigreturn(struct pt_regs *regs)
 
 #ifdef CONFIG_X86_64
 #ifdef __SAFE_C__
-__unsafe static __init unsigned long __safec_vdso_strtoul(char *s)
+__unsafe static __always_inline unsigned long __safec_vdso_strtoul(char *s)
 {
 	return simple_strtoul(__unsafe_forge_null_terminated(const char *, s),
 			      NULL, 0);

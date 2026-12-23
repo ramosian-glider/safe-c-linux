@@ -63,11 +63,7 @@ static __always_inline void *__safec_compressed_va(unsigned long x)
 #endif
 
 /* boot/compressed/vmlinux start and end markers */
-#ifdef __SAFE_C__
-extern char _head[1], _end[1];
-#else
 extern char _head[], _end[];
-#endif
 
 /* misc.c */
 extern memptr free_mem_ptr;
@@ -143,11 +139,7 @@ bool has_cpuflag(int flag);
 extern int set_page_decrypted(unsigned long address);
 extern int set_page_encrypted(unsigned long address);
 extern int set_page_non_present(unsigned long address);
-#ifdef __SAFE_C__
-extern unsigned char _pgtable[1];
-#else
 extern unsigned char _pgtable[];
-#endif
 #endif
 
 #ifdef CONFIG_EARLY_PRINTK

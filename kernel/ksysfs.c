@@ -212,9 +212,9 @@ struct safec_kernel_kobj_box {
 	struct kobject *_Unchecked __safec_nullable ptr;
 };
 __unsafe struct safec_kernel_kobj_box __safec_kernel_kobj_box;
-__asm__(".globl kernel_kobj\n\t.set kernel_kobj, __safec_kernel_kobj_box");
+__unsafe __asm__(".globl kernel_kobj\n\t.set kernel_kobj, __safec_kernel_kobj_box");
 __ADDRESSABLE(__safec_kernel_kobj_box)
-asm(__stringify(___EXPORT_SYMBOL(kernel_kobj, "GPL", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(kernel_kobj, "GPL", "")));
 
 __unsafe static __always_inline struct kobject *__safec_nullable
 ksysfs_kobj_set(struct kobject *__safec_nullable k)
@@ -231,7 +231,7 @@ EXPORT_SYMBOL_GPL(kernel_kobj);
 #endif
 
 static const struct {
-	struct attribute *_Unchecked attrs[10];
+	struct attribute *_Unchecked __safec_nullable attrs[10];
 } kernel_attrs_box = {
 	{
 		&fscaps_attr.attr,

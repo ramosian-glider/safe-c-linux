@@ -80,8 +80,6 @@ static inline u64 u64_stats_read(const u64_stats_t *p)
 }
 
 #ifdef __SAFE_C__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void __u64_stats_copy_unsafe(
 		void *__sized_by(len) dst, const void *__sized_by(len) src,
 		size_t len)
@@ -94,7 +92,6 @@ __unsafe static __always_inline void __u64_stats_copy_unsafe(
 	for (size_t i = 0; i < len / sizeof(u64_stats_t); i++)
 		__dst[i] = local64_read(&__src[i]);
 }
-#pragma clang diagnostic pop
 
 static inline void *__sized_by(len) u64_stats_copy(void *__sized_by(len) dst,
 						    const void *__sized_by(len) src,

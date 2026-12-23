@@ -4814,6 +4814,62 @@ static __always_inline void unaccount_slab(struct slab *slab, int order,
 			    -(PAGE_SIZE << order));
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__slub_setup_slab_debug_wrap(struct kmem_cache *s, struct slab *slab)
+{
+	setup_slab_debug(s, slab, slab_address(slab));
+}
+
+static void remove_partial(struct kmem_cache_node *n, struct slab *slab);
+static void add_full(struct kmem_cache *s, struct kmem_cache_node *n,
+		     struct slab *slab);
+
+__unsafe static __always_inline void *__single __safec_nullable
+__slub_pop_and_debug_processing(struct kmem_cache *s,
+				struct kmem_cache_node *n, struct slab *slab,
+				int orig_size)
+{
+	void *__single object = __slab_freelist(slab);
+
+	__slab_set_freelist(slab, get_freepointer(s, object));
+	__slab_add_inuse(slab, 1);
+
+	if (!alloc_debug_processing(s, slab, object, orig_size)) {
+		remove_partial(n, slab);
+		return NULL;
+	}
+	if (__slab_inuse(slab) == __slab_objects(slab)) {
+		remove_partial(n, slab);
+		add_full(s, n, slab);
+	}
+	return __slub_reborrow_obj(s, object);
+}
+
+__unsafe static __always_inline void
+__slub_free_one(void *x, unsigned long addr);
+__unsafe static __always_inline void
+__slub_slab_free_wrap(struct kmem_cache *s, void *x, unsigned long addr);
+
+__unsafe static __always_inline void
+__slub_free_hooks_nolock(void *x)
+{
+	struct slab *slab = virt_to_slab(x);
+	struct kmem_cache *s = __slab_cache(slab);
+	__slub_slot_t slot = __slub_slot_init(x);
+
+	memcg_slab_free_hook(s, slab, &slot, 1);
+	alloc_tagging_slab_free_hook(s, slab, &slot, 1);
+}
+#else
+#define __slub_setup_slab_debug_wrap(s, slab) \
+	setup_slab_debug((s), (slab), slab_address(slab))
+#define __slub_free_one(x, addr) \
+	__slab_free(__slab_cache(virt_to_slab(x)), virt_to_slab(x), (x), (x), 1, (addr))
+#define __slub_slab_free_wrap(s, x, addr) \
+	slab_free((s), virt_to_slab(x), (x), (addr))
+#endif
+
 /* Allocate and initialize a slab without building its freelist. */
 static struct slab *__safec_nullable
 allocate_slab(int *tok, struct kmem_cache *s, gfp_t flags, unsigned int alloc_flags,
@@ -4866,7 +4922,7 @@ allocate_slab(int *tok, struct kmem_cache *s, gfp_t flags, unsigned int alloc_fl
 
 	start = slab_address(slab);
 
-	setup_slab_debug(s, slab, start);
+	__slub_setup_slab_debug_wrap(s, slab);
 	init_slab_obj_exts(slab);
 	/*
 	 * Poison the slab before initializing the slabobj_ext array
@@ -4898,10 +4954,12 @@ static void __free_slab(struct kmem_cache *s, struct slab *slab, bool allow_spin
 	int pages = 1 << order;
 
 	__slab_clear_pfmemalloc(slab);
+	page = __slub_slab_page(slab);
 	__slub_clear_page_mapping(page);
 	__ClearPageSlab(page);
 	mm_account_reclaimed_pages(pages);
 	unaccount_slab(slab, order, s, allow_spin);
+	page = __slub_slab_page(slab);
 	if (allow_spin)
 		free_frozen_pages(page, order);
 	else
@@ -5044,6 +5102,9 @@ alloc_single_from_partial(struct kmem_cache *s, struct kmem_cache_node *n,
 	object = __slab_freelist(slab);
 	if (unlikely(!object))
 		return NULL;
+#ifdef __SAFE_C__
+	return __slub_pop_and_debug_processing(s, n, slab, orig_size);
+#else
 	__slab_set_freelist(slab, get_freepointer(s, object));
 	__slab_add_inuse(slab, 1);
 
@@ -5051,6 +5112,7 @@ alloc_single_from_partial(struct kmem_cache *s, struct kmem_cache_node *n,
 		remove_partial(n, slab);
 		return NULL;
 	}
+#endif
 
 	if (__slab_inuse(slab) == __slab_objects(slab)) {
 		remove_partial(n, slab);
@@ -7443,6 +7505,7 @@ static noinline void free_to_partial_list(
 	int __node_tok = 0;
 	struct kmem_cache_node *n = __slub_get_node_tok(&__node_tok, s, __slub_slab_nid(slab));
 	struct slab *__safec_nullable slab_free = NULL;
+	bool do_free = false;
 	int cnt = bulk_cnt;
 	unsigned long flags;
 	depot_stack_handle_t handle = 0;
@@ -7460,8 +7523,10 @@ static noinline void free_to_partial_list(
 		void *__slub_single __safec_nullable prior = __slab_freelist(slab);
 
 		/* Perform the actual freeing while we still hold the locks */
-		__slab_add_inuse(slab, -cnt);
+		bool had_prior = !!prior;
+
 		set_freepointer(s, tail, prior);
+		__slab_add_inuse(slab, -cnt);
 		__slab_set_freelist(slab, head);
 
 		/*
@@ -7471,33 +7536,34 @@ static noinline void free_to_partial_list(
 		 */
 		if (__slab_inuse(slab) == 0 && n->nr_partial >= s->min_partial)
 			slab_free = slab;
+		do_free = !!slab_free;
 
-		if (!prior) {
+		if (!had_prior) {
 			/* was on full list */
 			remove_full(s, n, slab);
-			if (!slab_free) {
+			if (!do_free) {
 				add_partial(n, slab, ADD_TO_TAIL);
 				stat(s, FREE_ADD_PARTIAL);
 			}
-		} else if (slab_free) {
+		} else if (do_free) {
 			remove_partial(n, slab);
 			stat(s, FREE_REMOVE_PARTIAL);
 		}
 	}
 
-	if (slab_free) {
+	if (do_free) {
 		/*
 		 * Update the counters while still holding n->list_lock to
 		 * prevent spurious validation warnings
 		 */
-		dec_slabs_node(s, __slub_slab_nid(slab_free), __slab_objects(slab_free));
+		dec_slabs_node(s, __slub_slab_nid(slab), __slab_objects(slab));
 	}
 
 	spin_unlock_irqrestore(&n->list_lock, flags);
 
-	if (slab_free) {
+	if (do_free) {
 		stat(s, FREE_SLAB);
-		free_slab(s, slab_free);
+		free_slab(s, slab);
 	}
 }
 
@@ -7545,6 +7611,19 @@ static bool __slab_try_return_freelist(struct kmem_cache *s,
  * lock and free the item. If there is no additional partial slab
  * handling required then we can return immediately.
  */
+#ifdef __SAFE_C__
+static void __slab_free(struct kmem_cache *s, struct slab *slab,
+			void *head, void *tail, int cnt,
+			unsigned long addr);
+__unsafe static __always_inline void
+__slub_free_one(void *x, unsigned long addr)
+{
+	struct slab *slab = virt_to_slab(x);
+
+	__slab_free(__slab_cache(slab), slab, x, x, 1, addr);
+}
+#endif
+
 static void __slab_free(struct kmem_cache *s, struct slab *slab,
 			void *head, void *tail, int cnt,
 			unsigned long addr)
@@ -8334,7 +8413,7 @@ static void deferred_percpu_work_fn(struct irq_work *work)
 		 */
 		set_freepointer(s, x, NULL);
 
-		__slab_free(s, slab, x, x, 1, __slub_this_ip());
+		__slub_free_one(x, __slub_this_ip());
 		stat(s, FREE_SLOWPATH);
 	}
 
@@ -8386,6 +8465,16 @@ void deferred_work_barrier(void)
 	for_each_possible_cpu(cpu)
 		irq_work_sync(__slub_dpw_work_percpu(cpu));
 }
+
+#ifdef __SAFE_C__
+static __fastpath_inline void slab_free(struct kmem_cache *s, struct slab *slab,
+					void *object, unsigned long addr);
+__unsafe static __always_inline void
+__slub_slab_free_wrap(struct kmem_cache *s, void *x, unsigned long addr)
+{
+	slab_free(s, virt_to_slab(x), x, addr);
+}
+#endif
 
 static __fastpath_inline
 void slab_free(struct kmem_cache *s, struct slab *slab, void *object,
@@ -8534,7 +8623,7 @@ void kmem_cache_free(struct kmem_cache *s, void *x)
 		return;
 
 	trace_kmem_cache_free(__slub_ret_ip(), x, s);
-	slab_free(s, slab, x, __slub_ret_ip());
+	__slub_slab_free_wrap(s, x, __slub_ret_ip());
 }
 EXPORT_SYMBOL(kmem_cache_free);
 
@@ -8703,7 +8792,7 @@ void kfree(const void *__safec_nullable object)
 	}
 
 	s = __slab_cache(slab);
-	slab_free(s, slab, x, __slub_ret_ip());
+	__slub_slab_free_wrap(s, x, __slub_ret_ip());
 }
 EXPORT_SYMBOL(kfree);
 
@@ -8716,7 +8805,9 @@ EXPORT_SYMBOL(kfree);
  * will miss kmemleak/kfence book keeping and will cause false positives.
  * large_kmalloc is not supported either.
  */
-void kfree_nolock(const void *__safec_nullable object)
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__slub_kfree_nolock_impl(const void *__safec_nullable object)
 {
 	struct slab *__slub_single __safec_nullable slab;
 	struct kmem_cache *s;
@@ -8728,7 +8819,40 @@ void kfree_nolock(const void *__safec_nullable object)
 		return;
 
 	x = __slub_unconst_obj(object);
-	slab = virt_to_slab(object);
+	slab = virt_to_slab(x);
+	if (unlikely(!slab)) {
+		WARN_ONCE(1, "large_kmalloc is not supported by kfree_nolock()");
+		return;
+	}
+
+	s = __slab_cache(slab);
+	__slub_free_hooks_nolock(x);
+	if (kasan_slab_pre_free(s, x, false))
+		return;
+	kasan_slab_free(s, x, false, false, /* skip quarantine */true);
+	if (likely(can_free_to_pcs(slab)) && likely(free_to_pcs(s, x, false)))
+		return;
+	defer_free(s, x);
+}
+#endif
+
+void kfree_nolock(const void *__safec_nullable object)
+{
+#ifdef __SAFE_C__
+	__slub_kfree_nolock_impl(object);
+}
+#else
+	struct slab *__slub_single __safec_nullable slab;
+	struct kmem_cache *s;
+	void *__slub_single x;
+
+	if (unlikely(!object))
+		return;
+	if (unlikely(__slub_zero_or_null(object)))
+		return;
+
+	x = __slub_unconst_obj(object);
+	slab = virt_to_slab(x);
 	if (unlikely(!slab)) {
 		WARN_ONCE(1, "large_kmalloc is not supported by kfree_nolock()");
 		return;
@@ -8736,12 +8860,16 @@ void kfree_nolock(const void *__safec_nullable object)
 
 	s = __slab_cache(slab);
 
+#ifdef __SAFE_C__
+	__slub_free_hooks_nolock(x);
+#else
 	{
 		__slub_slot_t slot = __slub_slot_init(x);
 
 		memcg_slab_free_hook(s, slab, &slot, 1);
 		alloc_tagging_slab_free_hook(s, slab, &slot, 1);
 	}
+#endif
 	/*
 	 * Unlike slab_free() do NOT call the following:
 	 * kmemleak_free_recursive(x, s->flags);
@@ -8780,6 +8908,7 @@ void kfree_nolock(const void *__safec_nullable object)
 	 */
 	defer_free(s, x);
 }
+#endif
 EXPORT_SYMBOL_GPL(kfree_nolock);
 
 #ifdef __SAFE_C__

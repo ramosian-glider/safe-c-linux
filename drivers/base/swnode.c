@@ -1665,10 +1665,15 @@ __unsafe void software_node_notify_remove(struct device *dev)
 	}
 }
 
-__unsafe void __init software_node_init(void)
+__unsafe static __always_inline void __safec_software_node_init_impl(void)
 {
 	swnode_kset = kset_create_and_add("software_nodes", NULL,
 					  kernel_kobj);
 	if (!swnode_kset)
 		pr_err("failed to register software nodes\n");
+}
+
+void __init software_node_init(void)
+{
+	__safec_software_node_init_impl();
 }

@@ -260,6 +260,16 @@ static unsigned char mincore_page(struct address_space *mapping, pgoff_t index)
 	return present;
 }
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline unsigned char
+__mincore_vma_page(const struct vm_area_struct *vma, pgoff_t pgoff)
+{
+	struct address_space *mapping = __mincore_vma_mapping(vma);
+
+	return mapping ? mincore_page(mapping, pgoff) : 0;
+}
+#endif
+
 static int __mincore_unmapped_range(unsigned long addr, unsigned long end,
 				const struct vm_area_struct *vma, unsigned char *vec)
 {
@@ -274,15 +284,11 @@ static int __mincore_unmapped_range(unsigned long addr, unsigned long end,
 
 	if (vma->vm_file) {
 		pgoff_t pgoff;
-#ifdef __SAFE_C__
-		struct address_space *mapping;
-		__unsafe { mapping = __mincore_vma_mapping(vma); }
-#endif
 
 		pgoff = linear_page_index(vma, addr);
 		for (i = 0; i < nr; i++, pgoff++)
 #ifdef __SAFE_C__
-			v[i] = mapping ? mincore_page(mapping, pgoff) : 0;
+			v[i] = __mincore_vma_page(vma, pgoff);
 #else
 			v[i] = mincore_page(vma->vm_file->f_mapping, pgoff);
 #endif

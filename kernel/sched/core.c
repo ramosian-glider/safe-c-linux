@@ -694,6 +694,12 @@ int task_llc(const struct task_struct *p)
  *
  */
 
+__unsafe static __always_inline bool safec_rq_lock_eq(const struct rq *rq,
+						      const raw_spinlock_t *lock)
+{
+	return lock == __rq_lockp((struct rq *)rq);
+}
+
 void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
 	__context_unsafe()
 {
@@ -711,7 +717,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
 	for (;;) {
 		lock = __rq_lockp(rq);
 		raw_spin_lock_nested(lock, subclass);
-		if (likely(lock == __rq_lockp(rq))) {
+		if (likely(safec_rq_lock_eq(rq, lock))) {
 			/* preempt_count *MUST* be > 1 */
 			preempt_enable_no_resched();
 			return;
@@ -737,7 +743,7 @@ bool raw_spin_rq_trylock(struct rq *rq)
 	for (;;) {
 		lock = __rq_lockp(rq);
 		ret = raw_spin_trylock(lock);
-		if (!ret || (likely(lock == __rq_lockp(rq)))) {
+		if (!ret || (likely(safec_rq_lock_eq(rq, lock)))) {
 			safec_preempt_enable();
 			return ret;
 		}
@@ -1207,22 +1213,27 @@ static void __resched_curr(struct rq *rq, int tif)
 {
 	struct task_struct *curr = safec_rq_curr(rq);
 	struct thread_info *cti = task_thread_info(curr);
+	bool is_idle = is_idle_task(curr);
 	bool need_ipi;
 	int cpu;
 
 	lockdep_assert_rq_held(rq);
+	curr = safec_rq_curr(rq);
+	cti = task_thread_info(curr);
 
 	/*
 	 * Always immediately preempt the idle task; no point in delaying doing
 	 * actual work.
 	 */
-	if (is_idle_task(curr) && tif == TIF_NEED_RESCHED_LAZY)
+	if (is_idle && tif == TIF_NEED_RESCHED_LAZY)
 		tif = TIF_NEED_RESCHED;
 
 	if (cti->flags & ((1 << tif) | _TIF_NEED_RESCHED))
 		return;
 
 	cpu = cpu_of(rq);
+	curr = safec_rq_curr(rq);
+	cti = task_thread_info(curr);
 
 	if (cpu == smp_processor_id()) {
 		set_ti_thread_flag(cti, tif);
@@ -2345,6 +2356,7 @@ void wakeup_preempt(struct rq *rq, struct task_struct *p, int flags)
 	 * A queue event has occurred, and we're going to schedule.  In
 	 * this case, we can save a useless back to back clock update.
 	 */
+	donor = safec_rq_donor(rq);
 	if (task_on_rq_queued(donor) && test_tsk_need_resched(safec_rq_curr(rq)))
 		rq_clock_skip_update(rq);
 }
@@ -5657,6 +5669,19 @@ struct balance_callback balance_push_callback = {
 	.func = balance_push,
 };
 
+__unsafe static __always_inline struct balance_callback *__safec_nullable
+safec_take_balance_callbacks(struct rq *rq, bool split)
+{
+	struct balance_callback *__safec_nullable head = safec_rq_balance_callback(rq);
+
+	if (likely(!head))
+		return NULL;
+	if (split && head == &balance_push_callback)
+		return NULL;
+	safec_rq_set_balance_callback(rq, NULL);
+	return head;
+}
+
 static inline struct balance_callback *__safec_nullable
 __splice_balance_callbacks(struct rq *rq, bool split)
 {
@@ -5674,12 +5699,7 @@ __splice_balance_callbacks(struct rq *rq, bool split)
 	 * In that case it would be possible for __schedule() to interleave
 	 * and observe the list empty.
 	 */
-	if (split && head == &balance_push_callback)
-		head = NULL;
-	else
-		safec_rq_set_balance_callback(rq, NULL);
-
-	return head;
+	return safec_take_balance_callbacks(rq, split);
 }
 
 __unsafe static inline void safec_do_spliced_balance_callbacks(struct rq *rq)
@@ -6739,6 +6759,7 @@ __pick_next_task(struct rq *rq, struct rq_flags *rf)
 {
 	const struct sched_class *class;
 	struct task_struct *p;
+	int cpu = cpu_of(rq);
 
 	rq->dl_server = NULL;
 
@@ -6764,7 +6785,7 @@ __pick_next_task(struct rq *rq, struct rq_flags *rf)
 		if (unlikely(!p))
 			goto restart;
 
-		safec_put_prev_set_next_donor(cpu_of(rq), p);
+		safec_put_prev_set_next_donor(cpu, p);
 		return p;
 	}
 
@@ -6776,7 +6797,7 @@ restart:
 		if (unlikely(safec_is_retry_task(p)))
 			goto restart;
 		if (p) {
-			safec_put_prev_set_next_donor(cpu_of(rq), p);
+			safec_put_prev_set_next_donor(cpu, p);
 			return p;
 		}
 	}
@@ -6811,6 +6832,7 @@ static inline struct task_struct *pick_task(struct rq *rq, struct rq_flags *rf)
 {
 	const struct sched_class *class;
 	struct task_struct *p;
+	int cpu = cpu_of(rq);
 
 	rq->dl_server = NULL;
 
@@ -9515,7 +9537,7 @@ int sched_cpu_dying(unsigned int cpu)
 }
 #endif /* CONFIG_HOTPLUG_CPU */
 
-__unsafe static __init void safec_move_init_to_housekeeping(void)
+__unsafe static __always_inline void safec_move_init_to_housekeeping(void)
 {
 	if (set_cpus_allowed_ptr(current, safec_housekeeping_domain_mask()) < 0)
 		safec_sched_bug();
@@ -9559,8 +9581,8 @@ early_initcall(migration_init);
 int in_sched_functions(unsigned long addr)
 {
 	return in_lock_functions(addr) ||
-		(addr >= (unsigned long)__sched_text_start
-		&& addr < (unsigned long)__sched_text_end);
+		(addr >= (unsigned long)&__sched_text_start
+		&& addr < (unsigned long)&__sched_text_end);
 }
 
 #ifdef CONFIG_CGROUP_SCHED
@@ -9575,7 +9597,7 @@ LIST_HEAD(task_groups);
 static struct kmem_cache *task_group_cache __ro_after_init;
 #endif
 
-__unsafe static __init void safec_sched_init_rq(struct rq *rq, int i)
+__unsafe static __always_inline void safec_sched_init_rq(struct rq *rq, int i)
 {
 		raw_spin_lock_init(&rq->__lock);
 		rq->nr_running = 0;
@@ -9673,7 +9695,7 @@ __unsafe static __init void safec_sched_init_rq(struct rq *rq, int i)
 		zalloc_cpumask_var_node(&rq->scratch_mask, GFP_KERNEL, cpu_to_node(i));
 }
 
-__unsafe static __init void safec_sched_init_boot_idle(void)
+__unsafe static __always_inline void safec_sched_init_boot_idle(void)
 {
 	set_load_weight(&init_task, false);
 	init_task.se.slice = sysctl_sched_base_slice;

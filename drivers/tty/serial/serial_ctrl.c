@@ -53,14 +53,24 @@ __unsafe static struct device_driver serial_ctrl_driver = {
 	.remove = serial_ctrl_remove,
 };
 
-int serial_base_ctrl_init(void)
+__unsafe static __always_inline int serial_ctrl_register(void)
 {
 	return serial_base_driver_register(&serial_ctrl_driver);
 }
 
-void serial_base_ctrl_exit(void)
+__unsafe static __always_inline void serial_ctrl_unregister(void)
 {
 	serial_base_driver_unregister(&serial_ctrl_driver);
+}
+
+int serial_base_ctrl_init(void)
+{
+	return serial_ctrl_register();
+}
+
+void serial_base_ctrl_exit(void)
+{
+	serial_ctrl_unregister();
 }
 
 MODULE_AUTHOR("Tony Lindgren <tony@atomide.com>");

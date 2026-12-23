@@ -2006,7 +2006,7 @@ static void __init early_identify_cpu(struct cpuinfo_x86 *c)
 	mca_bsp_init(c);
 }
 
-__unsafe static void __init common_init_cpu_devs(void)
+__unsafe static __always_inline void __safec_common_init_cpu_devs(void)
 {
 	const struct cpu_dev *const *__safec_bidi_indexable cdev;
 	const struct cpu_dev *const *__safec_bidi_indexable cdev_end;
@@ -2025,6 +2025,11 @@ __unsafe static void __init common_init_cpu_devs(void)
 		cpu_devs[count] = cpudev;
 		count++;
 	}
+}
+
+static void __init common_init_cpu_devs(void)
+{
+	__safec_common_init_cpu_devs();
 }
 
 void __init init_cpu_devs(void)
@@ -2392,10 +2397,10 @@ struct safec_current_task_box {
 };
 __unsafe DEFINE_PER_CPU_CACHE_HOT(struct safec_current_task_box,
 				  __safec_current_task_box) = { &init_task };
-__asm__(".globl current_task\n\t.set current_task, __safec_current_task_box");
+__unsafe __asm__(".globl current_task\n\t.set current_task, __safec_current_task_box");
 __ADDRESSABLE(__safec_current_task_box)
-asm(__stringify(___EXPORT_SYMBOL(current_task, "", "")));
-asm(__stringify(___EXPORT_SYMBOL(const_current_task, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(current_task, "", "")));
+__unsafe asm(__stringify(___EXPORT_SYMBOL(const_current_task, "", "")));
 #else
 DEFINE_PER_CPU_CACHE_HOT(struct task_struct *, current_task) = &init_task;
 EXPORT_PER_CPU_SYMBOL(current_task);

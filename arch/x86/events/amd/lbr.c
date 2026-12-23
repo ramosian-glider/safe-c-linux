@@ -299,12 +299,14 @@ static const int lbr_select_map[PERF_SAMPLE_BRANCH_MAX_SHIFT] = {
 
 static int amd_pmu_lbr_setup_filter(struct perf_event *event)
 {
-	struct hw_perf_event_extra *reg = &event->hw.branch_reg;
+	struct hw_perf_event_extra *reg;
 	u64 br_type = event->attr.branch_sample_type;
 	u64 mask = 0, v;
 	int i;
 
 	int lbr_nr;
+
+	__unsafe { reg = &event->hw.branch_reg; }
 
 	/* No LBR support */
 	lbr_nr = x86_pmu.lbr_nr;

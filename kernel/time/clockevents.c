@@ -923,13 +923,18 @@ static struct tick_device *tick_get_tick_dev(struct device *dev)
 }
 #endif
 
-static __init int tick_broadcast_init_sysfs(void)
+__unsafe static __always_inline int __safec_tick_bc_init_sysfs_impl(void)
 {
 	int err = device_register(&tick_bc_dev);
 
 	if (!err)
 		err = device_create_file(&tick_bc_dev, &dev_attr_current_device);
 	return err;
+}
+
+static __init int tick_broadcast_init_sysfs(void)
+{
+	return __safec_tick_bc_init_sysfs_impl();
 }
 #else
 #ifdef __SAFE_C__
@@ -982,7 +987,7 @@ __unsafe static ssize_t __safec_unbind_device_locked(struct device *dev, const c
 	return ret;
 }
 
-__unsafe static int __init __safec_init_tick_percpu_dev(int cpu)
+__unsafe static __always_inline int __safec_init_tick_percpu_dev(int cpu)
 {
 	struct device *dev = &per_cpu(tick_percpu_dev, cpu);
 	int err;
@@ -997,7 +1002,7 @@ __unsafe static int __init __safec_init_tick_percpu_dev(int cpu)
 	return err;
 }
 
-__unsafe static int __init __safec_register_clockevents_subsys(void)
+__unsafe static __always_inline int __safec_register_clockevents_subsys(void)
 {
 	return subsys_system_register(&clockevents_subsys, NULL);
 }

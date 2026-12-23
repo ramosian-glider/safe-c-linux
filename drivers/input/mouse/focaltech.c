@@ -19,7 +19,7 @@
 #include "psmouse.h"
 #include "focaltech.h"
 
-static const char * const focaltech_pnp_ids[] = {
+static const char *__safec_nullable const focaltech_pnp_ids[] = {
 	"FLT0101",
 	"FLT0102",
 	"FLT0103",

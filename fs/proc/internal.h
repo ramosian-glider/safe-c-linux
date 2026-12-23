@@ -430,9 +430,9 @@ static inline struct proc_dir_entry *PDE(const struct inode *inode)
 	__unsafe { return PROC_I(inode)->pde; }
 }
 
-static inline struct pid *proc_pid(const struct inode *inode)
+static inline struct pid *__single proc_pid(const struct inode *inode)
 {
-	__unsafe { return PROC_I(inode)->pid; }
+	__unsafe { return __unsafe_forge_single(struct pid *, PROC_I(inode)->pid); }
 }
 
 static inline struct task_struct *get_proc_task(const struct inode *inode)

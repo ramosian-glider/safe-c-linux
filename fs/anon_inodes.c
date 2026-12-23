@@ -66,9 +66,9 @@ __safec_anon_path_dentry(const struct path *path)
 }
 
 __unsafe static __always_inline void
-__safec_anon_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+__safec_anon_fillattr(u32 request_mask, const struct inode *inode, struct kstat *stat)
 {
-	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
+	generic_fillattr(&nop_mnt_idmap, request_mask, (struct inode *)inode, stat);
 }
 
 __unsafe static __always_inline int
@@ -88,10 +88,10 @@ __safec_anon_init_security(struct inode *inode, const char *name,
 #endif
 }
 
-static __always_inline void
-__safec_anon_file_set_fmode(struct file *file, fmode_t f_mode)
+__unsafe static __always_inline void
+__safec_anon_file_set_fmode(const struct file *file, fmode_t f_mode)
 {
-	file->f_mode |= f_mode;
+	((struct file *)file)->f_mode |= f_mode;
 }
 
 __unsafe static __always_inline int
@@ -370,7 +370,7 @@ struct file *anon_inode_create_getfile(const char *name,
 }
 EXPORT_SYMBOL_GPL(anon_inode_create_getfile);
 
-static int __anon_inode_getfd(const char *name,
+__unsafe static int __anon_inode_getfd(const char *name,
 			      const struct file_operations *fops,
 			      void *priv, int flags,
 			      const struct inode *context_inode,
@@ -458,7 +458,7 @@ __safec_anon_init_set_inode(struct inode *_Static inode)
 	anon_inode_inode = inode;
 }
 
-static int __init anon_inode_init(void)
+__unsafe static __always_inline int __safec_anon_inode_init(void)
 {
 	struct vfsmount *mnt = kern_mount(&anon_inode_fs_type);
 	struct inode *inode;
@@ -475,6 +475,11 @@ static int __init anon_inode_init(void)
 	__safec_anon_init_set_inode(inode);
 
 	return 0;
+}
+
+static int __init anon_inode_init(void)
+{
+	return __safec_anon_inode_init();
 }
 
 fs_initcall(anon_inode_init);

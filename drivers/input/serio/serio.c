@@ -812,7 +812,7 @@ __unsafe static DEVICE_ATTR_RO(id);
 __unsafe static DEVICE_ATTR_RO(extra);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[5];
+	const struct attribute *_Unchecked __safec_nullable attrs[5];
 } serio_device_id_attrs_box = {
 	.attrs = {
 		&dev_attr_type.attr,
@@ -835,7 +835,7 @@ __unsafe static DEVICE_ATTR(bind_mode, S_IWUSR | S_IRUGO, serio_show_bind_mode, 
 __unsafe static DEVICE_ATTR_RO(firmware_id);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[6];
+	const struct attribute *_Unchecked __safec_nullable attrs[6];
 } serio_device_attrs_box = {
 	.attrs = {
 		&dev_attr_modalias.attr,
@@ -852,7 +852,7 @@ static const struct attribute_group serio_device_attr_group = {
 };
 
 __unsafe static struct {
-	const struct attribute_group *_Unchecked groups[3];
+	const struct attribute_group *_Unchecked __safec_nullable groups[3];
 } serio_device_attr_groups_box = {
 	.groups = {
 		&serio_id_attr_group,
@@ -1188,7 +1188,7 @@ static ssize_t bind_mode_store(struct device_driver *drv, const char *buf, size_
 __unsafe static DRIVER_ATTR_RW(bind_mode);
 
 static const struct {
-	const struct attribute *_Unchecked attrs[3];
+	const struct attribute *_Unchecked __safec_nullable attrs[3];
 } serio_driver_attrs_box = {
 	.attrs = {
 		&driver_attr_description.attr,
@@ -1199,7 +1199,7 @@ static const struct {
 static const struct attribute_group serio_driver_group = {
 	.attrs_const = serio_driver_attrs_box.attrs,
 };
-static const struct attribute_group *const serio_driver_groups[] = {
+static const struct attribute_group *__safec_nullable const serio_driver_groups[] = {
 	&serio_driver_group,
 	NULL,
 };

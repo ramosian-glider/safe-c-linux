@@ -63,6 +63,16 @@ __fadvise_file_mapping(const struct file *file)
 #pragma clang diagnostic pop
 #endif
 
+#ifdef __SAFE_C__
+__unsafe static __always_inline void
+__fadvise_force_readahead(struct file *file, pgoff_t start_index,
+			  unsigned long nrpages)
+{
+	force_page_cache_readahead(__fadvise_file_mapping(file), file,
+				   start_index, nrpages);
+}
+#endif
+
 int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 {
 	struct inode *inode;
@@ -90,12 +100,16 @@ int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
+	bool is_dax = IS_DAX(inode);
+
 	__unsafe { bdi = __fadvise_mapping_bdi(mapping); }
 #else
+	bool is_dax = IS_DAX(inode);
+
 	bdi = inode_to_bdi(mapping->host);
 #endif
 
-	if (IS_DAX(inode) || (bdi == &noop_backing_dev_info)) {
+	if (is_dax || (bdi == &noop_backing_dev_info)) {
 		switch (advice) {
 		case POSIX_FADV_NORMAL:
 		case POSIX_FADV_RANDOM:
@@ -150,7 +164,11 @@ int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 		if (!nrpages)
 			nrpages = ~0UL;
 
+#ifdef __SAFE_C__
+		__fadvise_force_readahead(file, start_index, nrpages);
+#else
 		force_page_cache_readahead(mapping, file, start_index, nrpages);
+#endif
 		break;
 	case POSIX_FADV_NOREUSE:
 		spin_lock(&file->f_lock);
@@ -175,7 +193,11 @@ int generic_fadvise(struct file *file, loff_t offset, loff_t len, int advice)
 		 * that page - discarding the last page is safe enough.
 		 */
 		if ((endbyte & ~PAGE_MASK) != ~PAGE_MASK &&
-				endbyte != inode->i_size - 1) {
+#ifdef __SAFE_C__
+				endbyte != __fadvise_file_inode(file)->i_size - 1) {
+#else
+				endbyte != file_inode(file)->i_size - 1) {
+#endif
 			/* First page is tricky as 0 - 1 = -1, but pgoff_t
 			 * is unsigned, so the end_index >= start_index
 			 * check below would be true and we'll discard the whole

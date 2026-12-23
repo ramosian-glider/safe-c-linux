@@ -802,6 +802,7 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	}
 
 #ifdef __SAFE_C__
+	rb = __safec_handle_rb(handle);
 	__safec_rb_set_aux_head(rb, rb->aux_head);
 #else
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
@@ -863,6 +864,9 @@ int perf_aux_output_skip(struct perf_output_handle *handle, unsigned long size)
 #endif
 	if (rb_need_aux_wakeup(rb)) {
 		perf_output_wakeup(handle);
+#ifdef __SAFE_C__
+		rb = __safec_handle_rb(handle);
+#endif
 		handle->wakeup = rb->aux_wakeup + rb->aux_watermark;
 	}
 

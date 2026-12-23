@@ -76,7 +76,7 @@
 	extern typeof(sym) sym;					\
 	__ADDRESSABLE(sym)					\
 	__GENDWARFKSYMS_EXPORT(sym)				\
-	asm(__stringify(___EXPORT_SYMBOL(sym, license, ns)))
+	__unsafe asm(__stringify(___EXPORT_SYMBOL(sym, license, ns)))
 
 #endif
 

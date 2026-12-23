@@ -26,6 +26,18 @@ __safec_init_path_mnt(const struct path *path)
 	return path->mnt;
 }
 
+__unsafe static __always_inline struct filename *_Owned
+__safec_init_getname_kernel(const char *filename)
+{
+	return getname_kernel(filename);
+}
+
+__unsafe static __always_inline void
+__safec_init_putname(struct filename *_Owned name)
+{
+	putname(name);
+}
+
 __unsafe static __always_inline const char *__null_terminated
 __safec_init_cstr(char *s)
 {
@@ -256,9 +268,9 @@ int __init init_stat(const char *filename, struct kstat *stat, int flags)
 int __init init_mknod(const char *filename, umode_t mode, unsigned int dev)
 {
 #ifdef __SAFE_C__
-	struct filename *name = getname_kernel(filename);
+	struct filename *_Owned name = __safec_init_getname_kernel(filename);
 	int ret = filename_mknodat(AT_FDCWD, name, mode, dev);
-	putname(name);
+	__safec_init_putname(name);
 	return ret;
 #else
 	CLASS(filename_kernel, name)(filename);
@@ -269,11 +281,11 @@ int __init init_mknod(const char *filename, umode_t mode, unsigned int dev)
 int __init init_link(const char *oldname, const char *newname)
 {
 #ifdef __SAFE_C__
-	struct filename *old = getname_kernel(oldname);
-	struct filename *new = getname_kernel(newname);
+	struct filename *_Owned old = __safec_init_getname_kernel(oldname);
+	struct filename *_Owned new = __safec_init_getname_kernel(newname);
 	int ret = filename_linkat(AT_FDCWD, old, AT_FDCWD, new, 0);
-	putname(new);
-	putname(old);
+	__safec_init_putname(new);
+	__safec_init_putname(old);
 	return ret;
 #else
 	CLASS(filename_kernel, old)(oldname);
@@ -285,11 +297,11 @@ int __init init_link(const char *oldname, const char *newname)
 int __init init_symlink(const char *oldname, const char *newname)
 {
 #ifdef __SAFE_C__
-	struct filename *old = getname_kernel(oldname);
-	struct filename *new = getname_kernel(newname);
+	struct filename *_Owned old = __safec_init_getname_kernel(oldname);
+	struct filename *_Owned new = __safec_init_getname_kernel(newname);
 	int ret = filename_symlinkat(old, AT_FDCWD, new);
-	putname(new);
-	putname(old);
+	__safec_init_putname(new);
+	__safec_init_putname(old);
 	return ret;
 #else
 	CLASS(filename_kernel, old)(oldname);
@@ -301,9 +313,9 @@ int __init init_symlink(const char *oldname, const char *newname)
 int __init init_unlink(const char *pathname)
 {
 #ifdef __SAFE_C__
-	struct filename *name = getname_kernel(pathname);
+	struct filename *_Owned name = __safec_init_getname_kernel(pathname);
 	int ret = filename_unlinkat(AT_FDCWD, name);
-	putname(name);
+	__safec_init_putname(name);
 	return ret;
 #else
 	CLASS(filename_kernel, name)(pathname);
@@ -314,9 +326,9 @@ int __init init_unlink(const char *pathname)
 int __init init_mkdir(const char *pathname, umode_t mode)
 {
 #ifdef __SAFE_C__
-	struct filename *name = getname_kernel(pathname);
+	struct filename *_Owned name = __safec_init_getname_kernel(pathname);
 	int ret = filename_mkdirat(AT_FDCWD, name, mode);
-	putname(name);
+	__safec_init_putname(name);
 	return ret;
 #else
 	CLASS(filename_kernel, name)(pathname);
@@ -327,9 +339,9 @@ int __init init_mkdir(const char *pathname, umode_t mode)
 int __init init_rmdir(const char *pathname)
 {
 #ifdef __SAFE_C__
-	struct filename *name = getname_kernel(pathname);
+	struct filename *_Owned name = __safec_init_getname_kernel(pathname);
 	int ret = filename_rmdir(AT_FDCWD, name);
-	putname(name);
+	__safec_init_putname(name);
 	return ret;
 #else
 	CLASS(filename_kernel, name)(pathname);

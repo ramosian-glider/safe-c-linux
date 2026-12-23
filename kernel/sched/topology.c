@@ -1068,12 +1068,12 @@ __unsafe DEFINE_PER_CPU(struct safec_sds_box, __safec_sd_balance_shared_box);
 __unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_numa_box);
 __unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_asym_packing_box);
 __unsafe DEFINE_PER_CPU(struct safec_sd_box, __safec_sd_asym_cpucapacity_box);
-__asm__(".globl sd_llc\n\t.set sd_llc, __safec_sd_llc_box");
-__asm__(".globl sd_llc_shared\n\t.set sd_llc_shared, __safec_sd_llc_shared_box");
-__asm__(".globl sd_balance_shared\n\t.set sd_balance_shared, __safec_sd_balance_shared_box");
-__asm__(".globl sd_numa\n\t.set sd_numa, __safec_sd_numa_box");
-__asm__(".globl sd_asym_packing\n\t.set sd_asym_packing, __safec_sd_asym_packing_box");
-__asm__(".globl sd_asym_cpucapacity\n\t.set sd_asym_cpucapacity, __safec_sd_asym_cpucapacity_box");
+__unsafe __asm__(".globl sd_llc\n\t.set sd_llc, __safec_sd_llc_box");
+__unsafe __asm__(".globl sd_llc_shared\n\t.set sd_llc_shared, __safec_sd_llc_shared_box");
+__unsafe __asm__(".globl sd_balance_shared\n\t.set sd_balance_shared, __safec_sd_balance_shared_box");
+__unsafe __asm__(".globl sd_numa\n\t.set sd_numa, __safec_sd_numa_box");
+__unsafe __asm__(".globl sd_asym_packing\n\t.set sd_asym_packing, __safec_sd_asym_packing_box");
+__unsafe __asm__(".globl sd_asym_cpucapacity\n\t.set sd_asym_cpucapacity, __safec_sd_asym_cpucapacity_box");
 #else
 DEFINE_PER_CPU(struct sched_domain __rcu *, sd_llc);
 DEFINE_PER_CPU(int, sd_llc_size);

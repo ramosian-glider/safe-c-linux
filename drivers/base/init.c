@@ -18,10 +18,15 @@
  * Call the driver model init functions to initialize their
  * subsystems. Called early from init/main.c.
  */
+__unsafe static __always_inline void safec_bdi_init_noop(void)
+{
+	bdi_init(&noop_backing_dev_info);
+}
+
 void __init driver_init(void)
 {
 	/* These are the core pieces */
-	bdi_init(&noop_backing_dev_info);
+	safec_bdi_init_noop();
 	devtmpfs_init();
 	devices_init();
 	buses_init();

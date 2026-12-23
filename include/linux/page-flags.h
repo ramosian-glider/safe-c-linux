@@ -218,8 +218,10 @@ static __always_inline bool compound_info_has_mask(void)
 
 static __always_inline unsigned long _compound_head(const struct page *page)
 {
-	unsigned long info = READ_ONCE(page->compound_info);
+	unsigned long info;
 	unsigned long mask;
+
+	__unsafe { info = READ_ONCE(page->compound_info); }
 
 	if (!compound_info_has_mask()) {
 		/* Bit 0 encodes PageTail() */
@@ -272,7 +274,7 @@ static __always_inline void set_compound_head(struct page *tail,
 	unsigned long mask;
 
 	if (!compound_info_has_mask()) {
-		WRITE_ONCE(tail->compound_info, (unsigned long)head | 1);
+		__unsafe { WRITE_ONCE(tail->compound_info, (unsigned long)head | 1); }
 		return;
 	}
 
@@ -287,12 +289,12 @@ static __always_inline void set_compound_head(struct page *tail,
 	mask = GENMASK(BITS_PER_LONG - 1, shift);
 
 	/* Bit 0 encodes PageTail() */
-	WRITE_ONCE(tail->compound_info, mask | 1);
+	__unsafe { WRITE_ONCE(tail->compound_info, mask | 1); }
 }
 
 static __always_inline void clear_compound_head(struct page *page)
 {
-	WRITE_ONCE(page->compound_info, 0);
+	__unsafe { WRITE_ONCE(page->compound_info, 0); }
 }
 
 /**
@@ -367,13 +369,20 @@ __safec_page_folio(const struct page *__safec_nullable p)
 
 static __always_inline int PageTail(const struct page *page)
 {
-	return READ_ONCE(page->compound_info) & 1;
+	unsigned long info;
+
+	__unsafe { info = READ_ONCE(page->compound_info); }
+	return info & 1;
 }
 
 static __always_inline int PageCompound(const struct page *page)
 {
-	return test_bit(PG_head, &page->flags.f) ||
-	       READ_ONCE(page->compound_info) & 1;
+	unsigned long info;
+
+	if (test_bit(PG_head, &page->flags.f))
+		return 1;
+	__unsafe { info = READ_ONCE(page->compound_info); }
+	return info & 1;
 }
 
 #define	PAGE_POISON_PATTERN	-1l
