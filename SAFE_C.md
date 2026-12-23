@@ -186,8 +186,9 @@ reboot: machine restart
   `.weak` fallback definitions for unresolved Safe C cross-TU type/tag symbols
   (`7,983` stubs on `v0.5.27` Wave 14b: `7,370` `type_differs` and `613` `tagof`,
   `23,958` lines; down `-839` from `8,822` on `v0.5.22`).
-- **Runtime panic handler (`lib/safec_panic.c`):** Routes Safe C runtime
-  trap calls (`__safec_fail`) to kernel `panic()`.
+- **Runtime panic printer (`lib/safec_panic.c`):** Implements `fflush()`
+  (no-op returning `0`) and `dprintf()` forwarding to `vprintk()` so Safe C's
+  `__safec_panic_at()` prints trap diagnostics before trapping without libc.
 - **Tooling & compiler fixes (`tools/objtool/elf.c`, `Makefile`):** Skips
   `SHN_UNDEF` symbols when inserting into `objtool`'s per-section interval tree
   to avoid an $O(N^2)$ `objtool --link vmlinux.o` slowdown, and passes
@@ -330,6 +331,28 @@ reboot: machine restart
     `type_differs` and `613` `tagof`, `23,958` lines).
   - Confirmed all `13` new `.o.cmd` files in `build-safec-own` pass
     `-mllvm -safe-c-ownership=true` without `-fno-ms-extensions`.
+- **What is still not checked (honest scope of `621/621`):**
+  - **Config & architecture:** Only `x86_64` `safe-c-minboot.config` (`541`
+    `=y`, `0` `=m` Kconfig symbols); `defconfig`, `allmodconfig`,
+    `CONFIG_ROOT_NFS`, and non-`x86_64` architectures are not built.
+  - **Out-of-scope build units (`build-safec-own`, `701` `.o.cmd` files
+    excluding `scripts/` and `tools/`):** `621` kernel `-fsafe-c` C TUs with
+    `-mllvm -safe-c-ownership=true`, `0` with `ownership=false`, `1` generated
+    `.vmlinux.export.o` stub (`-fsafe-c -mllvm -safe-c-ownership=false`), `32`
+    non-`-fsafe-c` C TUs (`arch/x86/boot/` `20`,
+    `arch/x86/boot/compressed/` `9`, `arch/x86/tools/` `3`), `44` `.S` assembly
+    TUs, and `3` link/`llvm-objcopy` outputs (`vmlinux.o`,
+    `arch/x86/boot/startup/{gdt_idt,map_kernel}.pi.o`).
+  - **Opt-outs inside the `621` TUs:** `319` `#pragma clang safe_c legacy`
+    directive lines in `319` files (`314` referenced in `build-safec-own`
+    dependencies, mostly EOF isolation blocks for irreducible declarations);
+    heuristic counts across the `621` built `.c` files at `HEAD` (excluding
+    headers and `#include`d `.c` files) of `12,050` column-0 `__unsafe`
+    function/declaration lines (non-block/asm/extern/semi, including helper
+    wrappers), `3,994` `__unsafe { ... }` blocks, and `76` `__unsafe asm`
+    lines (`17,471` total lines mentioning `__unsafe`); `111`
+    `-Wunused-unsafe` pragmas across `57` files; and `8,290` `__SAFE_C__` lines
+    across `1,073` files.
 - **Tracked upstream & compiler issues:** `16` open and `24` closed issues
   (`#1`–`#40`) in
   [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues),
