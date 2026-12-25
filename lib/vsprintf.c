@@ -846,7 +846,7 @@ static vs_buf_t pointer_string(vs_buf_t buf, vs_buf_t end,
 /* Make pointers available for printing early in the boot sequence. */
 __unsafe static int debug_boot_weak_hash __ro_after_init;
 
-static int __init debug_boot_weak_hash_enable(char *str)
+static int __init debug_boot_weak_hash_enable(char *__safec_nullable str)
 {
 	debug_boot_weak_hash = 1;
 	pr_info("debug_boot_weak_hash enabled\n");
@@ -2754,13 +2754,13 @@ static int __init __hash_pointers_mode_parse(vs_cstr_t s)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline vs_cstr_t __vs_forge_cstr_nullable(char *str)
+__unsafe static __always_inline vs_cstr_t __vs_forge_cstr_nullable(char *__safec_nullable str)
 {
 	return str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
 }
 #endif
 
-static int __init hash_pointers_mode_parse(char *str)
+static int __init hash_pointers_mode_parse(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
 	return __hash_pointers_mode_parse(__vs_forge_cstr_nullable(str));
@@ -2770,7 +2770,7 @@ static int __init hash_pointers_mode_parse(char *str)
 }
 early_param("hash_pointers", hash_pointers_mode_parse);
 
-static int __init no_hash_pointers_enable(char *str)
+static int __init no_hash_pointers_enable(char *__safec_nullable str)
 {
 	return __hash_pointers_mode_parse("never");
 }

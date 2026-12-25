@@ -69,8 +69,10 @@ __unsafe static __always_inline int mount_param_impl(char *str)
 			 0, &mount_dev) == 0;
 }
 
-static int __init mount_param(char *str)
+static int __init mount_param(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return mount_param_impl(str);
 }
 __setup("devtmpfs.mount=", mount_param);

@@ -141,7 +141,7 @@ static ssize_t init_pkru_read_file(struct file *file, char __user *user_buf,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_copy_from_user_buf(char *__safec_sized_by(len) buf,
+__ksc_copy_from_user_buf(char *__safec_sized_by(len) buf,
 			   const char __user *user_buf, size_t len)
 {
 	return copy_from_user(__unsafe_forge_single(void *, buf),
@@ -150,7 +150,7 @@ __safec_copy_from_user_buf(char *__safec_sized_by(len) buf,
 }
 
 __unsafe static __always_inline int
-__safec_kstrtouint_str(char *buf, unsigned int base, u32 *res)
+__ksc_kstrtouint_str(char *buf, unsigned int base, u32 *res)
 {
 	return kstrtouint(__unsafe_forge_null_terminated(const char *, buf),
 			  base, res);
@@ -166,7 +166,7 @@ static ssize_t init_pkru_write_file(struct file *file,
 
 	len = min(count, sizeof(buf) - 1);
 #ifdef __SAFE_C__
-	if (__safec_copy_from_user_buf(buf, user_buf, len))
+	if (__ksc_copy_from_user_buf(buf, user_buf, len))
 		return -EFAULT;
 #else
 	__unsafe {
@@ -180,7 +180,7 @@ static ssize_t init_pkru_write_file(struct file *file,
 	/* Make the buffer a valid string that we can not overrun */
 	buf[len] = '\0';
 #ifdef __SAFE_C__
-	if (__safec_kstrtouint_str(buf, 0, &new_init_pkru))
+	if (__ksc_kstrtouint_str(buf, 0, &new_init_pkru))
 		return -EINVAL;
 #else
 	if (kstrtouint(buf, 0, &new_init_pkru))
@@ -206,7 +206,7 @@ static const struct file_operations fops_init_pkru = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_pkeys_debugfs_init(void)
+__unsafe static __always_inline void __ksc_pkeys_debugfs_init(void)
 {
 	debugfs_create_file("init_pkru", S_IRUSR | S_IWUSR,
 			    arch_debugfs_dir, NULL, &fops_init_pkru);
@@ -220,7 +220,7 @@ static int __init create_init_pkru_value(void)
 		return 0;
 
 #ifdef __SAFE_C__
-	__safec_pkeys_debugfs_init();
+	__ksc_pkeys_debugfs_init();
 #else
 	__unsafe {
 		debugfs_create_file("init_pkru", S_IRUSR | S_IWUSR,
@@ -231,11 +231,15 @@ static int __init create_init_pkru_value(void)
 }
 late_initcall(create_init_pkru_value);
 
-static __init int setup_init_pkru(char *opt)
+static __init int setup_init_pkru(char *__safec_nullable opt)
 {
 	u32 new_init_pkru;
+
+	if (!opt)
+		return 0;
+
 #ifdef __SAFE_C__
-	if (__safec_kstrtouint_str(opt, 0, &new_init_pkru))
+	if (__ksc_kstrtouint_str(opt, 0, &new_init_pkru))
 		return 1;
 #else
 	if (kstrtouint(opt, 0, &new_init_pkru))

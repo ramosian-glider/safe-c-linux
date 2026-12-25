@@ -28,7 +28,7 @@
 #if defined(CONFIG_IRQ_FORCED_THREADING) && !defined(CONFIG_PREEMPT_RT)
 DEFINE_STATIC_KEY_FALSE(force_irqthreads_key);
 
-static int __init setup_forced_irqthreads(char *arg)
+static int __init setup_forced_irqthreads(char *__safec_nullable arg)
 {
 	static_branch_enable(&force_irqthreads_key);
 	return 0;
@@ -1311,7 +1311,7 @@ out_unlock:
 __unsafe static irqreturn_t irq_thread_fn(struct irq_desc *desc, struct irqaction *action)
 {
 	irqreturn_t ret = action->thread_fn ?
-		__safec_irq_call(action->thread_fn, action->irq, action->dev_id) :
+		__ksc_irq_call(action->thread_fn, action->irq, action->dev_id) :
 		IRQ_NONE;
 
 	if (ret == IRQ_HANDLED)

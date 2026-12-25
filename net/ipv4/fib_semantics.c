@@ -54,7 +54,7 @@
  * is not set in a fib_info. The logic within can reference fib_nh.
  */
 #ifdef __SAFE_C__
-static __always_inline struct fib_nh *__safec_fi_nh_single(struct fib_info *fi)
+static __always_inline struct fib_nh *__ksc_fi_nh_single(struct fib_info *fi)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
@@ -63,7 +63,7 @@ static __always_inline struct fib_nh *__safec_fi_nh_single(struct fib_info *fi)
 }
 
 static __always_inline struct fib_nh *__bidi_indexable
-__safec_fi_nh(struct fib_info *fi)
+__ksc_fi_nh(struct fib_info *fi)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(struct fib_nh *, fi->fib_nh,
@@ -77,13 +77,13 @@ __safec_fi_nh(struct fib_info *fi)
 #ifdef __SAFE_C__
 #define for_nexthops(fi) {						\
 	int nhsel; const struct fib_nh *__bidi_indexable nh;		\
-	for (nhsel = 0, nh = __safec_fi_nh((struct fib_info *)(fi));	\
+	for (nhsel = 0, nh = __ksc_fi_nh((struct fib_info *)(fi));	\
 	     nhsel < fib_info_num_path((fi));				\
 	     nh++, nhsel++)
 
 #define change_nexthops(fi) {						\
 	int nhsel; struct fib_nh *__bidi_indexable nexthop_nh;		\
-	for (nhsel = 0, nexthop_nh = __safec_fi_nh((fi));		\
+	for (nhsel = 0, nexthop_nh = __ksc_fi_nh((fi));		\
 	     nhsel < fib_info_num_path((fi));				\
 	     nexthop_nh++, nhsel++)
 #else
@@ -107,12 +107,12 @@ __safec_fi_nh(struct fib_info *fi)
 #ifdef __SAFE_C__
 #define for_nexthops(fi) {						\
 	int nhsel; const struct fib_nh *nh =				\
-		__safec_fi_nh_single((struct fib_info *)(fi));		\
+		__ksc_fi_nh_single((struct fib_info *)(fi));		\
 	for (nhsel = 0; nhsel < 1; nhsel++)
 
 #define change_nexthops(fi) {						\
 	int nhsel;							\
-	struct fib_nh *nexthop_nh = __safec_fi_nh_single((fi));		\
+	struct fib_nh *nexthop_nh = __ksc_fi_nh_single((fi));		\
 	for (nhsel = 0; nhsel < 1; nhsel++)
 #else
 #define for_nexthops(fi) {						\
@@ -1565,7 +1565,7 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 					  extack);
 		else
 #ifdef __SAFE_C__
-			err = fib_nh_init(net, __safec_fi_nh_single(fi), cfg, 1, extack);
+			err = fib_nh_init(net, __ksc_fi_nh_single(fi), cfg, 1, extack);
 #else
 			err = fib_nh_init(net, fi->fib_nh, cfg, 1, extack);
 #endif
@@ -1606,7 +1606,7 @@ struct fib_info *fib_create_info(struct fib_config *cfg,
 			goto failure;
 	} else if (cfg->fc_scope == RT_SCOPE_HOST) {
 #ifdef __SAFE_C__
-		struct fib_nh *nh = __safec_fi_nh_single(fi);
+		struct fib_nh *nh = __ksc_fi_nh_single(fi);
 #else
 		struct fib_nh *nh = fi->fib_nh;
 #endif

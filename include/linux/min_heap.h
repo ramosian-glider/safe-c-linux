@@ -209,13 +209,13 @@ void swap_bytes(void *a, void *b, size_t n)
 typedef void (*__safec_min_heap_swp_t)(void *lhs, void *rhs, void *__safec_nullable args);
 
 __unsafe static inline __safec_min_heap_swp_t __safec_nullable
-__safec_swap_sentinel(uintptr_t v)
+__ksc_swap_sentinel(uintptr_t v)
 {
 	return __unsafe_forge_single(__safec_min_heap_swp_t __safec_nullable, v);
 }
 #define SWAP_WORDS_64 ((__safec_min_heap_swp_t __safec_nullable)NULL)
-#define SWAP_WORDS_32 __safec_swap_sentinel(1)
-#define SWAP_BYTES    __safec_swap_sentinel(2)
+#define SWAP_WORDS_32 __ksc_swap_sentinel(1)
+#define SWAP_BYTES    __ksc_swap_sentinel(2)
 #else
 #define SWAP_WORDS_64 ((void (*)(void *, void *, void *))0)
 #define SWAP_WORDS_32 ((void (*)(void *, void *, void *))1)
@@ -240,13 +240,13 @@ void *__safec_nullable select_swap_func(const void *base, size_t size)
 
 #ifdef __SAFE_C__
 __unsafe static inline __safec_min_heap_swp_t __safec_nullable
-__safec_select_swap_fn(const void *base, size_t size)
+__ksc_select_swap_fn(const void *base, size_t size)
 {
 	return __unsafe_forge_single(__safec_min_heap_swp_t __safec_nullable,
 				     select_swap_func(base, size));
 }
 #else
-#define __safec_select_swap_fn(base, size) select_swap_func(base, size)
+#define __ksc_select_swap_fn(base, size) select_swap_func(base, size)
 #endif
 
 static __always_inline
@@ -363,7 +363,7 @@ void __min_heap_sift_down_inline(min_heap_char *heap, size_t pos, size_t elem_si
 	}
 #endif
 	if (!swp)
-		swp = __safec_select_swap_fn(data, elem_size);
+		swp = __ksc_select_swap_fn(data, elem_size);
 
 	/* Find the sift-down path all the way to the leaves. */
 	for (b = a; c = 2 * b + elem_size, (d = c + elem_size) < n;)
@@ -411,7 +411,7 @@ void __min_heap_sift_up_inline(min_heap_char *heap, size_t elem_size, size_t idx
 	}
 #endif
 	if (!swp)
-		swp = __safec_select_swap_fn(data, elem_size);
+		swp = __ksc_select_swap_fn(data, elem_size);
 
 	while (a) {
 		b = parent(a, lsbit, elem_size);
@@ -564,7 +564,7 @@ bool __min_heap_del_inline(min_heap_char *heap, size_t elem_size, size_t idx,
 	}
 #endif
 	if (!swp)
-		swp = __safec_select_swap_fn(data, elem_size);
+		swp = __ksc_select_swap_fn(data, elem_size);
 
 	/* Place last element at the root (position 0) and then sift down. */
 	heap->nr--;

@@ -83,7 +83,7 @@ KCFI_REFERENCE(__clear_pages_unrolled);
  * Does absolutely no exception handling.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_clear_pages_asm(void *addr, u64 len)
+__unsafe static __always_inline void __ksc_clear_pages_asm(void *addr, u64 len)
 {
 	void *__unsafe_indexable __addr = addr;
 
@@ -115,7 +115,7 @@ static inline void clear_pages(void *addr, unsigned int npages)
 	 * specification.
 	 */
 #ifdef __SAFE_C__
-	__safec_clear_pages_asm(addr, len);
+	__ksc_clear_pages_asm(addr, len);
 #else
 	asm volatile(ALTERNATIVE_2("call __clear_pages_unrolled",
 				   "shrq $3, %%rcx; rep stosq", X86_FEATURE_REP_GOOD,

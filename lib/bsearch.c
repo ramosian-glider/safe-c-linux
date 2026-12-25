@@ -28,6 +28,9 @@
  * the key and elements in the array are of the same type, you can use
  * the same comparison function for both sort() and bsearch().
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void *__safec_nullable bsearch(const void *key,
 			       const void *__safec_sized_by(num * size) base,
 			       size_t num, size_t size, cmp_func_t cmp)

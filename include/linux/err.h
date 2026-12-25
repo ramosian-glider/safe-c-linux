@@ -65,22 +65,22 @@ __unsafe static __always_inline void * __must_check ERR_PTR(long error)
  * Return: The error code within @ptr.
  */
 #ifdef __SAFE_C__
-static __always_inline long __must_check __safec_ptr_err_ulong(unsigned long ptr)
+static __always_inline long __must_check __ksc_ptr_err_ulong(unsigned long ptr)
 {
 	return (long)ptr;
 }
 
-static __always_inline bool __must_check __safec_is_err_ulong(unsigned long ptr)
+static __always_inline bool __must_check __ksc_is_err_ulong(unsigned long ptr)
 {
 	return IS_ERR_VALUE(ptr);
 }
 
-static __always_inline bool __must_check __safec_is_err_or_null_ulong(unsigned long ptr)
+static __always_inline bool __must_check __ksc_is_err_or_null_ulong(unsigned long ptr)
 {
 	return unlikely(!ptr) || IS_ERR_VALUE(ptr);
 }
 
-static __always_inline int __must_check __safec_ptr_err_or_zero_ulong(unsigned long ptr)
+static __always_inline int __must_check __ksc_ptr_err_or_zero_ulong(unsigned long ptr)
 {
 	if (IS_ERR_VALUE(ptr))
 		return (long)ptr;
@@ -97,31 +97,31 @@ static __always_inline int __must_check __safec_ptr_err_or_zero_ulong(unsigned l
 #define PTR_ERR(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "PTR_ERR() expects a pointer"); \
-	__safec_ptr_err_ulong((unsigned long)(ptr)); \
+	__ksc_ptr_err_ulong((unsigned long)(ptr)); \
 })
 
 #define PTR_ERR_PCPU(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "PTR_ERR_PCPU() expects a pointer"); \
-	__safec_ptr_err_ulong((__force unsigned long)(ptr)); \
+	__ksc_ptr_err_ulong((__force unsigned long)(ptr)); \
 })
 
 #define IS_ERR(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "IS_ERR() expects a pointer"); \
-	__safec_is_err_ulong((unsigned long)(ptr)); \
+	__ksc_is_err_ulong((unsigned long)(ptr)); \
 })
 
 #define IS_ERR_PCPU(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "IS_ERR_PCPU() expects a pointer"); \
-	__safec_is_err_ulong((__force unsigned long)(ptr)); \
+	__ksc_is_err_ulong((__force unsigned long)(ptr)); \
 })
 
 #define IS_ERR_OR_NULL(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "IS_ERR_OR_NULL() expects a pointer"); \
-	__safec_is_err_or_null_ulong((unsigned long)(ptr)); \
+	__ksc_is_err_or_null_ulong((unsigned long)(ptr)); \
 })
 #else
 static __always_inline long __must_check PTR_ERR(__force const void *__safec_nullable ptr)
@@ -198,7 +198,7 @@ static __always_inline void * __must_check ERR_CAST(__force const void *ptr)
 #define PTR_ERR_OR_ZERO(ptr) ({ \
 	_Static_assert(__builtin_classify_type(ptr) == 5, \
 		       "PTR_ERR_OR_ZERO() expects a pointer"); \
-	__safec_ptr_err_or_zero_ulong((unsigned long)(ptr)); \
+	__ksc_ptr_err_or_zero_ulong((unsigned long)(ptr)); \
 })
 #else
 static __always_inline int __must_check PTR_ERR_OR_ZERO(__force const void *ptr)

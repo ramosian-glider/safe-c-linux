@@ -455,7 +455,7 @@ __unsafe static struct {
 	}
 };
 
-__unsafe static __always_inline int __safec_pt_init_cap_group(void)
+__unsafe static __always_inline int __ksc_pt_init_cap_group(void)
 {
 	struct dev_ext_attribute *__bidi_indexable de_attrs = NULL;
 	struct attribute *__single *__bidi_indexable attrs;
@@ -495,7 +495,7 @@ __unsafe static __always_inline int __safec_pt_init_cap_group(void)
 
 static int __init pt_init_cap_group(void)
 {
-	return __safec_pt_init_cap_group();
+	return __ksc_pt_init_cap_group();
 }
 
 static int __init pt_pmu_hw_init(void)
@@ -1950,7 +1950,7 @@ void intel_pt_handle_vmx(int on)
  * PMU callbacks
  */
 
-__unsafe static __always_inline int __safec_pt_reset_markers(struct pt_buffer *buf, struct pt *_Unchecked pt)
+__unsafe static __always_inline int __ksc_pt_reset_markers(struct pt_buffer *buf, struct pt *_Unchecked pt)
 {
 	return pt_buffer_reset_markers(buf, &pt->handle);
 }
@@ -1998,7 +1998,7 @@ static void pt_event_start(struct perf_event *event, int mode)
 
 	pt_buffer_reset_offsets(buf, pt_ctx_head(pt));
 	if (!buf->snapshot) {
-		if (__safec_pt_reset_markers(buf, pt))
+		if (__ksc_pt_reset_markers(buf, pt))
 			goto fail_end_stop;
 	}
 
@@ -2231,7 +2231,7 @@ __unsafe static __always_inline void pt_set_pmu_ops(void)
 	pt_pmu.pmu.addr_filters_validate = pt_event_addr_filters_validate;
 }
 
-__unsafe static __always_inline int __safec_pt_pmu_register(void)
+__unsafe static __always_inline int __ksc_pt_pmu_register(void)
 {
 	return perf_pmu_register(&pt_pmu.pmu, "intel_pt", -1);
 }
@@ -2281,7 +2281,7 @@ static __init int pt_init(void)
 	pt_pmu.pmu.nr_addr_filters       =
 		intel_pt_validate_hw_cap(PT_CAP_num_address_ranges);
 
-	ret = __safec_pt_pmu_register();
+	ret = __ksc_pt_pmu_register();
 
 	return ret;
 }

@@ -81,7 +81,7 @@ struct subsys_private *__safec_nullable class_to_subsys(const struct class *__sa
 
 #ifdef __SAFE_C__
 __unsafe static inline struct lock_class_key *
-__safec_subsys_lock_key(struct subsys_private *sp)
+__ksc_subsys_lock_key(struct subsys_private *sp)
 {
 	return __unsafe_forge_single(struct lock_class_key *,
 				     (unsigned long)sp +
@@ -89,7 +89,7 @@ __safec_subsys_lock_key(struct subsys_private *sp)
 }
 #else
 static inline struct lock_class_key *
-__safec_subsys_lock_key(struct subsys_private *sp)
+__ksc_subsys_lock_key(struct subsys_private *sp)
 {
 	return &sp->lock_key;
 }

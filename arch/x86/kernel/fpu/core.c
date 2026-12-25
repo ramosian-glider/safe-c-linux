@@ -1139,6 +1139,6 @@ noinstr void fpu_idle_fpregs(void)
 	if (cpu_feature_enabled(X86_FEATURE_AMX_TILE) &&
 	    (xfeatures_in_use() & XFEATURE_MASK_XTILE)) {
 		tile_release();
-		__safec_clear_fpu_owner();
+		__ksc_clear_fpu_owner();
 	}
 }

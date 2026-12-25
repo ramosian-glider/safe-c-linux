@@ -751,7 +751,7 @@ struct Qdisc {
 	int 			(*enqueue)(struct sk_buff *skb,
 					   struct Qdisc *sch,
 					   struct sk_buff **to_free);
-	struct sk_buff *	(*dequeue)(struct Qdisc *sch);
+	struct sk_buff *__safec_nullable	(*dequeue)(struct Qdisc *sch);
 	unsigned int		flags;
 #define TCQ_F_BUILTIN		1
 #define TCQ_F_INGRESS		2
@@ -978,8 +978,8 @@ struct Qdisc_ops {
 	int 			(*enqueue)(struct sk_buff *skb,
 					   struct Qdisc *sch,
 					   struct sk_buff **to_free);
-	struct sk_buff *	(*dequeue)(struct Qdisc *);
-	struct sk_buff *	(*peek)(struct Qdisc *);
+	struct sk_buff *__safec_nullable	(*dequeue)(struct Qdisc *);
+	struct sk_buff *__safec_nullable	(*peek)(struct Qdisc *);
 
 	int			(*init)(struct Qdisc *sch, struct nlattr *arg,
 					struct netlink_ext_ack *extack);

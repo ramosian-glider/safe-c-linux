@@ -942,7 +942,7 @@ struct __vm_va_link {
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMAP
 __unsafe static unsigned int __ro_after_init ioremap_max_page_shift = BITS_PER_LONG - 1;
 
-static int __init set_nohugeiomap(char *str)
+static int __init set_nohugeiomap(char *__safec_nullable str)
 {
 	ioremap_max_page_shift = PAGE_SHIFT;
 	return 0;
@@ -955,7 +955,7 @@ static const unsigned int ioremap_max_page_shift = PAGE_SHIFT;
 #ifdef CONFIG_HAVE_ARCH_HUGE_VMALLOC
 __unsafe static bool __ro_after_init vmap_allow_huge = true;
 
-static int __init set_nohugevmalloc(char *str)
+static int __init set_nohugevmalloc(char *__safec_nullable str)
 {
 	vmap_allow_huge = false;
 	return 0;

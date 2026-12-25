@@ -29,7 +29,7 @@ struct gen_cookie {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct pcpu_gen_cookie *
-__safec_gen_cookie_local(struct gen_cookie *gc)
+__ksc_gen_cookie_local(struct gen_cookie *gc)
 {
 	return this_cpu_ptr(gc->local);
 }
@@ -42,7 +42,7 @@ static __always_inline u64 gen_cookie_next(struct gen_cookie *gc)
 
 #ifdef __SAFE_C__
 	__unsafe {
-		local = __safec_gen_cookie_local(gc);
+		local = __ksc_gen_cookie_local(gc);
 		if (likely(local_inc_return(&local->nesting) == 1)) {
 			val = local->last;
 			if (__is_defined(CONFIG_SMP) &&

@@ -267,7 +267,7 @@ static inline void debug_rcu_head_unqueue(struct rcu_head *head)
 }
 #endif	/* #else !CONFIG_DEBUG_OBJECTS_RCU_HEAD */
 
-__unsafe static inline void __safec_rcu_kmem_dump_obj(struct rcu_head *rhp)
+__unsafe static inline void __ksc_rcu_kmem_dump_obj(struct rcu_head *rhp)
 {
 	kmem_dump_obj(rhp);
 }
@@ -275,7 +275,7 @@ __unsafe static inline void __safec_rcu_kmem_dump_obj(struct rcu_head *rhp)
 static inline void debug_rcu_head_callback(struct rcu_head *rhp)
 {
 	if (unlikely(!rhp->func))
-		__safec_rcu_kmem_dump_obj(rhp);
+		__ksc_rcu_kmem_dump_obj(rhp);
 }
 
 static inline bool rcu_barrier_cb_is_done(struct rcu_head *rhp)

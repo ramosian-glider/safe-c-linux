@@ -80,7 +80,7 @@ __unsafe static __always_inline void update_static_calls(void)
 	update_call(wakeup_secondary_cpu_64);
 }
 
-__unsafe static __always_inline void __safec_apic_copy_native_eoi(void)
+__unsafe static __always_inline void __ksc_apic_copy_native_eoi(void)
 {
 	apic->native_eoi = apic->eoi;
 }
@@ -88,12 +88,12 @@ __unsafe static __always_inline void __safec_apic_copy_native_eoi(void)
 void __init apic_setup_apic_calls(void)
 {
 	/* Ensure that the default APIC has native_eoi populated */
-	__safec_apic_copy_native_eoi();
+	__ksc_apic_copy_native_eoi();
 	update_static_calls();
 	pr_info("Static calls initialized\n");
 }
 
-__unsafe static __always_inline bool __safec_apic_install_driver(struct apic *driver)
+__unsafe static __always_inline bool __ksc_apic_install_driver(struct apic *driver)
 {
 	if (apic == driver)
 		return false;
@@ -116,7 +116,7 @@ __unsafe static __always_inline bool __safec_apic_install_driver(struct apic *dr
 
 void __init apic_install_driver(struct apic *driver)
 {
-	if (!__safec_apic_install_driver(driver))
+	if (!__ksc_apic_install_driver(driver))
 		return;
 
 	pr_info("Switched APIC routing to: %s\n", driver->name);

@@ -74,73 +74,73 @@ static inline void invalidate_filesystems_string(void) { }
 #endif
 
 __unsafe static __always_inline void
-__safec_fs_get_owner(const struct file_system_type *fs)
+__ksc_fs_get_owner(const struct file_system_type *fs)
 {
 	__module_get(fs->owner);
 }
 
 __unsafe static __always_inline void
-__safec_fs_put_owner(const struct file_system_type *fs)
+__ksc_fs_put_owner(const struct file_system_type *fs)
 {
 	module_put(fs->owner);
 }
 
 __unsafe static __always_inline bool
-__safec_fs_try_get_owner(const struct file_system_type *fs)
+__ksc_fs_try_get_owner(const struct file_system_type *fs)
 {
 	return try_module_get(fs->owner);
 }
 
 __unsafe static __always_inline const char *_Static
-__safec_fs_name(const struct file_system_type *fs)
+__ksc_fs_name(const struct file_system_type *fs)
 {
 	return fs->name;
 }
 
 __unsafe static __always_inline const struct fs_parameter_spec *__safec_nullable
-__safec_fs_parameters(const struct file_system_type *fs)
+__ksc_fs_parameters(const struct file_system_type *fs)
 {
 	return fs->parameters;
 }
 
 static __always_inline int
-__safec_fs_flags(const struct file_system_type *fs)
+__ksc_fs_flags(const struct file_system_type *fs)
 {
 	return fs->fs_flags;
 }
 
 __unsafe static __always_inline void __noreturn
-__safec_fs_bug(void)
+__ksc_fs_bug(void)
 {
 	BUG();
 }
 
 static __always_inline bool
-__safec_fs_unhashed_lockless(const struct file_system_type *fs)
+__ksc_fs_unhashed_lockless(const struct file_system_type *fs)
 {
 	return hlist_unhashed_lockless(&fs->list);
 }
 
 static __always_inline bool
-__safec_fs_unhashed(const struct file_system_type *fs)
+__ksc_fs_unhashed(const struct file_system_type *fs)
 {
 	return hlist_unhashed(&fs->list);
 }
 
 static __always_inline void
-__safec_fs_add_tail_rcu(struct file_system_type *fs)
+__ksc_fs_add_tail_rcu(struct file_system_type *fs)
 {
 	hlist_add_tail_rcu(&fs->list, &file_systems);
 }
 
 static __always_inline void
-__safec_fs_del_init_rcu(struct file_system_type *fs)
+__ksc_fs_del_init_rcu(struct file_system_type *fs)
 {
 	hlist_del_init_rcu(&fs->list);
 }
 
 __unsafe static __always_inline struct file_system_type *_Static __safec_nullable
-__safec_fs_first_rcu(void)
+__ksc_fs_first_rcu(void)
 {
 	return hlist_entry_safe(
 		rcu_dereference_check(hlist_first_rcu(&file_systems),
@@ -150,7 +150,7 @@ __safec_fs_first_rcu(void)
 }
 
 __unsafe static __always_inline struct file_system_type *_Static __safec_nullable
-__safec_fs_next_rcu(const struct file_system_type *fs)
+__ksc_fs_next_rcu(const struct file_system_type *fs)
 {
 	return hlist_entry_safe(
 		rcu_dereference_check(hlist_next_rcu(&fs->list),
@@ -162,13 +162,13 @@ __safec_fs_next_rcu(const struct file_system_type *fs)
 /* WARNING: This can be used only if we _already_ own a reference */
 struct file_system_type *get_filesystem(struct file_system_type *fs)
 {
-	__safec_fs_get_owner(fs);
+	__ksc_fs_get_owner(fs);
 	return fs;
 }
 
 void put_filesystem(struct file_system_type *fs)
 {
-	__safec_fs_put_owner(fs);
+	__ksc_fs_put_owner(fs);
 }
 
 static struct file_system_type *_Static __safec_nullable
@@ -176,8 +176,8 @@ find_filesystem(const char *name, unsigned len)
 {
 	struct file_system_type *_Static __safec_nullable fs;
 
-	for (fs = __safec_fs_first_rcu(); fs; fs = __safec_fs_next_rcu(fs)) {
-		const char *fs_name = __safec_fs_name(fs);
+	for (fs = __ksc_fs_first_rcu(); fs; fs = __ksc_fs_next_rcu(fs)) {
+		const char *fs_name = __ksc_fs_name(fs);
 
 		if (strlen(fs_name) == len && strncmp(fs_name, name, len) == 0)
 			return fs;
@@ -200,8 +200,8 @@ find_filesystem(const char *name, unsigned len)
 int register_filesystem(struct file_system_type *fs)
 {
 	const struct fs_parameter_spec *__safec_nullable params =
-		__safec_fs_parameters(fs);
-	const char *name = __safec_fs_name(fs);
+		__ksc_fs_parameters(fs);
+	const char *name = __ksc_fs_name(fs);
 	int res = 0;
 
 	if (params &&
@@ -209,15 +209,15 @@ int register_filesystem(struct file_system_type *fs)
 		return -EINVAL;
 
 	if (unlikely(strchr(name, '.')))
-		__safec_fs_bug();
-	if (!__safec_fs_unhashed_lockless(fs))
+		__ksc_fs_bug();
+	if (!__ksc_fs_unhashed_lockless(fs))
 		return -EBUSY;
 
 	spin_lock(&file_systems_lock);
 	if (find_filesystem(name, strlen(name)))
 		res = -EBUSY;
 	else {
-		__safec_fs_add_tail_rcu(fs);
+		__ksc_fs_add_tail_rcu(fs);
 		invalidate_filesystems_string();
 	}
 	spin_unlock(&file_systems_lock);
@@ -239,11 +239,11 @@ EXPORT_SYMBOL(register_filesystem);
 int unregister_filesystem(struct file_system_type *fs)
 {
 	spin_lock(&file_systems_lock);
-	if (__safec_fs_unhashed(fs)) {
+	if (__ksc_fs_unhashed(fs)) {
 		spin_unlock(&file_systems_lock);
 		return -EINVAL;
 	}
-	__safec_fs_del_init_rcu(fs);
+	__ksc_fs_del_init_rcu(fs);
 	invalidate_filesystems_string();
 	spin_unlock(&file_systems_lock);
 	synchronize_rcu();
@@ -252,7 +252,7 @@ int unregister_filesystem(struct file_system_type *fs)
 EXPORT_SYMBOL(unregister_filesystem);
 
 #ifdef CONFIG_SYSFS_SYSCALL
-__unsafe static __always_inline void __safec_fs_kfree_str(char *s)
+__unsafe static __always_inline void __ksc_fs_kfree_str(char *s)
 {
 	kfree(s);
 }
@@ -267,16 +267,16 @@ static int fs_index(const char __user *__name)
 		return PTR_ERR(name);
 
 	rcu_read_lock();
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
-		if (strcmp(__safec_fs_name(p), name) == 0) {
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
+		if (strcmp(__ksc_fs_name(p), name) == 0) {
 			rcu_read_unlock();
-			__safec_fs_kfree_str(name);
+			__ksc_fs_kfree_str(name);
 			return index;
 		}
 		index++;
 	}
 	rcu_read_unlock();
-	__safec_fs_kfree_str(name);
+	__ksc_fs_kfree_str(name);
 	return -EINVAL;
 }
 
@@ -287,10 +287,10 @@ static int fs_name(unsigned int index, char __user *buf)
 	int len, res;
 
 	rcu_read_lock();
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
 		if (index--)
 			continue;
-		if (__safec_fs_try_get_owner(p))
+		if (__ksc_fs_try_get_owner(p))
 			found = p;
 		break;
 	}
@@ -299,7 +299,7 @@ static int fs_name(unsigned int index, char __user *buf)
 		return -EINVAL;
 
 	/* OK, we got the reference, so we can safely block */
-	name = __safec_fs_name(found);
+	name = __ksc_fs_name(found);
 	len = strlen(name) + 1;
 	res = copy_to_user(buf, name, len) ? -EFAULT : 0;
 	put_filesystem(found);
@@ -312,7 +312,7 @@ static int fs_maxindex(void)
 	int index = 0;
 
 	rcu_read_lock();
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p))
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p))
 		index++;
 	rcu_read_unlock();
 	return index;
@@ -343,7 +343,7 @@ SYSCALL_DEFINE3(sysfs, int, option, unsigned long, arg1, unsigned long, arg2)
 #endif
 
 __unsafe static __always_inline char *__bidi_indexable
-__safec_bdev_buf_dst(char *buf, size_t size)
+__ksc_bdev_buf_dst(char *buf, size_t size)
 {
 	return __unsafe_forge_bidi_indexable(char *, buf, size);
 }
@@ -354,20 +354,20 @@ int __init list_bdev_fs_names(char *buf, size_t size)
 	size_t len;
 	int count = 0;
 #ifdef __SAFE_C__
-	char *__bidi_indexable dst = __safec_bdev_buf_dst(buf, size);
+	char *__bidi_indexable dst = __ksc_bdev_buf_dst(buf, size);
 #endif
 
 	rcu_read_lock();
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
 #ifdef __SAFE_C__
 		const char *__null_terminated name;
 #else
 		const char *name;
 #endif
 
-		if (!(__safec_fs_flags(p) & FS_REQUIRES_DEV))
+		if (!(__ksc_fs_flags(p) & FS_REQUIRES_DEV))
 			continue;
-		name = __safec_fs_name(p);
+		name = __ksc_fs_name(p);
 		len = strlen(name) + 1;
 		if (len > size) {
 			pr_warn("%s: truncating file system list\n",
@@ -390,7 +390,7 @@ int __init list_bdev_fs_names(char *buf, size_t size)
 
 #ifdef CONFIG_PROC_FS
 __unsafe static __always_inline void
-__safec_invalidate_fss_slot(void)
+__ksc_invalidate_fss_slot(void)
 {
 	struct file_systems_string *__safec_nullable old;
 
@@ -410,7 +410,7 @@ __safec_invalidate_fss_slot(void)
 }
 
 static __always_inline bool
-__safec_fss_slot_matches_gen(unsigned long gen)
+__ksc_fss_slot_matches_gen(unsigned long gen)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -427,7 +427,7 @@ __safec_fss_slot_matches_gen(unsigned long gen)
 }
 
 __unsafe static __always_inline void
-__safec_publish_and_retire_fss(struct file_systems_string *_Owned __safec_nullable new)
+__ksc_publish_and_retire_fss(struct file_systems_string *_Owned __safec_nullable new)
 {
 	struct file_systems_string *__safec_nullable old = file_systems_string_slot.ptr;
 
@@ -437,7 +437,7 @@ __safec_publish_and_retire_fss(struct file_systems_string *_Owned __safec_nullab
 }
 
 __unsafe static __always_inline bool
-__safec_try_show_fss_slot(struct seq_file *m)
+__ksc_try_show_fss_slot(struct seq_file *m)
 {
 	struct file_systems_string *__safec_nullable fss;
 
@@ -456,18 +456,18 @@ static void invalidate_filesystems_string(void)
 {
 	lockdep_assert_held_write(&file_systems_lock);
 	file_systems_gen++;
-	__safec_invalidate_fss_slot();
+	__ksc_invalidate_fss_slot();
 }
 
 __unsafe static __always_inline struct file_systems_string *_Owned __safec_nullable
-__safec_alloc_fss(size_t newlen)
+__ksc_alloc_fss(size_t newlen)
 {
 	return kzalloc(offsetof(struct file_systems_string, string) + newlen + 1,
 		       GFP_KERNEL);
 }
 
 __unsafe static __always_inline void
-__safec_free_fss(struct file_systems_string *_Owned __safec_nullable new)
+__ksc_free_fss(struct file_systems_string *_Owned __safec_nullable new)
 {
 	kfree(new);
 }
@@ -489,14 +489,14 @@ retry:
 	/* pre-calc space for each fs */
 	spin_lock(&file_systems_lock);
 	gen = file_systems_gen;
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
-		if (!(__safec_fs_flags(p) & FS_REQUIRES_DEV))
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
+		if (!(__ksc_fs_flags(p) & FS_REQUIRES_DEV))
 			newlen += strlen("nodev");
-		newlen += strlen("\t") + strlen(__safec_fs_name(p)) + strlen("\n");
+		newlen += strlen("\t") + strlen(__ksc_fs_name(p)) + strlen("\n");
 	}
 	spin_unlock(&file_systems_lock);
 
-	new = __safec_alloc_fss(newlen);
+	new = __ksc_alloc_fss(newlen);
 	if (!new)
 		return -ENOMEM;
 
@@ -512,9 +512,9 @@ retry:
 	/*
 	 * Did someone beat us to it?
 	 */
-	if (__safec_fss_slot_matches_gen(file_systems_gen)) {
+	if (__ksc_fss_slot_matches_gen(file_systems_gen)) {
 		spin_unlock(&file_systems_lock);
-		__safec_free_fss(new);
+		__ksc_free_fss(new);
 		return 0;
 	}
 
@@ -523,7 +523,7 @@ retry:
 	 */
 	if (gen != file_systems_gen) {
 		spin_unlock(&file_systems_lock);
-		__safec_free_fss(new);
+		__ksc_free_fss(new);
 		goto retry;
 	}
 
@@ -535,11 +535,11 @@ retry:
 	 * not changed after reacquiring it.
 	 */
 	usedlen = 0;
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
 		const char *__null_terminated tag =
-			(__safec_fs_flags(p) & FS_REQUIRES_DEV) ? "" : "nodev";
+			(__ksc_fs_flags(p) & FS_REQUIRES_DEV) ? "" : "nodev";
 		usedlen += sprintf(&new->string[usedlen], "%s\t%s\n",
-				   tag, __safec_fs_name(p));
+				   tag, __ksc_fs_name(p));
 	}
 
 #ifdef __SAFE_C__
@@ -559,20 +559,20 @@ retry:
 		 * generation above and messes it up.
 		 */
 		spin_unlock(&file_systems_lock);
-		__safec_free_fss(new);
+		__ksc_free_fss(new);
 		return -EINVAL;
 	}
 #ifdef __SAFE_C__
 	}
 #endif
 
-	__safec_publish_and_retire_fss(new);
+	__ksc_publish_and_retire_fss(new);
 	spin_unlock(&file_systems_lock);
 	return 0;
 }
 
 __unsafe static __always_inline void
-__safec_seq_printf_fs(struct seq_file *m, const char *__null_terminated tag,
+__ksc_seq_printf_fs(struct seq_file *m, const char *__null_terminated tag,
 		      const char *__null_terminated name)
 {
 	seq_printf(m, "%s\t%s\n", tag, name);
@@ -583,10 +583,10 @@ static __cold noinline int filesystems_proc_show_fallback(struct seq_file *m, vo
 	struct file_system_type *p;
 
 	rcu_read_lock();
-	for (p = __safec_fs_first_rcu(); p; p = __safec_fs_next_rcu(p)) {
+	for (p = __ksc_fs_first_rcu(); p; p = __ksc_fs_next_rcu(p)) {
 		const char *__null_terminated tag =
-			(__safec_fs_flags(p) & FS_REQUIRES_DEV) ? "" : "nodev";
-		__safec_seq_printf_fs(m, tag, __safec_fs_name(p));
+			(__ksc_fs_flags(p) & FS_REQUIRES_DEV) ? "" : "nodev";
+		__ksc_seq_printf_fs(m, tag, __ksc_fs_name(p));
 	}
 	rcu_read_unlock();
 	return 0;
@@ -595,7 +595,7 @@ static __cold noinline int filesystems_proc_show_fallback(struct seq_file *m, vo
 static int filesystems_proc_show(struct seq_file *m, void *v)
 {
 	for (;;) {
-		if (likely(__safec_try_show_fss_slot(m)))
+		if (likely(__ksc_try_show_fss_slot(m)))
 			return 0;
 
 		int err = regen_filesystems_string();
@@ -605,7 +605,7 @@ static int filesystems_proc_show(struct seq_file *m, void *v)
 }
 
 static __always_inline struct proc_dir_entry *_Static __safec_nullable
-__safec_proc_create_filesystems(void)
+__ksc_proc_create_filesystems(void)
 {
 	return proc_create_single("filesystems", 0, NULL, filesystems_proc_show);
 }
@@ -614,7 +614,7 @@ static int __init proc_filesystems_init(void)
 {
 	struct proc_dir_entry *pde;
 
-	pde = __safec_proc_create_filesystems();
+	pde = __ksc_proc_create_filesystems();
 	if (!pde)
 		return -ENOMEM;
 	proc_make_permanent(pde);
@@ -630,20 +630,20 @@ __get_fs_type(const char *name, int len)
 
 	rcu_read_lock();
 	fs = find_filesystem(name, len);
-	if (fs && !__safec_fs_try_get_owner(fs))
+	if (fs && !__ksc_fs_try_get_owner(fs))
 		fs = NULL;
 	rcu_read_unlock();
 	return fs;
 }
 
 __unsafe static __always_inline int
-__safec_request_fs_module(int len, const char *name)
+__ksc_request_fs_module(int len, const char *name)
 {
 	return request_module("fs-%.*s", len, name);
 }
 
 __unsafe static __always_inline struct file_system_type *_Static
-__safec_fs_ret_nonnull(struct file_system_type *__safec_nullable fs)
+__ksc_fs_ret_nonnull(struct file_system_type *__safec_nullable fs)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct file_system_type *, fs);
@@ -659,17 +659,17 @@ struct file_system_type *get_fs_type(const char *name)
 	int len = dot ? dot - name : strlen(name);
 
 	fs = __get_fs_type(name, len);
-	if (!fs && (__safec_request_fs_module(len, name) == 0)) {
+	if (!fs && (__ksc_request_fs_module(len, name) == 0)) {
 		fs = __get_fs_type(name, len);
 		if (!fs)
 			pr_warn_once("request_module fs-%.*s succeeded, but still no fs?\n",
 				     len, name);
 	}
 
-	if (dot && fs && !(__safec_fs_flags(fs) & FS_HAS_SUBTYPE)) {
+	if (dot && fs && !(__ksc_fs_flags(fs) & FS_HAS_SUBTYPE)) {
 		put_filesystem(fs);
 		fs = NULL;
 	}
-	return __safec_fs_ret_nonnull(fs);
+	return __ksc_fs_ret_nonnull(fs);
 }
 EXPORT_SYMBOL(get_fs_type);

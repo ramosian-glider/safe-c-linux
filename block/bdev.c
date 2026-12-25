@@ -1485,8 +1485,10 @@ unsigned int block_size(struct block_device *bdev)
 }
 EXPORT_SYMBOL_GPL(block_size);
 
-static int __init setup_bdev_allow_write_mounted(char *str)
+static int __init setup_bdev_allow_write_mounted(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	__unsafe {
 		if (kstrtobool(str, &bdev_allow_write_mounted))
 			pr_warn("Invalid option string for bdev_allow_write_mounted:"

@@ -121,7 +121,7 @@ static void init_vmx_capabilities(struct cpuinfo_x86 *c)
 }
 #endif /* CONFIG_X86_VMX_FEATURE_NAMES */
 
-static int __init nosgx(char *str)
+static int __init nosgx(char *__safec_nullable str)
 {
 	setup_clear_cpu_cap(X86_FEATURE_SGX);
 

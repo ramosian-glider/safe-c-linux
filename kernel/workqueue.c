@@ -1203,16 +1203,16 @@ wq_queue_sys_bh(bool highpri, struct work_struct *work)
 {
 	__unsafe {
 		if (highpri)
-			queue_work(__safec_wq_nonnull(system_bh_highpri_wq), work);
+			queue_work(__ksc_wq_nonnull(system_bh_highpri_wq), work);
 		else
-			queue_work(__safec_wq_nonnull(system_bh_wq), work);
+			queue_work(__ksc_wq_nonnull(system_bh_wq), work);
 	}
 }
 
 static inline void wq_queue_dfl(struct work_struct *work)
 {
 	__unsafe {
-		queue_work(__safec_wq_nonnull(system_dfl_wq), work);
+		queue_work(__ksc_wq_nonnull(system_dfl_wq), work);
 	}
 }
 
@@ -10419,7 +10419,7 @@ static const struct {
 	}
 };
 
-__unsafe static int __safec_wq_sysfs_init(void)
+__unsafe static int __ksc_wq_sysfs_init(void)
 {
 	wq_sysfs_group.attrs = (struct attribute **)wq_sysfs_attrs_box.attrs;
 	wq_subsys.dev_groups = (const struct attribute_group **)wq_sysfs_groups_box.groups;
@@ -10430,7 +10430,7 @@ __unsafe static int __safec_wq_sysfs_init(void)
 
 __unsafe static int __init wq_sysfs_init(void)
 {
-	return __safec_wq_sysfs_init();
+	return __ksc_wq_sysfs_init();
 }
 core_initcall(wq_sysfs_init);
 
@@ -11463,8 +11463,10 @@ void __warn_flushing_systemwide_wq(void)
 }
 EXPORT_SYMBOL(__warn_flushing_systemwide_wq);
 
-static int __init workqueue_unbound_cpus_setup(char *str)
+static int __init workqueue_unbound_cpus_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	if (wq_cpulist_parse_str(str, &wq_cmdline_cpumask) < 0) {
 		cpumask_clear(&wq_cmdline_cpumask);
 		pr_warn("workqueue.unbound_cpus: incorrect CPU range, using default\n");

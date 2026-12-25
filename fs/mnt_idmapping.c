@@ -218,19 +218,19 @@ EXPORT_SYMBOL_GPL(vfsgid_in_group_p);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_free_idmap(struct mnt_idmap *idmap)
+__ksc_free_idmap(struct mnt_idmap *idmap)
 {
 	kfree(idmap);
 }
 
 __unsafe static __always_inline void
-__safec_seq_printf_idmap(struct seq_file *seq, u32 first, uid_t lower, u32 count)
+__ksc_seq_printf_idmap(struct seq_file *seq, u32 first, uid_t lower, u32 count)
 {
 	seq_printf(seq, "%u %u %u", first, lower, count);
 }
 
 __unsafe static __always_inline int
-__safec_copy_extents(const struct uid_gid_map *map_from,
+__ksc_copy_extents(const struct uid_gid_map *map_from,
 		     struct uid_gid_map *map_to, u32 nr_extents)
 {
 	struct uid_gid_extent *forward, *reverse;
@@ -261,19 +261,19 @@ __safec_copy_extents(const struct uid_gid_map *map_from,
 }
 
 __unsafe static __always_inline bool
-__safec_seq_has_overflowed(struct seq_file *seq)
+__ksc_seq_has_overflowed(struct seq_file *seq)
 {
 	return seq_has_overflowed(seq);
 }
 
 __unsafe static __always_inline struct mnt_idmap *
-__safec_unconst_idmap(const struct mnt_idmap *idmap)
+__ksc_unconst_idmap(const struct mnt_idmap *idmap)
 {
 	return __unsafe_forge_single(struct mnt_idmap *, idmap);
 }
 
 __unsafe static __always_inline const struct uid_gid_extent *
-__safec_map_forward_extent(const struct uid_gid_map *map, u32 idx)
+__ksc_map_forward_extent(const struct uid_gid_map *map, u32 idx)
 {
 	const struct uid_gid_extent *__bidi_indexable fwd =
 		__unsafe_forge_bidi_indexable(const struct uid_gid_extent *,
@@ -284,7 +284,7 @@ __safec_map_forward_extent(const struct uid_gid_map *map, u32 idx)
 }
 
 __unsafe static __always_inline u32
-__safec_cur_map_id_range_up(bool uid_map, u32 first, u32 count)
+__ksc_cur_map_id_range_up(bool uid_map, u32 first, u32 count)
 {
 	struct uid_gid_map *map_up = uid_map ?
 		&current_user_ns()->uid_map : &current_user_ns()->gid_map;
@@ -326,7 +326,7 @@ static int copy_mnt_idmap(const struct uid_gid_map *map_from,
 	}
 
 #ifdef __SAFE_C__
-	return __safec_copy_extents(map_from, map_to, nr_extents);
+	return __ksc_copy_extents(map_from, map_to, nr_extents);
 #else
 	forward = kmemdup_array(map_from->forward, nr_extents,
 				sizeof(struct uid_gid_extent),
@@ -367,7 +367,7 @@ static void free_mnt_idmap(struct mnt_idmap *idmap)
 		}
 	}
 #ifdef __SAFE_C__
-	__safec_free_idmap(idmap);
+	__ksc_free_idmap(idmap);
 #else
 	kfree(idmap);
 #endif
@@ -375,7 +375,7 @@ static void free_mnt_idmap(struct mnt_idmap *idmap)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct mnt_idmap *
-__safec_alloc_init_mnt_idmap(struct user_namespace *mnt_userns)
+__ksc_alloc_init_mnt_idmap(struct user_namespace *mnt_userns)
 {
 	struct mnt_idmap *__single idmap;
 	int ret;
@@ -399,7 +399,7 @@ __safec_alloc_init_mnt_idmap(struct user_namespace *mnt_userns)
 struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns)
 {
 #ifdef __SAFE_C__
-	return __safec_alloc_init_mnt_idmap(mnt_userns);
+	return __ksc_alloc_init_mnt_idmap(mnt_userns);
 #else
 	struct mnt_idmap *idmap;
 	int ret;
@@ -431,7 +431,7 @@ struct mnt_idmap *alloc_mnt_idmap(struct user_namespace *mnt_userns)
 const struct mnt_idmap *mnt_idmap_get(const struct mnt_idmap *idmap)
 {
 #ifdef __SAFE_C__
-	struct mnt_idmap *__single nonconst_idmap = __safec_unconst_idmap(idmap);
+	struct mnt_idmap *__single nonconst_idmap = __ksc_unconst_idmap(idmap);
 #else
 	struct mnt_idmap *nonconst_idmap = (struct mnt_idmap *)idmap;
 #endif
@@ -451,7 +451,7 @@ EXPORT_SYMBOL_GPL(mnt_idmap_get);
  * released and free it if we're the last user.
  */
 __unsafe static __always_inline void
-__safec_mnt_idmap_dec_and_free(const struct mnt_idmap *idmap)
+__ksc_mnt_idmap_dec_and_free(const struct mnt_idmap *idmap)
 {
 	struct mnt_idmap *__single nonconst_idmap =
 		__unsafe_forge_single(struct mnt_idmap *, idmap);
@@ -464,7 +464,7 @@ void mnt_idmap_put(const struct mnt_idmap *idmap)
 {
 	if (idmap != &nop_mnt_idmap && idmap != &invalid_mnt_idmap) {
 #ifdef __SAFE_C__
-		__safec_mnt_idmap_dec_and_free(idmap);
+		__ksc_mnt_idmap_dec_and_free(idmap);
 #else
 		struct mnt_idmap *nonconst_idmap = (struct mnt_idmap *)idmap;
 
@@ -477,12 +477,12 @@ EXPORT_SYMBOL_GPL(mnt_idmap_put);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_is_valid_mnt_idmap(const struct mnt_idmap *idmap)
+__ksc_is_valid_mnt_idmap(const struct mnt_idmap *idmap)
 {
 	return is_valid_mnt_idmap(idmap);
 }
 #else
-#define __safec_is_valid_mnt_idmap(idmap) is_valid_mnt_idmap(idmap)
+#define __ksc_is_valid_mnt_idmap(idmap) is_valid_mnt_idmap(idmap)
 #endif
 
 int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, bool uid_map)
@@ -493,7 +493,7 @@ int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, boo
 #endif
 	u32 idx, nr_mappings;
 
-	if (!__safec_is_valid_mnt_idmap(idmap))
+	if (!__ksc_is_valid_mnt_idmap(idmap))
 		return 0;
 
 	/*
@@ -520,7 +520,7 @@ int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, boo
 			extent = &map->extent[idx];
 		else {
 #ifdef __SAFE_C__
-			extent = __safec_map_forward_extent(map, idx);
+			extent = __ksc_map_forward_extent(map, idx);
 #else
 			extent = &map->forward[idx];
 #endif
@@ -532,7 +532,7 @@ int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, boo
 		 * resolved skip the mapping.
 		 */
 #ifdef __SAFE_C__
-		lower = __safec_cur_map_id_range_up(uid_map,
+		lower = __ksc_cur_map_id_range_up(uid_map,
 						    extent->lower_first,
 						    extent->count);
 #else
@@ -542,13 +542,13 @@ int statmount_mnt_idmap(const struct mnt_idmap *idmap, struct seq_file *seq, boo
 			continue;
 
 #ifdef __SAFE_C__
-	__safec_seq_printf_idmap(seq, extent->first, lower,
+	__ksc_seq_printf_idmap(seq, extent->first, lower,
 				 extent->count);
-	if (__safec_seq_has_overflowed(seq))
+	if (__ksc_seq_has_overflowed(seq))
 		return -EAGAIN;
 
 	seq->count++; /* mappings are separated by \0 */
-	if (__safec_seq_has_overflowed(seq))
+	if (__ksc_seq_has_overflowed(seq))
 		return -EAGAIN;
 #else
 	seq_printf(seq, "%u %u %u", extent->first, lower, extent->count);

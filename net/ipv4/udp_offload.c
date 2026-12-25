@@ -171,8 +171,8 @@ static struct sk_buff *__safec_nullable udp_tunnel_gro_rcv(struct sock *sk,
 
 static struct sk_buff *__safec_nullable __skb_udp_tunnel_segment(struct sk_buff *skb,
 	netdev_features_t features,
-	struct sk_buff *(*gso_inner_segment)(struct sk_buff *skb,
-					     netdev_features_t features),
+	struct sk_buff *__safec_nullable (*gso_inner_segment)(struct sk_buff *skb,
+							      netdev_features_t features),
 	__be16 new_protocol, bool is_ipv6)
 {
 	int tnl_hlen = skb_inner_mac_header(skb) - skb_transport_header(skb);
@@ -247,7 +247,7 @@ static struct sk_buff *__safec_nullable __skb_udp_tunnel_segment(struct sk_buff 
 
 	/* segment inner packet. */
 	__unsafe { segs = gso_inner_segment(skb, features); }
-	if (IS_ERR_OR_NULL(segs)) {
+	if (!segs || IS_ERR(segs)) {
 		skb_gso_error_unwind(skb, protocol, tnl_hlen, mac_offset,
 				     mac_len);
 		goto out;
@@ -324,8 +324,8 @@ struct sk_buff *skb_udp_tunnel_segment(struct sk_buff *skb,
 	__be16 protocol = skb->protocol;
 	const struct net_offload *ops;
 	struct sk_buff *__single segs;
-	struct sk_buff *(*gso_inner_segment)(struct sk_buff *skb,
-					     netdev_features_t features);
+	struct sk_buff *__safec_nullable (*gso_inner_segment)(struct sk_buff *skb,
+							      netdev_features_t features);
 
 	__unsafe { segs = ERR_PTR(-EINVAL); }
 

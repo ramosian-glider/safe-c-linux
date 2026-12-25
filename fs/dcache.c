@@ -149,7 +149,7 @@ d_hash(unsigned long hashlen)
 }
 
 static __always_inline const struct qstr *
-__safec_d_name(const struct dentry *dentry)
+__ksc_d_name(const struct dentry *dentry)
 {
 	const struct qstr *__ret;
 
@@ -158,7 +158,7 @@ __safec_d_name(const struct dentry *dentry)
 }
 
 static __always_inline bool
-__safec_inode_dentry_empty(const struct inode *inode)
+__ksc_inode_dentry_empty(const struct inode *inode)
 {
 	bool __ret;
 
@@ -167,20 +167,20 @@ __safec_inode_dentry_empty(const struct inode *inode)
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-__safec_dentry_alias_first(const struct inode *inode)
+__ksc_dentry_alias_first(const struct inode *inode)
 {
 	return hlist_entry_safe(inode->i_dentry.first, struct dentry, d_alias);
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-__safec_dentry_alias_next(const struct dentry *dentry)
+__ksc_dentry_alias_next(const struct dentry *dentry)
 {
 	return hlist_entry_safe(dentry->d_alias.next, struct dentry, d_alias);
 }
 
 #define __safec_for_each_alias(de, inode) \
-	for ((de) = __safec_dentry_alias_first(inode); (de); \
-	     (de) = __safec_dentry_alias_next(de))
+	for ((de) = __ksc_dentry_alias_first(inode); (de); \
+	     (de) = __ksc_dentry_alias_next(de))
 
 #define IN_LOOKUP_SHIFT 10
 __unsafe static struct hlist_bl_head in_lookup_hashtable[1 << IN_LOOKUP_SHIFT];
@@ -556,7 +556,7 @@ __unsafe static __always_inline __noreturn void __dc_bug(void)
 static __always_inline void __dc_hash_del(struct dentry *dentry)
 {
 	__unsafe {
-		struct hlist_bl_head *b = d_hash(__safec_d_name(dentry)->hash);
+		struct hlist_bl_head *b = d_hash(__ksc_d_name(dentry)->hash);
 
 		hlist_bl_lock(b);
 		__hlist_bl_del(&dentry->d_hash);
@@ -567,7 +567,7 @@ static __always_inline void __dc_hash_del(struct dentry *dentry)
 static __always_inline void __dc_hash_rehash(struct dentry *entry)
 {
 	__unsafe {
-		struct hlist_bl_head *b = d_hash(__safec_d_name(entry)->hash);
+		struct hlist_bl_head *b = d_hash(__ksc_d_name(entry)->hash);
 
 		hlist_bl_lock(b);
 		hlist_bl_add_head_rcu(&entry->d_hash, b);
@@ -588,7 +588,7 @@ __dc_in_lookup_unhash(struct dentry *dentry)
 	__unsafe {
 		struct hlist_bl_head *b =
 			in_lookup_hash(dentry->d_parent,
-				       __safec_d_name(dentry)->hash);
+				       __ksc_d_name(dentry)->hash);
 
 		hlist_bl_lock(b);
 		dentry->d_flags &= ~DCACHE_PAR_LOOKUP;
@@ -974,7 +974,7 @@ struct external_name {
 __unsafe static __always_inline struct external_name *
 __external_name_from_ptr(const unsigned char *s)
 {
-	return container_of(s, struct external_name, name[0]);
+	return container_of((const void *)s, struct external_name, name);
 }
 
 __unsafe static __always_inline void
@@ -1174,7 +1174,7 @@ static void dentry_free(struct dentry *dentry)
 static bool inode_notify_dead(struct inode *inode)
 {
 #ifdef __SAFE_C__
-	return !inode->i_nlink && __safec_inode_dentry_empty(inode);
+	return !inode->i_nlink && __ksc_inode_dentry_empty(inode);
 #else
 	return !inode->i_nlink && hlist_empty(&inode->i_dentry);
 #endif
@@ -1935,7 +1935,7 @@ EXPORT_SYMBOL(dget_parent);
 #ifdef __SAFE_C__
 static struct dentry *__safec_nullable __d_find_dir_alias(struct inode *inode)
 {
-	struct dentry *__safec_nullable alias = __safec_dentry_alias_first(inode);
+	struct dentry *__safec_nullable alias = __ksc_dentry_alias_first(inode);
 
 	if (!alias)
 		return NULL;
@@ -1947,7 +1947,7 @@ static struct dentry *__safec_nullable __d_find_any_alias(struct inode *inode)
 {
 	struct dentry *__safec_nullable alias;
 
-	if (__safec_inode_dentry_empty(inode))
+	if (__ksc_inode_dentry_empty(inode))
 		return NULL;
 	__safec_for_each_alias(alias, inode)
 		if (__dc_dget_alias_ilocked(alias))
@@ -2065,7 +2065,7 @@ struct dentry *d_find_alias(struct inode *inode)
 #ifdef __SAFE_C__
 	struct dentry *__safec_nullable de = NULL;
 
-	if (!__safec_inode_dentry_empty(inode)) {
+	if (!__ksc_inode_dentry_empty(inode)) {
 		spin_lock(&inode->i_lock);
 		de = __d_find_alias(inode);
 		spin_unlock(&inode->i_lock);
@@ -2096,9 +2096,9 @@ struct dentry *d_find_alias_rcu(struct inode *inode)
 	spin_lock(&inode->i_lock);
 	// ->i_dentry and ->i_rcu are colocated, but the latter won't be
 	// used without having I_FREEING set, which means no aliases left
-	if (likely(!(__dc_inode_state_read(inode) & I_FREEING) && !__safec_inode_dentry_empty(inode))) {
+	if (likely(!(__dc_inode_state_read(inode) & I_FREEING) && !__ksc_inode_dentry_empty(inode))) {
 		if (S_ISDIR(inode->i_mode)) {
-			de = __safec_dentry_alias_first(inode);
+			de = __ksc_dentry_alias_first(inode);
 		} else {
 			__safec_for_each_alias(de, inode)
 				if (!__dc_d_unhashed(de))
@@ -3222,10 +3222,10 @@ EXPORT_SYMBOL(d_alloc);
 __unsafe static __always_inline struct dentry *
 __dc_d_duplicate_impl(struct dentry *dentry)
 {
-	unsigned int hash = __safec_d_name(dentry)->hash;
+	unsigned int hash = __ksc_d_name(dentry)->hash;
 	struct dentry *parent = __dc_d_parent(dentry);
 	struct dentry *__safec_nullable new = __d_alloc(__dc_d_sb(parent),
-							__safec_d_name(dentry));
+							__ksc_d_name(dentry));
 
 	if (unlikely(!new))
 		return __dc_dentry_err(-ENOMEM);
@@ -3740,7 +3740,7 @@ bool d_same_name(const struct dentry *dentry, const struct dentry *parent,
 		 const struct qstr *name)
 {
 	if (!__dc_has_d_compare(parent)) {
-		if (__safec_d_name(dentry)->len != name->len)
+		if (__ksc_d_name(dentry)->len != name->len)
 			return false;
 		return __dc_dentry_cmp(dentry, name) == 0;
 	}
@@ -4198,7 +4198,7 @@ retry:
 		 * d_lookup() would've found anyway.  If it is, just return it;
 		 * otherwise we really have to repeat the whole thing.
 		 */
-		if (unlikely(__safec_d_name(dentry)->hash != hash))
+		if (unlikely(__ksc_d_name(dentry)->hash != hash))
 			goto mismatch;
 		if (unlikely(__dc_d_parent(dentry) != parent))
 			goto mismatch;
@@ -4437,7 +4437,7 @@ __unsafe static void copy_name(struct dentry *dentry, struct dentry *target)
 		__unsafe { dentry->__d_name = target->__d_name; }
 	} else {
 		dentry->d_shortname = target->d_shortname;
-		__dc_set_inline_name(dentry, __safec_d_name(target)->hash_len);
+		__dc_set_inline_name(dentry, __ksc_d_name(target)->hash_len);
 	}
 	if (old_name && likely(atomic_dec_and_test(&old_name->count)))
 		__dc_kfree_rcu_ext(old_name);
@@ -4889,8 +4889,10 @@ __unsafe static __always_inline int __dc_parse_dhash_entries(char *str)
 			0, &dhash_entries) == 0;
 }
 
-static int __init set_dhash_entries(char *str)
+static int __init set_dhash_entries(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return __dc_parse_dhash_entries(str);
 }
 __setup("dhash_entries=", set_dhash_entries);

@@ -69,7 +69,7 @@ EXPORT_SYMBOL(vmemmap_base);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline p4dval_t *_Static __bidi_indexable
-__safec_forge_p4d_from_pgd(pgdval_t pgd)
+__ksc_forge_p4d_from_pgd(pgdval_t pgd)
 {
 	return __unsafe_forge_bidi_indexable(
 		p4dval_t *,
@@ -78,7 +78,7 @@ __safec_forge_p4d_from_pgd(pgdval_t pgd)
 }
 
 __unsafe static __always_inline pudval_t *_Static __bidi_indexable
-__safec_forge_pud_from_p4d(p4dval_t p4d)
+__ksc_forge_pud_from_p4d(p4dval_t p4d)
 {
 	return __unsafe_forge_bidi_indexable(
 		pudval_t *,
@@ -87,7 +87,7 @@ __safec_forge_pud_from_p4d(p4dval_t p4d)
 }
 
 __unsafe static __always_inline pmdval_t *_Static __bidi_indexable
-__safec_forge_pmd_from_pud(pudval_t pud)
+__ksc_forge_pmd_from_pud(pudval_t pud)
 {
 	return __unsafe_forge_bidi_indexable(
 		pmdval_t *,
@@ -96,25 +96,25 @@ __safec_forge_pmd_from_pud(pudval_t pud)
 }
 
 __unsafe static __always_inline p4dval_t *_Static __bidi_indexable
-__safec_alloc_early_pgt_p4d(void)
+__ksc_alloc_early_pgt_p4d(void)
 {
 	return (p4dval_t *)early_dynamic_pgts[next_early_pgt++];
 }
 
 __unsafe static __always_inline pudval_t *_Static __bidi_indexable
-__safec_alloc_early_pgt_pud(void)
+__ksc_alloc_early_pgt_pud(void)
 {
 	return (pudval_t *)early_dynamic_pgts[next_early_pgt++];
 }
 
 __unsafe static __always_inline pmdval_t *_Static __bidi_indexable
-__safec_alloc_early_pgt_pmd(void)
+__ksc_alloc_early_pgt_pmd(void)
 {
 	return (pmdval_t *)early_dynamic_pgts[next_early_pgt++];
 }
 
 __unsafe static __always_inline void
-__safec_clear_bss_and_brk(void)
+__ksc_clear_bss_and_brk(void)
 {
 	unsigned long bss_size = (unsigned long)__bss_stop - (unsigned long)__bss_start;
 	unsigned long brk_size = (unsigned long)&__brk_limit - (unsigned long)&__brk_base;
@@ -124,7 +124,7 @@ __safec_clear_bss_and_brk(void)
 }
 
 __unsafe static __always_inline void
-__safec_copy_rm_data(char *real_mode_data)
+__ksc_copy_rm_data(char *real_mode_data)
 {
 	memcpy(&boot_params,
 	       __unsafe_forge_bidi_indexable(char *, real_mode_data, sizeof(boot_params)),
@@ -132,48 +132,48 @@ __safec_copy_rm_data(char *real_mode_data)
 }
 
 __unsafe static __always_inline void
-__safec_copy_cmdline(unsigned long cmd_line_ptr)
+__ksc_copy_cmdline(unsigned long cmd_line_ptr)
 {
 	memcpy(boot_command_line,
 	       __unsafe_forge_bidi_indexable(char *, __va(cmd_line_ptr), COMMAND_LINE_SIZE),
 	       COMMAND_LINE_SIZE);
 }
 
-__unsafe static __always_inline void __safec_flush_cr4_tlb(void)
+__unsafe static __always_inline void __ksc_flush_cr4_tlb(void)
 {
 	__native_tlb_flush_global(this_cpu_read(cpu_tlbstate.cr4));
 }
 
-__unsafe static __always_inline char *__safec_va_char(char *real_mode_data)
+__unsafe static __always_inline char *__ksc_va_char(char *real_mode_data)
 {
 	return __unsafe_forge_single(char *, __va(real_mode_data));
 }
 
 __unsafe static __always_inline void *__safec_nullable
-__safec_vc_boot_ghcb_ptr(void)
+__ksc_vc_boot_ghcb_ptr(void)
 {
 	return __unsafe_forge_single(void *__safec_nullable, vc_boot_ghcb);
 }
 
 static __always_inline void
-__safec_write_pgt_val(unsigned long *entry, unsigned long val)
+__ksc_write_pgt_val(unsigned long *entry, unsigned long val)
 {
 	__unsafe { *entry = val; }
 }
 #else
-#define __safec_forge_p4d_from_pgd(pgd) \
+#define __ksc_forge_p4d_from_pgd(pgd) \
 	((p4dval_t *)(((pgd) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
-#define __safec_forge_pud_from_p4d(p4d) \
+#define __ksc_forge_pud_from_p4d(p4d) \
 	((pudval_t *)(((p4d) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
-#define __safec_forge_pmd_from_pud(pud) \
+#define __ksc_forge_pmd_from_pud(pud) \
 	((pmdval_t *)(((pud) & PTE_PFN_MASK) + __START_KERNEL_map - phys_base))
-#define __safec_alloc_early_pgt_p4d() \
+#define __ksc_alloc_early_pgt_p4d() \
 	((p4dval_t *)early_dynamic_pgts[next_early_pgt++])
-#define __safec_alloc_early_pgt_pud() \
+#define __ksc_alloc_early_pgt_pud() \
 	((pudval_t *)early_dynamic_pgts[next_early_pgt++])
-#define __safec_alloc_early_pgt_pmd() \
+#define __ksc_alloc_early_pgt_pmd() \
 	((pmdval_t *)early_dynamic_pgts[next_early_pgt++])
-#define __safec_write_pgt_val(entry, val) (*(entry) = (val))
+#define __ksc_write_pgt_val(entry, val) (*(entry) = (val))
 #endif
 
 /* Wipe all early page tables except for the kernel symbol map */
@@ -209,7 +209,7 @@ again:
 	if (!pgtable_l5_enabled())
 		p4d_p = pgd_p;
 	else if (pgd)
-		p4d_p = __safec_forge_p4d_from_pgd(pgd);
+		p4d_p = __ksc_forge_p4d_from_pgd(pgd);
 	else {
 		unsigned int idx;
 
@@ -219,15 +219,15 @@ again:
 			goto again;
 		}
 
-		p4d_p = __safec_alloc_early_pgt_p4d();
+		p4d_p = __ksc_alloc_early_pgt_p4d();
 		memset(p4d_p, 0, sizeof(*p4d_p) * PTRS_PER_P4D);
-		__safec_write_pgt_val(pgd_p, (pgdval_t)p4d_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
+		__ksc_write_pgt_val(pgd_p, (pgdval_t)p4d_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
 	p4d_p += p4d_index(address);
 	p4d = *p4d_p;
 
 	if (p4d)
-		pud_p = __safec_forge_pud_from_p4d(p4d);
+		pud_p = __ksc_forge_pud_from_p4d(p4d);
 	else {
 		unsigned int idx;
 
@@ -237,15 +237,15 @@ again:
 			goto again;
 		}
 
-		pud_p = __safec_alloc_early_pgt_pud();
+		pud_p = __ksc_alloc_early_pgt_pud();
 		memset(pud_p, 0, sizeof(*pud_p) * PTRS_PER_PUD);
-		__safec_write_pgt_val(p4d_p, (p4dval_t)pud_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
+		__ksc_write_pgt_val(p4d_p, (p4dval_t)pud_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
 	pud_p += pud_index(address);
 	pud = *pud_p;
 
 	if (pud)
-		pmd_p = __safec_forge_pmd_from_pud(pud);
+		pmd_p = __ksc_forge_pmd_from_pud(pud);
 	else {
 		unsigned int idx;
 
@@ -255,11 +255,11 @@ again:
 			goto again;
 		}
 
-		pmd_p = __safec_alloc_early_pgt_pmd();
+		pmd_p = __ksc_alloc_early_pgt_pmd();
 		memset(pmd_p, 0, sizeof(*pmd_p) * PTRS_PER_PMD);
-		__safec_write_pgt_val(pud_p, (pudval_t)pmd_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
+		__ksc_write_pgt_val(pud_p, (pudval_t)pmd_p - __START_KERNEL_map + phys_base + _KERNPG_TABLE);
 	}
-	__safec_write_pgt_val(&pmd_p[pmd_index(address)], pmd);
+	__ksc_write_pgt_val(&pmd_p[pmd_index(address)], pmd);
 
 	return true;
 }
@@ -295,7 +295,7 @@ void __init do_early_exception(struct pt_regs *regs, int trapnr)
 void __init clear_bss(void)
 {
 #ifdef __SAFE_C__
-	__safec_clear_bss_and_brk();
+	__ksc_clear_bss_and_brk();
 #else
 	memset(__bss_start, 0,
 	       (unsigned long) __bss_stop - (unsigned long) __bss_start);
@@ -327,7 +327,7 @@ static void __init copy_bootdata(char *real_mode_data)
 	sme_map_bootdata(real_mode_data);
 
 #ifdef __SAFE_C__
-	__safec_copy_rm_data(real_mode_data);
+	__ksc_copy_rm_data(real_mode_data);
 #else
 	memcpy(&boot_params, real_mode_data, sizeof(boot_params));
 #endif
@@ -335,7 +335,7 @@ static void __init copy_bootdata(char *real_mode_data)
 	cmd_line_ptr = get_cmd_line_ptr();
 	if (cmd_line_ptr) {
 #ifdef __SAFE_C__
-		__safec_copy_cmdline(cmd_line_ptr);
+		__ksc_copy_cmdline(cmd_line_ptr);
 #else
 		command_line = __va(cmd_line_ptr);
 		memcpy(boot_command_line, command_line, COMMAND_LINE_SIZE);
@@ -406,7 +406,7 @@ asmlinkage __visible void __init __noreturn x86_64_start_kernel(char * real_mode
 	 * instrumentation to work.
 	 */
 #ifdef __SAFE_C__
-	__safec_flush_cr4_tlb();
+	__ksc_flush_cr4_tlb();
 #else
 	__native_tlb_flush_global(this_cpu_read(cpu_tlbstate.cr4));
 #endif
@@ -417,7 +417,7 @@ asmlinkage __visible void __init __noreturn x86_64_start_kernel(char * real_mode
 	tdx_early_init();
 
 #ifdef __SAFE_C__
-	copy_bootdata(__safec_va_char(real_mode_data));
+	copy_bootdata(__ksc_va_char(real_mode_data));
 #else
 	copy_bootdata(__va(real_mode_data));
 #endif
@@ -438,7 +438,7 @@ void __init __noreturn x86_64_start_reservations(char *real_mode_data)
 	/* version is always not zero if it is copied */
 	if (!boot_params.hdr.version)
 #ifdef __SAFE_C__
-		copy_bootdata(__safec_va_char(real_mode_data));
+		copy_bootdata(__ksc_va_char(real_mode_data));
 #else
 		copy_bootdata(__va(real_mode_data));
 #endif
@@ -463,7 +463,7 @@ void early_setup_idt(void)
 	if (IS_ENABLED(CONFIG_AMD_MEM_ENCRYPT)) {
 		setup_ghcb();
 #ifdef __SAFE_C__
-		handler = __safec_vc_boot_ghcb_ptr();
+		handler = __ksc_vc_boot_ghcb_ptr();
 #else
 		handler = (void *)vc_boot_ghcb;
 #endif

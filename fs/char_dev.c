@@ -34,13 +34,13 @@ __unsafe static struct char_dev_map_box __safec_cdev_map __ro_after_init;
 #define cdev_map (__safec_cdev_map.ptr)
 
 __unsafe static __always_inline struct char_device_struct *_Unchecked
-__safec_err_chrdev(long err)
+__ksc_err_chrdev(long err)
 {
 	return ERR_PTR(err);
 }
 #else
 static struct kobj_map *cdev_map __ro_after_init;
-#define __safec_err_chrdev(err) ERR_PTR(err)
+#define __ksc_err_chrdev(err) ERR_PTR(err)
 #endif
 
 #if defined(__SAFE_C__) && !defined(CONFIG_PREEMPT_RT)
@@ -73,7 +73,7 @@ struct chrdev_slot {
 __unsafe static struct chrdev_slot chrdevs[CHRDEV_MAJOR_HASH_SIZE];
 
 static __always_inline struct char_device_struct *_Unchecked __safec_nullable
-__safec_chrdev_head(int idx)
+__ksc_chrdev_head(int idx)
 {
 	__unsafe {
 		return chrdevs[idx].head;
@@ -81,7 +81,7 @@ __safec_chrdev_head(int idx)
 }
 
 static __always_inline struct char_device_struct *_Unchecked __safec_nullable
-__safec_chrdev_next(const struct char_device_struct *_Unchecked cd)
+__ksc_chrdev_next(const struct char_device_struct *_Unchecked cd)
 {
 	__unsafe {
 		return cd->next;
@@ -89,19 +89,19 @@ __safec_chrdev_next(const struct char_device_struct *_Unchecked cd)
 }
 
 __unsafe static __always_inline struct char_device_struct *_Owned __safec_nullable
-__safec_alloc_chrdev(void)
+__ksc_alloc_chrdev(void)
 {
 	return kzalloc_obj(struct char_device_struct);
 }
 
 __unsafe static __always_inline void
-__safec_free_chrdev(struct char_device_struct *_Owned __safec_nullable cd)
+__ksc_free_chrdev(struct char_device_struct *_Owned __safec_nullable cd)
 {
 	kfree(cd);
 }
 
 __unsafe static __always_inline struct char_device_struct *_Unchecked
-__safec_chrdev_insert(int idx,
+__ksc_chrdev_insert(int idx,
 		      struct char_device_struct *_Unchecked __safec_nullable prev,
 		      struct char_device_struct *_Unchecked __safec_nullable curr,
 		      struct char_device_struct *_Owned cd)
@@ -117,7 +117,7 @@ __safec_chrdev_insert(int idx,
 }
 
 __unsafe static __always_inline struct char_device_struct *_Owned __safec_nullable
-__safec_chrdev_unlink(int idx, unsigned major, unsigned baseminor, int minorct)
+__ksc_chrdev_unlink(int idx, unsigned major, unsigned baseminor, int minorct)
 {
 	struct char_device_struct *cd = NULL;
 	struct char_device_struct **cp;
@@ -139,39 +139,39 @@ __safec_chrdev_unlink(int idx, unsigned major, unsigned baseminor, int minorct)
 }
 
 __unsafe static __always_inline struct cdev *_Owned __safec_nullable
-__safec_cdev_alloc(void)
+__ksc_cdev_alloc(void)
 {
 	return cdev_alloc();
 }
 
 __unsafe static __always_inline void
-__safec_cdev_put_owned(struct cdev *_Owned cdev)
+__ksc_cdev_put_owned(struct cdev *_Owned cdev)
 {
 	kobject_put(&cdev->kobj);
 }
 
 __unsafe static __always_inline int
-__safec_cdev_set_name(struct cdev *cdev, const char *name)
+__ksc_cdev_set_name(struct cdev *cdev, const char *name)
 {
 	return kobject_set_name(&cdev->kobj, "%s", name);
 }
 
 __unsafe static __always_inline void
-__safec_cdev_set_ops(struct cdev *cdev, const struct file_operations *fops)
+__ksc_cdev_set_ops(struct cdev *cdev, const struct file_operations *fops)
 {
 	cdev->owner = fops->owner;
 	cdev->ops = fops;
 }
 
 __unsafe static __always_inline void
-__safec_chrdev_set_cdev(struct char_device_struct *_Unchecked cd,
+__ksc_chrdev_set_cdev(struct char_device_struct *_Unchecked cd,
 			struct cdev *_Owned cdev)
 {
 	cd->cdev = cdev;
 }
 
 static __always_inline struct cdev *__safec_nullable
-__safec_chrdev_get_cdev(const struct char_device_struct *cd)
+__ksc_chrdev_get_cdev(const struct char_device_struct *cd)
 {
 	__unsafe {
 		return cd->cdev;
@@ -179,7 +179,7 @@ __safec_chrdev_get_cdev(const struct char_device_struct *cd)
 }
 
 static __always_inline unsigned int
-__safec_chrdev_major(const struct char_device_struct *_Unchecked cd)
+__ksc_chrdev_major(const struct char_device_struct *_Unchecked cd)
 {
 	__unsafe {
 		return cd->major;
@@ -187,14 +187,14 @@ __safec_chrdev_major(const struct char_device_struct *_Unchecked cd)
 }
 
 static __always_inline unsigned int
-__safec_chrdev_baseminor(const struct char_device_struct *_Unchecked cd)
+__ksc_chrdev_baseminor(const struct char_device_struct *_Unchecked cd)
 {
 	__unsafe {
 		return cd->baseminor;
 	}
 }
 __unsafe static __always_inline void
-__safec_chrdev_show_seq(struct seq_file *f,
+__ksc_chrdev_show_seq(struct seq_file *f,
 			const struct char_device_struct *_Unchecked cd)
 {
 	seq_printf(f, "%3d %s\n", cd->major,
@@ -218,9 +218,9 @@ void chrdev_show(struct seq_file *f, off_t offset)
 	struct char_device_struct *_Unchecked __safec_nullable cd;
 
 	mutex_lock(&chrdevs_lock);
-	for (cd = __safec_chrdev_head(major_to_index(offset)); cd; cd = __safec_chrdev_next(cd)) {
-		if (__safec_chrdev_major(cd) == offset)
-			__safec_chrdev_show_seq(f, cd);
+	for (cd = __ksc_chrdev_head(major_to_index(offset)); cd; cd = __ksc_chrdev_next(cd)) {
+		if (__ksc_chrdev_major(cd) == offset)
+			__ksc_chrdev_show_seq(f, cd);
 	}
 #else
 	struct char_device_struct *__safec_nullable cd;
@@ -248,7 +248,7 @@ static int find_dynamic_major(void)
 
 	for (i = ARRAY_SIZE(chrdevs)-1; i >= CHRDEV_MAJOR_DYN_END; i--) {
 #ifdef __SAFE_C__
-		if (__safec_chrdev_head(i) == NULL)
+		if (__ksc_chrdev_head(i) == NULL)
 #else
 		if (chrdevs[i] == NULL)
 #endif
@@ -258,8 +258,8 @@ static int find_dynamic_major(void)
 	for (i = CHRDEV_MAJOR_DYN_EXT_START;
 	     i >= CHRDEV_MAJOR_DYN_EXT_END; i--) {
 #ifdef __SAFE_C__
-		for (cd = __safec_chrdev_head(major_to_index(i)); cd; cd = __safec_chrdev_next(cd))
-			if (__safec_chrdev_major(cd) == i)
+		for (cd = __ksc_chrdev_head(major_to_index(i)); cd; cd = __ksc_chrdev_next(cd))
+			if (__ksc_chrdev_major(cd) == i)
 				break;
 #else
 		for (cd = chrdevs[major_to_index(i)]; cd; cd = cd->next)
@@ -296,18 +296,18 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 	if (major >= CHRDEV_MAJOR_MAX) {
 		pr_err("CHRDEV \"%s\" major requested (%u) is greater than the maximum (%u)\n",
 		       name, major, CHRDEV_MAJOR_MAX-1);
-		return __safec_err_chrdev(-EINVAL);
+		return __ksc_err_chrdev(-EINVAL);
 	}
 
 	if (minorct > MINORMASK + 1 - baseminor) {
 		pr_err("CHRDEV \"%s\" minor range requested (%u-%u) is out of range of maximum range (%u-%u) for a single major\n",
 			name, baseminor, baseminor + minorct - 1, 0, MINORMASK);
-		return __safec_err_chrdev(-EINVAL);
+		return __ksc_err_chrdev(-EINVAL);
 	}
 
-	cd = __safec_alloc_chrdev();
+	cd = __ksc_alloc_chrdev();
 	if (cd == NULL)
-		return __safec_err_chrdev(-ENOMEM);
+		return __ksc_err_chrdev(-ENOMEM);
 
 	mutex_lock(&chrdevs_lock);
 
@@ -317,15 +317,15 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 			pr_err("CHRDEV \"%s\" dynamic allocation region is full\n",
 			       name);
 			mutex_unlock(&chrdevs_lock);
-			__safec_free_chrdev(cd);
-			return __safec_err_chrdev(ret);
+			__ksc_free_chrdev(cd);
+			return __ksc_err_chrdev(ret);
 		}
 		major = ret;
 	}
 
 	ret = -EBUSY;
 	i = major_to_index(major);
-	for (curr = __safec_chrdev_head(i); curr; prev = curr, curr = __safec_chrdev_next(curr)) {
+	for (curr = __ksc_chrdev_head(i); curr; prev = curr, curr = __ksc_chrdev_next(curr)) {
 		unsigned int curr_major;
 		unsigned int curr_base;
 		int curr_minorct;
@@ -348,8 +348,8 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 			break;
 
 		mutex_unlock(&chrdevs_lock);
-		__safec_free_chrdev(cd);
-		return __safec_err_chrdev(ret);
+		__ksc_free_chrdev(cd);
+		return __ksc_err_chrdev(ret);
 	}
 
 	cd->major = major;
@@ -359,7 +359,7 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 
 	{
 		struct char_device_struct *_Unchecked inserted =
-			__safec_chrdev_insert(i, prev, curr, cd);
+			__ksc_chrdev_insert(i, prev, curr, cd);
 
 		mutex_unlock(&chrdevs_lock);
 		return inserted;
@@ -379,18 +379,18 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 	if (major >= CHRDEV_MAJOR_MAX) {
 		pr_err("CHRDEV \"%s\" major requested (%u) is greater than the maximum (%u)\n",
 		       name, major, CHRDEV_MAJOR_MAX-1);
-		return __safec_err_chrdev(-EINVAL);
+		return __ksc_err_chrdev(-EINVAL);
 	}
 
 	if (minorct > MINORMASK + 1 - baseminor) {
 		pr_err("CHRDEV \"%s\" minor range requested (%u-%u) is out of range of maximum range (%u-%u) for a single major\n",
 			name, baseminor, baseminor + minorct - 1, 0, MINORMASK);
-		return __safec_err_chrdev(-EINVAL);
+		return __ksc_err_chrdev(-EINVAL);
 	}
 
 	cd = kzalloc_obj(struct char_device_struct);
 	if (cd == NULL)
-		return __safec_err_chrdev(-ENOMEM);
+		return __ksc_err_chrdev(-ENOMEM);
 
 	guard(mutex)(&chrdevs_lock);
 
@@ -399,7 +399,7 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 		if (ret < 0) {
 			pr_err("CHRDEV \"%s\" dynamic allocation region is full\n",
 			       name);
-			return __safec_err_chrdev(ret);
+			return __ksc_err_chrdev(ret);
 		}
 		major = ret;
 	}
@@ -419,7 +419,7 @@ __register_chrdev_region(unsigned int major, unsigned int baseminor,
 		if (curr->baseminor >= baseminor + minorct)
 			break;
 
-		return __safec_err_chrdev(ret);
+		return __ksc_err_chrdev(ret);
 	}
 
 	cd->major = major;
@@ -447,7 +447,7 @@ __unregister_chrdev_region(unsigned major, unsigned baseminor, int minorct)
 	int i = major_to_index(major);
 
 	mutex_lock(&chrdevs_lock);
-	cd = __safec_chrdev_unlink(i, major, baseminor, minorct);
+	cd = __ksc_chrdev_unlink(i, major, baseminor, minorct);
 	mutex_unlock(&chrdevs_lock);
 	return cd;
 }
@@ -515,7 +515,7 @@ fail:
 		next = MKDEV(MAJOR(n)+1, 0);
 		old = __unregister_chrdev_region(MAJOR(n), MINOR(n), next - n);
 		if (old)
-			__safec_free_chrdev(old);
+			__ksc_free_chrdev(old);
 #else
 		struct char_device_struct *__safec_nullable old;
 
@@ -547,7 +547,7 @@ int alloc_chrdev_region(dev_t *dev, unsigned baseminor, unsigned count,
 	cd = __register_chrdev_region(0, baseminor, count, name);
 	if (IS_ERR(cd))
 		return PTR_ERR(cd);
-	*dev = MKDEV(__safec_chrdev_major(cd), __safec_chrdev_baseminor(cd));
+	*dev = MKDEV(__ksc_chrdev_major(cd), __ksc_chrdev_baseminor(cd));
 	return 0;
 #else
 	struct char_device_struct *cd;
@@ -598,8 +598,8 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 #ifdef __SAFE_C__
 	if (IS_ERR(cd))
 		return PTR_ERR(cd);
-	cd_major = __safec_chrdev_major(cd);
-	cdev = __safec_cdev_alloc();
+	cd_major = __ksc_chrdev_major(cd);
+	cdev = __ksc_cdev_alloc();
 #else
 	if (IS_ERR(cd))
 		return PTR_ERR(cd);
@@ -609,13 +609,13 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 		goto out2;
 
 #ifdef __SAFE_C__
-	__safec_cdev_set_ops(cdev, fops);
+	__ksc_cdev_set_ops(cdev, fops);
 #else
 	cdev->owner = fops->owner;
 	cdev->ops = fops;
 #endif
 #ifdef __SAFE_C__
-	err = __safec_cdev_set_name(cdev, name);
+	err = __ksc_cdev_set_name(cdev, name);
 #else
 	err = kobject_set_name(&cdev->kobj, "%s", name);
 #endif
@@ -631,7 +631,7 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 		goto out;
 
 #ifdef __SAFE_C__
-	__safec_chrdev_set_cdev(cd, cdev);
+	__ksc_chrdev_set_cdev(cd, cdev);
 	return major ? 0 : cd_major;
 #else
 	cd->cdev = cdev;
@@ -639,7 +639,7 @@ int __register_chrdev(unsigned int major, unsigned int baseminor,
 #endif
 out:
 #ifdef __SAFE_C__
-	__safec_cdev_put_owned(cdev);
+	__ksc_cdev_put_owned(cdev);
 #else
 	kobject_put(&cdev->kobj);
 #endif
@@ -650,7 +650,7 @@ out2:
 
 		old = __unregister_chrdev_region(cd_major, baseminor, count);
 		if (old)
-			__safec_free_chrdev(old);
+			__ksc_free_chrdev(old);
 #else
 		struct char_device_struct *__safec_nullable old;
 
@@ -685,7 +685,7 @@ void unregister_chrdev_region(dev_t from, unsigned count)
 			next = to;
 		cd = __unregister_chrdev_region(MAJOR(n), MINOR(n), next - n);
 		if (cd)
-			__safec_free_chrdev(cd);
+			__ksc_free_chrdev(cd);
 #else
 		struct char_device_struct *__safec_nullable cd;
 
@@ -718,11 +718,11 @@ void __unregister_chrdev(unsigned int major, unsigned int baseminor,
 
 	cd = __unregister_chrdev_region(major, baseminor, count);
 	if (cd) {
-		struct cdev *__safec_nullable cdev = __safec_chrdev_get_cdev(cd);
+		struct cdev *__safec_nullable cdev = __ksc_chrdev_get_cdev(cd);
 
 		if (cdev)
 			cdev_del(cdev);
-		__safec_free_chrdev(cd);
+		__ksc_free_chrdev(cd);
 	}
 #else
 	struct char_device_struct *__safec_nullable cd;
@@ -746,7 +746,7 @@ __unsafe static __cacheline_aligned_in_smp DEFINE_SPINLOCK(cdev_lock);
 
 #ifdef __SAFE_C__
 static __always_inline struct kobject *__safec_nullable
-__safec_cdev_get_kobj(struct cdev *p)
+__ksc_cdev_get_kobj(struct cdev *p)
 {
 	struct module *_Unchecked __safec_nullable owner;
 	struct kobject *__safec_nullable kobj;
@@ -763,7 +763,7 @@ __safec_cdev_get_kobj(struct cdev *p)
 }
 
 static __always_inline void
-__safec_cdev_put_owner(struct cdev *p)
+__ksc_cdev_put_owner(struct cdev *p)
 {
 	struct module *_Unchecked __safec_nullable owner;
 
@@ -773,13 +773,13 @@ __safec_cdev_put_owner(struct cdev *p)
 }
 
 __unsafe static __always_inline struct cdev *__safec_nullable
-__safec_inode_cdev(const struct inode *inode)
+__ksc_inode_cdev(const struct inode *inode)
 {
 	return inode->i_cdev;
 }
 
 __unsafe static __always_inline struct cdev *
-__safec_inode_attach_cdev(struct inode *inode, struct cdev *new)
+__ksc_inode_attach_cdev(struct inode *inode, struct cdev *new)
 {
 	struct cdev *__safec_nullable p = inode->i_cdev;
 
@@ -791,43 +791,43 @@ __safec_inode_attach_cdev(struct inode *inode, struct cdev *new)
 }
 
 static __always_inline void
-__safec_kobject_get_parent(struct kobject *kobj)
+__ksc_kobject_get_parent(struct kobject *kobj)
 {
 	__unsafe { kobject_get(kobj->parent); }
 }
 
 static __always_inline void
-__safec_kobject_put_parent(struct kobject *kobj)
+__ksc_kobject_put_parent(struct kobject *kobj)
 {
 	__unsafe { kobject_put(kobj->parent); }
 }
 
 __unsafe static __always_inline void
-__safec_free_cdev_dynamic(struct cdev *p)
+__ksc_free_cdev_dynamic(struct cdev *p)
 {
 	kfree(p);
 }
 
 __unsafe static __always_inline struct cdev *
-__safec_kobj_to_cdev(struct kobject *kobj)
+__ksc_kobj_to_cdev(struct kobject *kobj)
 {
 	return container_of(kobj, struct cdev, kobj);
 }
 
 __unsafe static __always_inline const struct file_operations *__safec_nullable
-__safec_cdev_fops_get(const struct cdev *p)
+__ksc_cdev_fops_get(const struct cdev *p)
 {
 	return fops_get(p->ops);
 }
 
 __unsafe static __always_inline void
-__safec_replace_fops(struct file *filp, const struct file_operations *fops)
+__ksc_replace_fops(struct file *filp, const struct file_operations *fops)
 {
 	replace_fops(filp, fops);
 }
 
 __unsafe static __always_inline int
-__safec_filp_open(struct inode *inode, struct file *filp)
+__ksc_filp_open(struct inode *inode, struct file *filp)
 {
 	if (filp->f_op->open)
 		return filp->f_op->open(inode, filp);
@@ -835,7 +835,7 @@ __safec_filp_open(struct inode *inode, struct file *filp)
 }
 
 __unsafe static __always_inline void
-__safec_cd_forget(struct inode *inode)
+__ksc_cd_forget(struct inode *inode)
 {
 	list_del_init(&inode->i_devices);
 	inode->i_cdev = NULL;
@@ -843,7 +843,7 @@ __safec_cd_forget(struct inode *inode)
 }
 
 __unsafe static __always_inline void
-__safec_cdev_purge_one(struct cdev *cdev)
+__ksc_cdev_purge_one(struct cdev *cdev)
 {
 	struct inode *inode = container_of(cdev->list.next, struct inode, i_devices);
 
@@ -852,13 +852,13 @@ __safec_cdev_purge_one(struct cdev *cdev)
 }
 
 __unsafe static __always_inline struct cdev *__safec_nullable
-__safec_void_to_cdev(void *__safec_nullable data)
+__ksc_void_to_cdev(void *__safec_nullable data)
 {
 	return data;
 }
 
 __unsafe static __always_inline int
-__safec_kobj_map_cdev(dev_t dev, unsigned count,
+__ksc_kobj_map_cdev(dev_t dev, unsigned count,
 		      kobj_probe_t *probe, int (*lock)(dev_t, void *),
 		      struct cdev *p)
 {
@@ -866,13 +866,13 @@ __safec_kobj_map_cdev(dev_t dev, unsigned count,
 }
 
 __unsafe static __always_inline void
-__safec_cdev_zero(struct cdev *cdev)
+__ksc_cdev_zero(struct cdev *cdev)
 {
 	memset(cdev, 0, sizeof *cdev);
 }
 
 __unsafe static __always_inline void
-__safec_request_char_major(dev_t dev)
+__ksc_request_char_major(dev_t dev)
 {
 	if (request_module("char-major-%d-%d", MAJOR(dev), MINOR(dev)) > 0)
 		/* Make old-style 2.4 aliases work */
@@ -883,7 +883,7 @@ __safec_request_char_major(dev_t dev)
 static struct kobject *__safec_nullable cdev_get(struct cdev *p)
 {
 #ifdef __SAFE_C__
-	return __safec_cdev_get_kobj(p);
+	return __ksc_cdev_get_kobj(p);
 #else
 	struct module *__safec_nullable owner = p->owner;
 	struct kobject *__safec_nullable kobj;
@@ -901,7 +901,7 @@ void cdev_put(struct cdev *__safec_nullable p)
 {
 	if (p) {
 #ifdef __SAFE_C__
-		__safec_cdev_put_owner(p);
+		__ksc_cdev_put_owner(p);
 #else
 		struct module *__safec_nullable owner = p->owner;
 		kobject_put(&p->kobj);
@@ -922,7 +922,7 @@ static int chrdev_open(struct inode *inode, struct file *filp)
 	int ret = 0;
 
 	spin_lock(&cdev_lock);
-	p = __safec_inode_cdev(inode);
+	p = __ksc_inode_cdev(inode);
 	if (!p) {
 		struct kobject *__safec_nullable kobj;
 		int idx;
@@ -931,11 +931,11 @@ static int chrdev_open(struct inode *inode, struct file *filp)
 		if (!kobj)
 			return -ENXIO;
 		{
-			struct cdev *new_cdev = __safec_kobj_to_cdev(kobj);
+			struct cdev *new_cdev = __ksc_kobj_to_cdev(kobj);
 			struct cdev *cur;
 
 			spin_lock(&cdev_lock);
-			cur = __safec_inode_attach_cdev(inode, new_cdev);
+			cur = __ksc_inode_attach_cdev(inode, new_cdev);
 			p = cur;
 			if (cur != new_cdev) {
 				new = new_cdev;
@@ -957,12 +957,12 @@ static int chrdev_open(struct inode *inode, struct file *filp)
 		return -ENXIO;
 
 	ret = -ENXIO;
-	__unsafe { fops = __safec_cdev_fops_get(p); }
+	__unsafe { fops = __ksc_cdev_fops_get(p); }
 	if (!fops)
 		goto out_cdev_put;
 
-	__safec_replace_fops(filp, fops);
-	ret = __safec_filp_open(inode, filp);
+	__ksc_replace_fops(filp, fops);
+	ret = __ksc_filp_open(inode, filp);
 	if (ret)
 		goto out_cdev_put;
 
@@ -1029,7 +1029,7 @@ void cd_forget(struct inode *inode)
 {
 	spin_lock(&cdev_lock);
 #ifdef __SAFE_C__
-	__safec_cd_forget(inode);
+	__ksc_cd_forget(inode);
 #else
 	list_del_init(&inode->i_devices);
 	inode->i_cdev = NULL;
@@ -1043,7 +1043,7 @@ static void cdev_purge(struct cdev *cdev)
 	spin_lock(&cdev_lock);
 	while (!list_empty(&cdev->list)) {
 #ifdef __SAFE_C__
-		__safec_cdev_purge_one(cdev);
+		__ksc_cdev_purge_one(cdev);
 #else
 		struct inode *inode;
 		inode = container_of(cdev->list.next, struct inode, i_devices);
@@ -1079,7 +1079,7 @@ static int exact_lock(dev_t dev, void *__safec_nullable data)
 	struct cdev *__single __safec_nullable p;
 
 #ifdef __SAFE_C__
-	p = __safec_void_to_cdev(data);
+	p = __ksc_void_to_cdev(data);
 #else
 	p = data;
 #endif
@@ -1111,7 +1111,7 @@ int cdev_add(struct cdev *p, dev_t dev, unsigned count)
 	}
 
 #ifdef __SAFE_C__
-	error = __safec_kobj_map_cdev(dev, count, exact_match, exact_lock, p);
+	error = __ksc_kobj_map_cdev(dev, count, exact_match, exact_lock, p);
 #else
 	error = kobj_map(cdev_map, dev, count, NULL,
 			 exact_match, exact_lock, p);
@@ -1120,7 +1120,7 @@ int cdev_add(struct cdev *p, dev_t dev, unsigned count)
 		goto err;
 
 #ifdef __SAFE_C__
-	__safec_kobject_get_parent(&p->kobj);
+	__ksc_kobject_get_parent(&p->kobj);
 #else
 	kobject_get(p->kobj.parent);
 #endif
@@ -1247,10 +1247,10 @@ void cdev_del(struct cdev *p)
 static void cdev_default_release(struct kobject *kobj)
 {
 #ifdef __SAFE_C__
-	struct cdev *p = __safec_kobj_to_cdev(kobj);
+	struct cdev *p = __ksc_kobj_to_cdev(kobj);
 
 	cdev_purge(p);
-	__safec_kobject_put_parent(kobj);
+	__ksc_kobject_put_parent(kobj);
 #else
 	struct cdev *p = container_of(kobj, struct cdev, kobj);
 	struct kobject *__safec_nullable parent = kobj->parent;
@@ -1263,11 +1263,11 @@ static void cdev_default_release(struct kobject *kobj)
 static void cdev_dynamic_release(struct kobject *kobj)
 {
 #ifdef __SAFE_C__
-	struct cdev *p = __safec_kobj_to_cdev(kobj);
+	struct cdev *p = __ksc_kobj_to_cdev(kobj);
 
 	cdev_purge(p);
-	__safec_free_cdev_dynamic(p);
-	__safec_kobject_put_parent(kobj);
+	__ksc_free_cdev_dynamic(p);
+	__ksc_kobject_put_parent(kobj);
 #else
 	struct cdev *p = container_of(kobj, struct cdev, kobj);
 	struct kobject *__safec_nullable parent = kobj->parent;
@@ -1312,7 +1312,7 @@ __unsafe struct cdev *__safec_nullable cdev_alloc(void)
 void cdev_init(struct cdev *cdev, const struct file_operations *fops)
 {
 #ifdef __SAFE_C__
-	__safec_cdev_zero(cdev);
+	__ksc_cdev_zero(cdev);
 #else
 	memset(cdev, 0, sizeof *cdev);
 #endif
@@ -1325,7 +1325,7 @@ static struct kobject *__safec_nullable base_probe(dev_t dev, int *part,
 						    void *__safec_nullable data)
 {
 #ifdef __SAFE_C__
-	__safec_request_char_major(dev);
+	__ksc_request_char_major(dev);
 #else
 	if (request_module("char-major-%d-%d", MAJOR(dev), MINOR(dev)) > 0)
 		/* Make old-style 2.4 aliases work */

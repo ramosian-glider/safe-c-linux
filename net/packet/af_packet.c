@@ -2633,8 +2633,8 @@ struct tpacket_uarg {
 	void			*ph;
 };
 
-static void tpacket_ubuf_complete(struct sk_buff *skb, struct ubuf_info *uarg,
-				  bool success)
+static void tpacket_ubuf_complete(struct sk_buff *__safec_nullable skb,
+				  struct ubuf_info *uarg, bool success)
 {
 	struct tpacket_uarg *tu = container_of(uarg, struct tpacket_uarg, ubuf);
 	struct packet_sock *po = tu->po;
@@ -2646,7 +2646,7 @@ static void tpacket_ubuf_complete(struct sk_buff *skb, struct ubuf_info *uarg,
 	if (!refcount_dec_and_test(&uarg->refcnt))
 		return;
 
-	ts = __packet_set_timestamp(po, ph, skb);
+	ts = skb ? __packet_set_timestamp(po, ph, skb) : 0;
 	__packet_set_status(po, ph, TP_STATUS_AVAILABLE | ts);
 
 	packet_dec_pending(&po->tx_ring);

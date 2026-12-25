@@ -534,51 +534,51 @@ int nla_append(struct sk_buff *skb, int attrlen, const void *data);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_skb_tailroom(const struct sk_buff *skb)
+__ksc_skb_tailroom(const struct sk_buff *skb)
 {
 	return skb_tailroom(skb);
 }
 
 __unsafe static __always_inline unsigned char *
-__safec_skb_tail_pointer(const struct sk_buff *skb)
+__ksc_skb_tail_pointer(const struct sk_buff *skb)
 {
 	return skb_tail_pointer(skb);
 }
 
 __unsafe static __always_inline void *
-__safec_skb_put(struct sk_buff *skb, unsigned int len)
+__ksc_skb_put(struct sk_buff *skb, unsigned int len)
 {
 	return __skb_put(skb, len);
 }
 
 __unsafe static __always_inline uintptr_t
-__safec_skb_data_addr(const struct sk_buff *skb)
+__ksc_skb_data_addr(const struct sk_buff *skb)
 {
 	return (uintptr_t)skb->data;
 }
 
 __unsafe static __always_inline struct nlmsghdr *
-__safec_nlmsg_next(const struct nlmsghdr *nlh, int totlen)
+__ksc_nlmsg_next(const struct nlmsghdr *nlh, int totlen)
 {
 	return __unsafe_forge_single(struct nlmsghdr *,
 				     (void *)((unsigned long)nlh + totlen));
 }
 
 __unsafe static __always_inline struct nlattr *
-__safec_nla_next(const struct nlattr *nla, unsigned int totlen)
+__ksc_nla_next(const struct nlattr *nla, unsigned int totlen)
 {
 	return __unsafe_forge_single(struct nlattr *,
 				     (void *)((unsigned long)nla + totlen));
 }
 
 __unsafe static __always_inline const void *
-__safec_str_to_void(const char *str)
+__ksc_str_to_void(const char *str)
 {
 	return __unsafe_forge_single(const void *, str);
 }
 
 __unsafe static __always_inline void *__bidi_indexable
-__safec_nlmsg_append_pad_ptr(struct sk_buff *skb, u32 size, size_t pad)
+__ksc_nlmsg_append_pad_ptr(struct sk_buff *skb, u32 size, size_t pad)
 {
 	return __unsafe_forge_bidi_indexable(void *,
 					     (void *)((unsigned long)skb_tail_pointer(skb) + size),
@@ -586,7 +586,7 @@ __safec_nlmsg_append_pad_ptr(struct sk_buff *skb, u32 size, size_t pad)
 }
 
 __unsafe static __always_inline struct nlattr *
-__safec_nla_nest_start_ptr(struct sk_buff *skb)
+__ksc_nla_nest_start_ptr(struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct nlattr *, skb_tail_pointer(skb));
 }
@@ -716,7 +716,7 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
 	*remaining -= totlen;
 
 #ifdef __SAFE_C__
-	return __safec_nlmsg_next(nlh, totlen);
+	return __ksc_nlmsg_next(nlh, totlen);
 #else
 	return (struct nlmsghdr *) ((unsigned char *) nlh + totlen);
 #endif
@@ -870,7 +870,7 @@ nlmsg_put(struct sk_buff *skb, u32 portid, u32 seq,
 					 int type, int payload, int flags)
 {
 #ifdef __SAFE_C__
-	if (unlikely(__safec_skb_tailroom(skb) < nlmsg_total_size(payload)))
+	if (unlikely(__ksc_skb_tailroom(skb) < nlmsg_total_size(payload)))
 		return NULL;
 #else
 	if (unlikely(skb_tailroom(skb) < nlmsg_total_size(payload)))
@@ -895,17 +895,17 @@ __safec_nullable
 nlmsg_append(struct sk_buff *skb, u32 size)
 {
 #ifdef __SAFE_C__
-	if (unlikely(__safec_skb_tailroom(skb) < NLMSG_ALIGN(size)))
+	if (unlikely(__ksc_skb_tailroom(skb) < NLMSG_ALIGN(size)))
 		return NULL;
 
 	if (NLMSG_ALIGN(size) - size) {
 		size_t pad = NLMSG_ALIGN(size) - size;
 		void *__bidi_indexable tail =
-			__safec_nlmsg_append_pad_ptr(skb, size, pad);
+			__ksc_nlmsg_append_pad_ptr(skb, size, pad);
 
 		memset(tail, 0, pad);
 	}
-	return __safec_skb_put(skb, NLMSG_ALIGN(size));
+	return __ksc_skb_put(skb, NLMSG_ALIGN(size));
 #else
 	if (unlikely(skb_tailroom(skb) < NLMSG_ALIGN(size)))
 		return NULL;
@@ -993,7 +993,7 @@ nlmsg_new_large(size_t payload)
 static inline void nlmsg_end(struct sk_buff *skb, struct nlmsghdr *nlh)
 {
 #ifdef __SAFE_C__
-	nlh->nlmsg_len = (unsigned long)__safec_skb_tail_pointer(skb) -
+	nlh->nlmsg_len = (unsigned long)__ksc_skb_tail_pointer(skb) -
 			 (unsigned long)nlh;
 #else
 	nlh->nlmsg_len = skb_tail_pointer(skb) - (unsigned char *)nlh;
@@ -1009,7 +1009,7 @@ static inline void nlmsg_end(struct sk_buff *skb, struct nlmsghdr *nlh)
 static inline void *nlmsg_get_pos(struct sk_buff *skb)
 {
 #ifdef __SAFE_C__
-	return __safec_skb_tail_pointer(skb);
+	return __ksc_skb_tail_pointer(skb);
 #else
 	return skb_tail_pointer(skb);
 #endif
@@ -1027,7 +1027,7 @@ static inline void nlmsg_trim(struct sk_buff *skb,
 {
 	if (mark) {
 #ifdef __SAFE_C__
-		uintptr_t d = __safec_skb_data_addr(skb);
+		uintptr_t d = __ksc_skb_data_addr(skb);
 
 		WARN_ON((uintptr_t)mark < d);
 		skb_trim(skb, (uintptr_t)mark - d);
@@ -1225,7 +1225,7 @@ __unsafe static inline void *nla_data(const struct nlattr *nla)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const struct nlattr *
-__safec_nla_nested_attr(const struct nlattr *nla)
+__ksc_nla_nested_attr(const struct nlattr *nla)
 {
 	return __unsafe_forge_single(const struct nlattr *, nla_data(nla));
 }
@@ -1266,7 +1266,7 @@ static inline struct nlattr *nla_next(const struct nlattr *nla, int *remaining)
 
 	*remaining -= totlen;
 #ifdef __SAFE_C__
-	return __safec_nla_next(nla, totlen);
+	return __ksc_nla_next(nla, totlen);
 #else
 	return (struct nlattr *) ((char *) nla + totlen);
 #endif
@@ -1283,7 +1283,7 @@ static inline struct nlattr *
 nla_find_nested(const struct nlattr *nla, int attrtype)
 {
 #ifdef __SAFE_C__
-	return nla_find(__safec_nla_nested_attr(nla), nla_len(nla), attrtype);
+	return nla_find(__ksc_nla_nested_attr(nla), nla_len(nla), attrtype);
 #else
 	return nla_find(nla_data(nla), nla_len(nla), attrtype);
 #endif
@@ -1568,7 +1568,7 @@ static inline int nla_put_string(struct sk_buff *skb, int attrtype,
 #ifdef __SAFE_C__
 	size_t len = strlen(str) + 1;
 
-	return nla_put(skb, attrtype, len, __safec_str_to_void(str));
+	return nla_put(skb, attrtype, len, __ksc_str_to_void(str));
 #else
 	return nla_put(skb, attrtype, strlen(str) + 1, str);
 #endif
@@ -2141,9 +2141,9 @@ static inline void *nla_memdup_noprof(const struct nlattr *src, gfp_t gfp)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct nlattr *__safec_nullable
-__safec_nla_nest_start_noflag(struct sk_buff *skb, int attrtype)
+__ksc_nla_nest_start_noflag(struct sk_buff *skb, int attrtype)
 {
-	struct nlattr *start = __safec_nla_nest_start_ptr(skb);
+	struct nlattr *start = __ksc_nla_nest_start_ptr(skb);
 
 	if (nla_put(skb, attrtype, 0, NULL) < 0)
 		return NULL;
@@ -2158,7 +2158,7 @@ nla_nest_start_noflag(struct sk_buff *skb,
 						   int attrtype)
 {
 #ifdef __SAFE_C__
-	return __safec_nla_nest_start_noflag(skb, attrtype);
+	return __ksc_nla_nest_start_noflag(skb, attrtype);
 #else
 	struct nlattr *start = (struct nlattr *)skb_tail_pointer(skb);
 
@@ -2199,7 +2199,7 @@ nla_nest_start(struct sk_buff *skb, int attrtype)
 static inline int nla_nest_end(struct sk_buff *skb, struct nlattr *start)
 {
 #ifdef __SAFE_C__
-	unsigned long diff = (unsigned long)__safec_skb_tail_pointer(skb) -
+	unsigned long diff = (unsigned long)__ksc_skb_tail_pointer(skb) -
 			     (unsigned long)start;
 #else
 	unsigned long diff = skb_tail_pointer(skb) - (unsigned char *)start;
@@ -2224,7 +2224,7 @@ static inline int nla_nest_end(struct sk_buff *skb, struct nlattr *start)
 static inline int nla_nest_end_safe(struct sk_buff *skb, struct nlattr *start)
 {
 #ifdef __SAFE_C__
-	if ((unsigned long)__safec_skb_tail_pointer(skb) -
+	if ((unsigned long)__ksc_skb_tail_pointer(skb) -
 	    (unsigned long)start > U16_MAX)
 		return -EMSGSIZE;
 #else
@@ -2283,7 +2283,7 @@ static inline int __nla_validate_nested(const struct nlattr *start, int maxtype,
 					struct netlink_ext_ack *__safec_nullable extack)
 {
 #ifdef __SAFE_C__
-	return __nla_validate(__safec_nla_nested_attr(start), nla_len(start),
+	return __nla_validate(__ksc_nla_nested_attr(start), nla_len(start),
 			      maxtype, policy, validate, extack);
 #else
 	return __nla_validate(nla_data(start), nla_len(start), maxtype, policy,
@@ -2325,7 +2325,7 @@ static inline bool nla_need_padding_for_64bit(struct sk_buff *skb)
 	 * 8-byte aligned.
 	 */
 #ifdef __SAFE_C__
-	if (IS_ALIGNED((unsigned long)__safec_skb_tail_pointer(skb), 8))
+	if (IS_ALIGNED((unsigned long)__ksc_skb_tail_pointer(skb), 8))
 		return true;
 #else
 	if (IS_ALIGNED((unsigned long)skb_tail_pointer(skb), 8))

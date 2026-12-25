@@ -339,7 +339,7 @@ void disable_ioapic_support(void)
 	ioapic_is_disabled = true;
 }
 
-static int __init parse_noapic(char *str)
+static int __init parse_noapic(char *__safec_nullable str)
 {
 	/* disable IO-APIC */
 	disable_ioapic_support();
@@ -1682,7 +1682,7 @@ void __init setup_ioapic_ids_from_mpc(void)
 
 int no_timer_check __initdata;
 
-static int __init notimercheck(char *s)
+static int __init notimercheck(char *__safec_nullable s)
 {
 	no_timer_check = 1;
 	return 1;
@@ -2273,7 +2273,7 @@ static inline void __init unlock_ExtINT_logic(void)
 
 __unsafe static int disable_timer_pin_1 __initdata;
 /* Actually the next is obsolete, but keep it for paranoid reasons -AK */
-static int __init disable_timer_pin_setup(char *arg)
+static int __init disable_timer_pin_setup(char *__safec_nullable arg)
 {
 	disable_timer_pin_1 = 1;
 	return 0;

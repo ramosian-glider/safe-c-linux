@@ -166,19 +166,19 @@ static ssize_t action_arg_word_end(const char *__counted_by(len) buf,
 }
 
 __unsafe static __always_inline const char *__bidi_indexable
-__safec_uevent_b(const char *buf, size_t count)
+__ksc_uevent_b(const char *buf, size_t count)
 {
 	return __unsafe_forge_bidi_indexable(const char *, buf, count);
 }
 
 __unsafe static __always_inline const char *__null_terminated
-__safec_uevent_cstr(const void *p)
+__ksc_uevent_cstr(const void *p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static __always_inline int
-__safec_uevent_synth_no_uuid(struct kobject *kobj, enum kobject_action action)
+__ksc_uevent_synth_no_uuid(struct kobject *kobj, enum kobject_action action)
 {
 	char synth_arg[] = "SYNTH_UUID=0";
 	char *no_uuid_envp[] = { synth_arg, NULL };
@@ -188,7 +188,7 @@ __safec_uevent_synth_no_uuid(struct kobject *kobj, enum kobject_action action)
 }
 
 __unsafe static __always_inline int
-__safec_uevent_env_send(struct kobject *kobj, enum kobject_action action,
+__ksc_uevent_env_send(struct kobject *kobj, enum kobject_action action,
 			struct kobj_uevent_env *env)
 {
 	return kobject_uevent_env(kobj, action,
@@ -196,7 +196,7 @@ __safec_uevent_env_send(struct kobject *kobj, enum kobject_action action,
 }
 
 __unsafe static __always_inline int
-__safec_add_uevent_ext(struct kobj_uevent_env *env,
+__ksc_add_uevent_ext(struct kobj_uevent_env *env,
 		       char *_Unchecked __safec_nullable *_Unchecked __safec_nullable envp_ext)
 {
 	char *_Unchecked __safec_nullable *__unsafe_indexable ep =
@@ -214,19 +214,19 @@ __safec_add_uevent_ext(struct kobj_uevent_env *env,
 }
 
 __unsafe static __always_inline struct kobj_uevent_env *_Owned __safec_nullable
-__safec_alloc_uevent_env(void)
+__ksc_alloc_uevent_env(void)
 {
 	return kzalloc(sizeof(struct kobj_uevent_env), GFP_KERNEL);
 }
 
 __unsafe static __always_inline void
-__safec_free_uevent_env(struct kobj_uevent_env *_Owned __safec_nullable env)
+__ksc_free_uevent_env(struct kobj_uevent_env *_Owned __safec_nullable env)
 {
 	kfree(env);
 }
 
 static __always_inline struct kset *__safec_nullable
-__safec_find_kset(struct kobject *kobj)
+__ksc_find_kset(struct kobject *kobj)
 {
 	struct kobject *top_kobj = kobj;
 
@@ -238,7 +238,7 @@ __safec_find_kset(struct kobject *kobj)
 }
 
 static __always_inline const struct kset_uevent_ops *__safec_nullable
-__safec_kset_uevent_ops(const struct kset *kset)
+__ksc_kset_uevent_ops(const struct kset *kset)
 {
 	__unsafe {
 		return kset->uevent_ops;
@@ -265,7 +265,7 @@ kobject_action_args(const char *__counted_by(count) buf, size_t count,
 		return NULL;
 	}
 
-	env = __safec_alloc_uevent_env();
+	env = __ksc_alloc_uevent_env();
 	if (!env) {
 		*err = -ENOMEM;
 		return NULL;
@@ -338,16 +338,16 @@ kobject_action_args(const char *__counted_by(count) buf, size_t count,
 
 	return env;
 out:
-	__safec_free_uevent_env(env);
+	__ksc_free_uevent_env(env);
 	*err = -EINVAL;
 	return NULL;
 }
 #else
-#define __safec_alloc_uevent_env()	kzalloc(sizeof(struct kobj_uevent_env), GFP_KERNEL)
-#define __safec_free_uevent_env(env)	kfree(env)
-#define __safec_kset_uevent_ops(kset)	((kset)->uevent_ops)
+#define __ksc_alloc_uevent_env()	kzalloc(sizeof(struct kobj_uevent_env), GFP_KERNEL)
+#define __ksc_free_uevent_env(env)	kfree(env)
+#define __ksc_kset_uevent_ops(kset)	((kset)->uevent_ops)
 
-static inline struct kset *__safec_find_kset(struct kobject *kobj)
+static inline struct kset *__ksc_find_kset(struct kobject *kobj)
 {
 	struct kobject *top_kobj = kobj;
 
@@ -457,7 +457,7 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 	char *__safec_nullable devpath;
 	int r;
 
-	b = __safec_uevent_b(buf, count);
+	b = __ksc_uevent_b(buf, count);
 	r = kobject_action_type(b, count, &action, &args_off, &has_args);
 	if (r) {
 		msg = "unknown uevent action string";
@@ -465,7 +465,7 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 	}
 
 	if (!has_args) {
-		r = __safec_uevent_synth_no_uuid(kobj, action);
+		r = __ksc_uevent_synth_no_uuid(kobj, action);
 		goto out;
 	}
 
@@ -476,15 +476,15 @@ int kobject_synth_uevent(struct kobject *kobj, const char *buf, size_t count)
 		goto out;
 	}
 
-	r = __safec_uevent_env_send(kobj, action, env);
-	__safec_free_uevent_env(env);
+	r = __ksc_uevent_env_send(kobj, action, env);
+	__ksc_free_uevent_env(env);
 out:
 	if (r) {
 		const char *__null_terminated dp_nt;
 		const char *__null_terminated msg_nt;
 
 		devpath = kobject_get_path(kobj, GFP_KERNEL);
-		dp_nt = devpath ? __safec_uevent_cstr(devpath) : "unknown device";
+		dp_nt = devpath ? __ksc_uevent_cstr(devpath) : "unknown device";
 		msg_nt = msg ?: "failed to send uevent";
 		pr_warn_ratelimited("synth uevent: %s: %s\n", dp_nt, msg_nt);
 		kfree(devpath);
@@ -857,7 +857,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		 (const char *__null_terminated)__func__);
 
 	/* search the kset we belong to */
-	kset = __safec_find_kset(kobj);
+	kset = __ksc_find_kset(kobj);
 	if (!kset) {
 		pr_debug("kobject: '%s' (%p): %s: attempted to send uevent "
 			 "without kset!\n", kobject_name(kobj), kobj,
@@ -865,7 +865,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		return -EINVAL;
 	}
 
-	uevent_ops = __safec_kset_uevent_ops(kset);
+	uevent_ops = __ksc_kset_uevent_ops(kset);
 
 	/* skip the event, if uevent_suppress is set*/
 	if (kobj->uevent_suppress) {
@@ -926,7 +926,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 	}
 
 	/* environment buffer */
-	env = __safec_alloc_uevent_env();
+	env = __ksc_alloc_uevent_env();
 	if (!env)
 		return -ENOMEM;
 
@@ -937,7 +937,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 		retval = -ENOENT;
 		goto exit;
 	}
-	devpath = __safec_uevent_cstr(devpath_raw);
+	devpath = __ksc_uevent_cstr(devpath_raw);
 #else
 	devpath = kobject_get_path(kobj, GFP_KERNEL);
 	if (!devpath) {
@@ -960,7 +960,7 @@ int kobject_uevent_env(struct kobject *kobj, enum kobject_action action,
 	/* keys passed in from the caller */
 	if (envp_ext) {
 #ifdef __SAFE_C__
-		retval = __safec_add_uevent_ext(env, envp_ext);
+		retval = __ksc_add_uevent_ext(env, envp_ext);
 		if (retval)
 			goto exit;
 #else
@@ -1063,7 +1063,7 @@ exit:
 #else
 	kfree(devpath);
 #endif
-	__safec_free_uevent_env(env);
+	__ksc_free_uevent_env(env);
 	return retval;
 }
 EXPORT_SYMBOL_GPL(kobject_uevent_env);

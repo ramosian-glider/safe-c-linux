@@ -485,7 +485,7 @@ ww_mutex_set_context_fastpath(struct ww_mutex *lock, struct ww_acquire_ctx *ctx)
 	unlock_wait_lock(&lock->base, &flags);
 	wake_up_q(&wake_q);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif

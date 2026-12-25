@@ -165,13 +165,13 @@ __copy_to_user(void __user *to, const void *from, unsigned long n)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_uaccess_barrier_nospec(void)
+__unsafe static __always_inline void __ksc_uaccess_barrier_nospec(void)
 {
 	barrier_nospec();
 }
 
 __unsafe static __always_inline void
-__safec_copy_from_user_fail_zero(void *to, unsigned long n, unsigned long res)
+__ksc_copy_from_user_fail_zero(void *to, unsigned long n, unsigned long res)
 {
 	void *__bidi_indexable __to =
 		__unsafe_forge_bidi_indexable(void *, to, n);
@@ -198,7 +198,7 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 		 * finished:
 		 */
 #ifdef __SAFE_C__
-		__safec_uaccess_barrier_nospec();
+		__ksc_uaccess_barrier_nospec();
 #else
 		barrier_nospec();
 #endif
@@ -210,7 +210,7 @@ _inline_copy_from_user(void *to, const void __user *from, unsigned long n)
 		return 0;
 fail:
 #ifdef __SAFE_C__
-	__safec_copy_from_user_fail_zero(to, n, res);
+	__ksc_copy_from_user_fail_zero(to, n, res);
 #else
 	memset(to + (n - res), 0, res);
 #endif

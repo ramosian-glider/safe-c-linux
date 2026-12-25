@@ -399,8 +399,10 @@ bool mirrored_kernelcore __initdata_memblock;
  * kernelcore=size sets the amount of memory for use for allocations that
  * cannot be reclaimed or migrated.
  */
-static int __init cmdline_parse_kernelcore(char *p)
+static int __init cmdline_parse_kernelcore(char *__safec_nullable p)
 {
+	if (!p)
+		return -EINVAL;
 	/* parse kernelcore=mirror */
 	if (__mminit_parse_option_mirror(p)) {
 		mirrored_kernelcore = true;
@@ -416,8 +418,10 @@ early_param("kernelcore", cmdline_parse_kernelcore);
  * movablecore=size sets the amount of memory for use for allocations that
  * can be reclaimed or migrated.
  */
-static int __init cmdline_parse_movablecore(char *p)
+static int __init cmdline_parse_movablecore(char *__safec_nullable p)
 {
+	if (!p)
+		return -EINVAL;
 	return cmdline_parse_core(p, &required_movablecore,
 				  &required_movablecore_percent);
 }
@@ -2760,16 +2764,20 @@ __mminit_kstrtobool_early(char *buf, bool *res)
 
 __unsafe static bool _init_on_alloc_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_ALLOC_DEFAULT_ON);
-static int __init early_init_on_alloc(char *buf)
+static int __init early_init_on_alloc(char *__safec_nullable buf)
 {
+	if (!buf)
+		return -EINVAL;
 	return __mminit_kstrtobool_early(buf, &_init_on_alloc_enabled_early);
 }
 early_param("init_on_alloc", early_init_on_alloc);
 
 __unsafe static bool _init_on_free_enabled_early __read_mostly
 				= IS_ENABLED(CONFIG_INIT_ON_FREE_DEFAULT_ON);
-static int __init early_init_on_free(char *buf)
+static int __init early_init_on_free(char *__safec_nullable buf)
 {
+	if (!buf)
+		return -EINVAL;
 	return __mminit_kstrtobool_early(buf, &_init_on_free_enabled_early);
 }
 early_param("init_on_free", early_init_on_free);
@@ -2778,8 +2786,10 @@ DEFINE_STATIC_KEY_MAYBE(CONFIG_DEBUG_VM, check_pages_enabled);
 
 __unsafe static bool check_pages_enabled_early __initdata;
 
-static int __init early_check_pages(char *buf)
+static int __init early_check_pages(char *__safec_nullable buf)
 {
+	if (!buf)
+		return -EINVAL;
 	return __mminit_kstrtobool_early(buf, &check_pages_enabled_early);
 }
 early_param("check_pages", early_check_pages);

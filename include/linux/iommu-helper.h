@@ -18,7 +18,7 @@ static inline unsigned long iommu_device_max_index(unsigned long size,
 }
 
 __unsafe static __always_inline void
-__safec_iommu_check_boundary(unsigned long boundary_size)
+__ksc_iommu_check_boundary(unsigned long boundary_size)
 {
 	BUG_ON(!is_power_of_2(boundary_size));
 }
@@ -26,7 +26,7 @@ __safec_iommu_check_boundary(unsigned long boundary_size)
 static inline int iommu_is_span_boundary(unsigned int index, unsigned int nr,
 		unsigned long shift, unsigned long boundary_size)
 {
-	__safec_iommu_check_boundary(boundary_size);
+	__ksc_iommu_check_boundary(boundary_size);
 
 	shift = (shift + index) & (boundary_size - 1);
 	return shift + nr > boundary_size;

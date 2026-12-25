@@ -296,7 +296,7 @@ __unsafe static inline void qdisc_warn_nonwc(const char *txt, struct Qdisc *qdis
 
 static inline unsigned int qdisc_peek_len(struct Qdisc *sch)
 {
-	struct sk_buff *skb;
+	struct sk_buff *__safec_nullable skb;
 	unsigned int len;
 
 	skb = sch->ops->peek(sch);

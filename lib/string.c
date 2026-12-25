@@ -82,6 +82,9 @@ __str_forge_bidi_cu8(const void *p, size_t n)
  * @s2: The other string
  * @len: the maximum number of characters to compare
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int strncasecmp(const char *s1, const char *s2, size_t len)
 {
 	/* Yes, Virginia, it had better be unsigned */
@@ -110,6 +113,9 @@ EXPORT_SYMBOL(strncasecmp);
 #endif
 
 #ifndef __HAVE_ARCH_STRCASECMP
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int strcasecmp(const char *s1, const char *s2)
 {
 	int c1, c2;
@@ -131,6 +137,9 @@ EXPORT_SYMBOL(strcasecmp);
 #endif
 
 #ifndef __HAVE_ARCH_STRCPY
+#ifdef __SAFE_C__
+__unsafe
+#endif
 char *strcpy(char *dest, const char *src)
 {
 #ifdef __SAFE_C__
@@ -310,6 +319,9 @@ char *stpcpy(char *__restrict__ dest, const char *__restrict__ src)
 EXPORT_SYMBOL(stpcpy);
 
 #ifndef __HAVE_ARCH_STRCAT
+#ifdef __SAFE_C__
+__unsafe
+#endif
 char *strcat(char *dest, const char *src)
 {
 #ifdef __SAFE_C__
@@ -343,6 +355,9 @@ EXPORT_SYMBOL(strcat);
 #endif
 
 #ifndef __HAVE_ARCH_STRNCAT
+#ifdef __SAFE_C__
+__unsafe
+#endif
 char *strncat(char *dest, const char *src, size_t count)
 {
 #ifdef __SAFE_C__
@@ -441,6 +456,9 @@ EXPORT_SYMBOL(strlcat);
  * @cs: One string
  * @ct: Another string
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int strcmp(const char *cs, const char *ct)
 {
 	unsigned char c1, c2;
@@ -467,6 +485,9 @@ EXPORT_SYMBOL(strcmp);
  * @ct: Another string
  * @count: The maximum number of bytes to compare
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int strncmp(const char *cs, const char *ct, size_t count)
 {
 	unsigned char c1, c2;
@@ -497,7 +518,7 @@ EXPORT_SYMBOL(strncmp);
  * be searched for.
  */
 #ifdef __SAFE_C__
-char *strchr(const char *s, int c)
+__unsafe char *strchr(const char *s, int c)
 {
 	for (; *s != (char)c; ++s)
 		if (*s == '\0')
@@ -566,7 +587,7 @@ char *strnchrnul(const char *s, size_t count, int c)
  * @c: The character to search for
  */
 #ifdef __SAFE_C__
-char *strrchr(const char *s, int c)
+__unsafe char *strrchr(const char *s, int c)
 {
 	const char *__null_terminated __safec_nullable last = NULL;
 
@@ -631,6 +652,9 @@ EXPORT_SYMBOL(strnchr);
 #endif
 
 #ifndef __HAVE_ARCH_STRLEN
+#ifdef __SAFE_C__
+__unsafe
+#endif
 size_t strlen(const char *s)
 {
 #ifdef __SAFE_C__
@@ -651,6 +675,9 @@ EXPORT_SYMBOL(strlen);
 #endif
 
 #ifndef __HAVE_ARCH_STRNLEN
+#ifdef __SAFE_C__
+__unsafe
+#endif
 size_t strnlen(const char *s, size_t count)
 {
 #ifdef __SAFE_C__
@@ -676,6 +703,9 @@ EXPORT_SYMBOL(strnlen);
  * @s: The string to be searched
  * @accept: The string to search for
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 size_t strspn(const char *s, const char *accept)
 {
 #ifdef __SAFE_C__
@@ -705,6 +735,9 @@ EXPORT_SYMBOL(strspn);
  * @s: The string to be searched
  * @reject: The string to avoid
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 size_t strcspn(const char *s, const char *reject)
 {
 #ifdef __SAFE_C__
@@ -734,6 +767,9 @@ EXPORT_SYMBOL(strcspn);
  * @cs: The string to be searched
  * @ct: The characters to search for
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 char *strpbrk(const char *cs, const char *ct)
 {
 #ifdef __SAFE_C__
@@ -952,6 +988,9 @@ EXPORT_SYMBOL(memmove);
  * @count: The size of the area.
  */
 #undef memcmp
+#ifdef __SAFE_C__
+__unsafe
+#endif
 __visible int memcmp(const void *cs, const void *ct, size_t count)
 {
 #ifdef __SAFE_C__
@@ -1016,6 +1055,9 @@ EXPORT_SYMBOL(memcmp);
  * while this particular implementation is a simple (tail) call to memcmp, do
  * not rely on anything but whether the return value is zero or non-zero.
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 int bcmp(const void *a, const void *b, size_t len)
 {
 #ifdef __SAFE_C__
@@ -1072,7 +1114,7 @@ EXPORT_SYMBOL(memscan);
  * @s2: The string to search for
  */
 #ifdef __SAFE_C__
-char *strstr(const char *s1, const char *s2)
+__unsafe char *strstr(const char *s1, const char *s2)
 {
 	size_t l1, l2;
 
@@ -1175,6 +1217,9 @@ EXPORT_SYMBOL(strnstr);
  * returns the address of the first occurrence of @c, or %NULL
  * if @c is not found
  */
+#ifdef __SAFE_C__
+__unsafe
+#endif
 void *memchr(const void *s, int c, size_t n)
 {
 #ifdef __SAFE_C__

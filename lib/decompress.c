@@ -72,7 +72,7 @@ static const struct compress_format compressed_formats[] __initconst = {
 };
 
 __unsafe static decompress_fn _Static __safec_nullable
-__safec_decompress_fn_from_id(enum compress_id id)
+__ksc_decompress_fn_from_id(enum compress_id id)
 {
 	switch (id) {
 	case COMPRESS_GZIP:
@@ -97,7 +97,7 @@ __safec_decompress_fn_from_id(enum compress_id id)
 __unsafe static decompress_fn __init _Static __safec_nullable
 decompress_fn_from_id(enum compress_id id)
 {
-	return __safec_decompress_fn_from_id(id);
+	return __ksc_decompress_fn_from_id(id);
 }
 
 #ifdef __SAFE_C__

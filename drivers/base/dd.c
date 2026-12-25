@@ -321,7 +321,7 @@ __unsafe static DECLARE_WORK(deferred_probe_work, deferred_probe_work_func);
 
 __unsafe static __always_inline void dd_queue_deferred_probe(void)
 {
-	queue_work(__safec_wq_nonnull(system_dfl_wq), &deferred_probe_work);
+	queue_work(__ksc_wq_nonnull(system_dfl_wq), &deferred_probe_work);
 }
 
 void driver_deferred_probe_add(struct device *dev)
@@ -457,7 +457,7 @@ __unsafe DEFINE_SHOW_ATTRIBUTE(deferred_devs);
 
 __unsafe static int driver_deferred_probe_timeout = CONFIG_DRIVER_DEFERRED_PROBE_TIMEOUT;
 
-__unsafe static __always_inline void __safec_deferred_probe_timeout_setup(char *str)
+__unsafe static __always_inline void __ksc_deferred_probe_timeout_setup(char *str)
 {
 	int timeout;
 
@@ -466,9 +466,11 @@ __unsafe static __always_inline void __safec_deferred_probe_timeout_setup(char *
 		driver_deferred_probe_timeout = timeout;
 }
 
-static int __init deferred_probe_timeout_setup(char *str)
+static int __init deferred_probe_timeout_setup(char *__safec_nullable str)
 {
-	__safec_deferred_probe_timeout_setup(str);
+	if (!str)
+		return 0;
+	__ksc_deferred_probe_timeout_setup(str);
 	return 1;
 }
 __setup("deferred_probe_timeout=", deferred_probe_timeout_setup);
@@ -529,7 +531,7 @@ __unsafe void deferred_probe_extend_timeout(void)
 	 * start a new one.
 	 */
 	if (delayed_work_pending(&deferred_probe_timeout_work) &&
-	    mod_delayed_work(__safec_wq_nonnull(system_percpu_wq),
+	    mod_delayed_work(__ksc_wq_nonnull(system_percpu_wq),
 			     &deferred_probe_timeout_work,
 			     secs_to_jiffies(driver_deferred_probe_timeout)))
 		pr_debug("Extended deferred probe timeout by %d secs\n",
@@ -1188,7 +1190,7 @@ __unsafe static inline bool cmdline_requested_async_probing(const char *drv_name
 	return (async_probe_default != async_drv);
 }
 
-__unsafe static __always_inline void __safec_save_async_options(char *buf)
+__unsafe static __always_inline void __ksc_save_async_options(char *buf)
 {
 	const char *__null_terminated sbuf =
 		__unsafe_forge_null_terminated(const char *, buf);
@@ -1203,9 +1205,11 @@ __unsafe static __always_inline void __safec_save_async_options(char *buf)
 }
 
 /* The option format is "driver_async_probe=drv_name1,drv_name2,..." */
-static int __init save_async_options(char *buf)
+static int __init save_async_options(char *__safec_nullable buf)
 {
-	__safec_save_async_options(buf);
+	if (!buf)
+		return 0;
+	__ksc_save_async_options(buf);
 	return 1;
 }
 __setup("driver_async_probe=", save_async_options);
@@ -1340,10 +1344,15 @@ static void __device_driver_unlock(struct device *dev,
 		dd_device_unlock(parent);
 }
 
-__unsafe static void __device_attach_async_helper(void *_dev, async_cookie_t cookie)
+__unsafe static void __device_attach_async_helper(void *__safec_nullable _dev, async_cookie_t cookie)
 {
-	struct device *__single dev = _dev;
-	struct device_attach_data data = {
+	struct device *__single dev;
+	struct device_attach_data data;
+
+	if (!_dev)
+		return;
+	dev = _dev;
+	data = (struct device_attach_data) {
 		.dev		= dev,
 		.check_async	= true,
 		.want_async	= true,
@@ -1471,7 +1480,7 @@ dd_subsys_put(const struct subsys_private *__safec_nullable sp)
 }
 
 __unsafe static __always_inline void
-__safec_dd_initial_probe(struct device *dev)
+__ksc_dd_initial_probe(struct device *dev)
 {
 	struct subsys_private *__safec_nullable sp = bus_to_subsys(dd_dev_bus(dev));
 	int ret;
@@ -1489,26 +1498,26 @@ __safec_dd_initial_probe(struct device *dev)
 }
 
 __unsafe static __always_inline void
-__safec_dd_driver_lock(struct device *dev)
+__ksc_dd_driver_lock(struct device *dev)
 {
 	__device_driver_lock(dev, dd_dev_parent(dev));
 }
 
 __unsafe static __always_inline void
-__safec_dd_driver_unlock(struct device *dev)
+__ksc_dd_driver_unlock(struct device *dev)
 {
 	__device_driver_unlock(dev, dd_dev_parent(dev));
 }
 
 __unsafe static __always_inline void
-__safec_dd_detach_dev(struct device *dev)
+__ksc_dd_detach_dev(struct device *dev)
 {
 	device_release_driver_internal(dev, NULL, dd_dev_parent(dev));
 }
 
 void device_initial_probe(struct device *dev)
 {
-	__safec_dd_initial_probe(dev);
+	__ksc_dd_initial_probe(dev);
 }
 
 /**
@@ -1523,9 +1532,9 @@ int device_driver_attach(const struct device_driver *drv, struct device *dev)
 {
 	int ret;
 
-	__safec_dd_driver_lock(dev);
+	__ksc_dd_driver_lock(dev);
 	ret = __driver_probe_device(drv, dev);
-	__safec_dd_driver_unlock(dev);
+	__ksc_dd_driver_unlock(dev);
 
 	/* also return probe errors as normal negative errnos */
 	if (ret > 0)
@@ -1740,7 +1749,7 @@ EXPORT_SYMBOL_GPL(device_release_driver);
  */
 void device_driver_detach(struct device *dev)
 {
-	__safec_dd_detach_dev(dev);
+	__ksc_dd_detach_dev(dev);
 }
 
 __unsafe static __always_inline struct device *__safec_nullable
@@ -1762,7 +1771,7 @@ dd_drv_next_detach_dev(const struct device_driver *drv)
 }
 
 __unsafe static __always_inline void
-__safec_dd_detach_all(const struct device_driver *drv)
+__ksc_dd_detach_all(const struct device_driver *drv)
 {
 	struct device *__safec_nullable dev;
 
@@ -1778,5 +1787,5 @@ void driver_detach(const struct device_driver *drv)
 	if (driver_allows_async_probing(drv))
 		async_synchronize_full();
 
-	__safec_dd_detach_all(drv);
+	__ksc_dd_detach_all(drv);
 }

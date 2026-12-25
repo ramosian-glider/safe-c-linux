@@ -3334,7 +3334,7 @@ static long do_sys_prctl(struct task_struct *me, int option, unsigned long arg2,
 
 		if (arg3 || arg4 || arg5)
 			return -EINVAL;
-		mm = __safec_require_mm(me->mm);
+		mm = __ksc_require_mm(me->mm);
 		if (mmap_write_lock_killable(mm))
 			return -EINTR;
 
@@ -3351,7 +3351,7 @@ static long do_sys_prctl(struct task_struct *me, int option, unsigned long arg2,
 		if (arg2 || arg3 || arg4 || arg5)
 			return -EINVAL;
 
-		mm = __safec_require_mm(me->mm);
+		mm = __ksc_require_mm(me->mm);
 		error = !!mm_flags_test(MMF_VM_MERGE_ANY, mm);
 		break;
 	}

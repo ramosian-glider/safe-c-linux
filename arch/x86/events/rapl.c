@@ -580,8 +580,10 @@ static struct attribute_group rapl_events_core_group = {
 	.attrs = rapl_events_core,
 };
 
-__unsafe static bool test_msr(int idx, void *data)
+__unsafe static bool test_msr(int idx, void *__safec_nullable data)
 {
+	if (!data)
+		return false;
 	return test_bit(idx, (unsigned long *) data);
 }
 

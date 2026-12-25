@@ -143,7 +143,7 @@ __unsafe static struct file_system_type sysfs_fs_type = {
 	.fs_flags		= FS_USERNS_MOUNT | FS_USERNS_MOUNT_RESTRICTED,
 };
 
-__unsafe static __always_inline int __safec_sysfs_init_mount(void)
+__unsafe static __always_inline int __ksc_sysfs_init_mount(void)
 {
 	struct kernfs_root *root;
 	int err;
@@ -166,7 +166,7 @@ __unsafe static __always_inline int __safec_sysfs_init_mount(void)
 
 static __init int sysfs_init_mount(void)
 {
-	return __safec_sysfs_init_mount();
+	return __ksc_sysfs_init_mount();
 }
 
 int __init sysfs_init(void)

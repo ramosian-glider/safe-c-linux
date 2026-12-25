@@ -96,7 +96,7 @@
  */
 static int force_gpt;
 static int __init
-force_gpt_fn(char *str)
+force_gpt_fn(char *__safec_nullable str)
 {
 	force_gpt = 1;
 	return 1;

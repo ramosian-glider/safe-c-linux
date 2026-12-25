@@ -91,13 +91,13 @@ struct estack_pages estack_pages[CEA_ESTACK_PAGES] ____cacheline_aligned = {
 	EPAGERANGE(VC2),
 };
 
-__unsafe static __always_inline unsigned long __safec_cea_exception_stacks_begin(void)
+__unsafe static __always_inline unsigned long __ksc_cea_exception_stacks_begin(void)
 {
 	return (unsigned long)__this_cpu_read(cea_exception_stacks);
 }
 
 __unsafe static __always_inline void
-__safec_fill_estack_info(struct stack_info *info, u16 type,
+__ksc_fill_estack_info(struct stack_info *info, u16 type,
 			 unsigned long begin, unsigned long end)
 {
 	struct pt_regs *regs = __unsafe_forge_single(struct pt_regs *,
@@ -116,7 +116,7 @@ static __always_inline bool in_exception_stack(unsigned long *stack, struct stac
 
 	BUILD_BUG_ON(N_EXCEPTION_STACKS != 6);
 
-	begin = __safec_cea_exception_stacks_begin();
+	begin = __ksc_cea_exception_stacks_begin();
 	/*
 	 * Handle the case where stack trace is collected _before_
 	 * cea_exception_stacks had been initialized.
@@ -139,18 +139,18 @@ static __always_inline bool in_exception_stack(unsigned long *stack, struct stac
 
 	begin += (unsigned long)ep->offs;
 	end = begin + (unsigned long)ep->size;
-	__safec_fill_estack_info(info, ep->type, begin, end);
+	__ksc_fill_estack_info(info, ep->type, begin, end);
 	return true;
 }
 
 __unsafe static __always_inline unsigned long
-__safec_read_hardirq_stack_ptr(void)
+__ksc_read_hardirq_stack_ptr(void)
 {
 	return (unsigned long)this_cpu_read(hardirq_stack_ptr);
 }
 
 __unsafe static __always_inline void
-__safec_fill_irq_stack_info(struct stack_info *info, unsigned long begin,
+__ksc_fill_irq_stack_info(struct stack_info *info, unsigned long begin,
 			     unsigned long end, unsigned long raw_end)
 {
 	info->type	= STACK_TYPE_IRQ;
@@ -161,13 +161,13 @@ __safec_fill_irq_stack_info(struct stack_info *info, unsigned long begin,
 }
 
 __unsafe static __always_inline bool
-__safec_is_current(const struct task_struct *task)
+__ksc_is_current(const struct task_struct *task)
 {
 	return task == current;
 }
 
 __unsafe static __always_inline struct task_struct *
-__safec_task_or_current(struct task_struct *__safec_nullable task)
+__ksc_task_or_current(struct task_struct *__safec_nullable task)
 {
 	return task ? : current;
 }
@@ -179,7 +179,7 @@ static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info
 	unsigned long end;
 	unsigned long stk = (unsigned long)stack;
 
-	raw_end = __safec_read_hardirq_stack_ptr();
+	raw_end = __ksc_read_hardirq_stack_ptr();
 	if (!raw_end)
 		return false;
 
@@ -188,7 +188,7 @@ static __always_inline bool in_irq_stack(unsigned long *stack, struct stack_info
 	if (stk < begin || stk >= end)
 		return false;
 
-	__safec_fill_irq_stack_info(info, begin, end, raw_end);
+	__ksc_fill_irq_stack_info(info, begin, end, raw_end);
 
 	return true;
 }
@@ -199,7 +199,7 @@ bool noinstr get_stack_info_noinstr(unsigned long *stack, struct task_struct *ta
 	if (in_task_stack(stack, task, info))
 		return true;
 
-	if (!__safec_is_current(task))
+	if (!__ksc_is_current(task))
 		return false;
 
 	if (in_exception_stack(stack, info))
@@ -217,7 +217,7 @@ bool noinstr get_stack_info_noinstr(unsigned long *stack, struct task_struct *ta
 int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *task,
 		   struct stack_info *info, unsigned long *visit_mask)
 {
-	task = __safec_task_or_current(task);
+	task = __ksc_task_or_current(task);
 
 	if (!stack)
 		goto unknown;
@@ -232,7 +232,7 @@ int get_stack_info(unsigned long *__safec_nullable stack, struct task_struct *ta
 	 */
 	if (visit_mask) {
 		if (*visit_mask & (1UL << info->type)) {
-			if (__safec_is_current(task))
+			if (__ksc_is_current(task))
 				printk_deferred_once(KERN_WARNING "WARNING: stack recursion on stack type %d\n", info->type);
 			goto unknown;
 		}

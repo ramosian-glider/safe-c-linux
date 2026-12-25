@@ -51,12 +51,12 @@ __nsproxy_cachep_get(void)
 }
 
 __unsafe static __always_inline struct nsproxy *__safec_nullable
-__safec_kmem_cache_alloc_nsproxy(struct kmem_cache *s, gfp_t flags)
+__ksc_kmem_cache_alloc_nsproxy(struct kmem_cache *s, gfp_t flags)
 {
 	return kmem_cache_alloc(s, flags);
 }
 
-__unsafe static __always_inline void __safec_kmem_cache_free_nsproxy(
+__unsafe static __always_inline void __ksc_kmem_cache_free_nsproxy(
 	struct kmem_cache *s, struct nsproxy *p)
 {
 	kmem_cache_free(s, p);
@@ -67,14 +67,14 @@ __unsafe static __always_inline void __nsproxy_cachep_init(void)
 	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT));
 }
 
-__unsafe static __always_inline struct nsproxy *__safec_err_nsproxy(
+__unsafe static __always_inline struct nsproxy *__ksc_err_nsproxy(
 	struct task_struct *ctx, long err)
 {
 	(void)ctx;
 	return ERR_PTR(err);
 }
 
-__unsafe static __always_inline struct ns_common *__safec_get_proc_ns(struct inode *inode)
+__unsafe static __always_inline struct ns_common *__ksc_get_proc_ns(struct inode *inode)
 {
 	return get_proc_ns(inode);
 }
@@ -84,10 +84,10 @@ static struct kmem_cache *nsproxy_cachep;
 #define __nsproxy_cachep_get() (nsproxy_cachep)
 #define __nsproxy_cachep_init() \
 	__nsproxy_cachep_set(KMEM_CACHE(nsproxy, SLAB_PANIC|SLAB_ACCOUNT))
-#define __safec_kmem_cache_alloc_nsproxy(s, flags) kmem_cache_alloc(s, flags)
-#define __safec_kmem_cache_free_nsproxy(s, p) kmem_cache_free(s, p)
-#define __safec_err_nsproxy(ctx, err) ERR_PTR(err)
-#define __safec_get_proc_ns(inode) get_proc_ns(inode)
+#define __ksc_kmem_cache_alloc_nsproxy(s, flags) kmem_cache_alloc(s, flags)
+#define __ksc_kmem_cache_free_nsproxy(s, p) kmem_cache_free(s, p)
+#define __ksc_err_nsproxy(ctx, err) ERR_PTR(err)
+#define __ksc_get_proc_ns(inode) get_proc_ns(inode)
 #endif
 
 __unsafe static __always_inline void nsp_put_all_ns(struct nsproxy *ns)
@@ -214,13 +214,13 @@ static inline struct nsproxy *create_nsproxy(struct task_struct *ctx)
 	struct nsproxy *__safec_nullable __single nsproxy;
 
 	if (unlikely(!cachep))
-		return __safec_err_nsproxy(ctx, -ENOMEM);
-	nsproxy = __safec_kmem_cache_alloc_nsproxy(cachep, GFP_KERNEL);
+		return __ksc_err_nsproxy(ctx, -ENOMEM);
+	nsproxy = __ksc_kmem_cache_alloc_nsproxy(cachep, GFP_KERNEL);
 	if (nsproxy) {
 		refcount_set(&nsproxy->count, 1);
 		return nsproxy;
 	}
-	return __safec_err_nsproxy(ctx, -ENOMEM);
+	return __ksc_err_nsproxy(ctx, -ENOMEM);
 }
 
 void nsproxy_free(struct nsproxy *ns)
@@ -229,7 +229,7 @@ void nsproxy_free(struct nsproxy *ns)
 
 	nsp_put_all_ns(ns);
 	if (likely(cachep))
-		__safec_kmem_cache_free_nsproxy(cachep, ns);
+		__ksc_kmem_cache_free_nsproxy(cachep, ns);
 }
 
 void deactivate_nsproxy(struct nsproxy *ns)
@@ -325,9 +325,9 @@ out_ns:
 		struct kmem_cache *__safec_nullable cachep = __nsproxy_cachep_get();
 
 		if (likely(cachep))
-			__safec_kmem_cache_free_nsproxy(cachep, new_nsp);
+			__ksc_kmem_cache_free_nsproxy(cachep, new_nsp);
 	}
-	return __safec_err_nsproxy(tsk, err);
+	return __ksc_err_nsproxy(tsk, err);
 }
 
 /*
@@ -825,7 +825,7 @@ __unsafe static int nsp_do_setns(struct fd f, int flags)
 	int err = 0;
 
 	if (proc_ns_file(fd_file(f))) {
-		ns = __safec_get_proc_ns(file_inode(fd_file(f)));
+		ns = __ksc_get_proc_ns(file_inode(fd_file(f)));
 		if (!ns) {
 			err = -EINVAL;
 			goto out;

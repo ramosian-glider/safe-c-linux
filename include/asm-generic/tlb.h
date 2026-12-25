@@ -355,13 +355,13 @@ static inline void __tlb_adjust_range(struct mmu_gather *tlb,
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline unsigned long __safec_tlb_task_size(void)
+__unsafe static __always_inline unsigned long __ksc_tlb_task_size(void)
 {
 	return TASK_SIZE;
 }
 #pragma clang diagnostic pop
 #else
-#define __safec_tlb_task_size() TASK_SIZE
+#define __ksc_tlb_task_size() TASK_SIZE
 #endif
 
 static inline void __tlb_reset_range(struct mmu_gather *tlb)
@@ -369,7 +369,7 @@ static inline void __tlb_reset_range(struct mmu_gather *tlb)
 	if (tlb->fullmm) {
 		tlb->start = tlb->end = ~0;
 	} else {
-		tlb->start = __safec_tlb_task_size();
+		tlb->start = __ksc_tlb_task_size();
 		tlb->end = 0;
 	}
 	tlb->freed_tables = 0;
@@ -482,7 +482,7 @@ static inline void tlb_remove_page(struct mmu_gather *tlb, struct page *page)
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline void *__safec_ptdesc_to_table(struct ptdesc *pt)
+__unsafe static inline void *__ksc_ptdesc_to_table(struct ptdesc *pt)
 {
 	return pt;
 }
@@ -491,7 +491,7 @@ __unsafe static inline void *__safec_ptdesc_to_table(struct ptdesc *pt)
 static inline void tlb_remove_ptdesc(struct mmu_gather *tlb, struct ptdesc *pt)
 {
 #ifdef __SAFE_C__
-	tlb_remove_table(tlb, __safec_ptdesc_to_table(pt));
+	tlb_remove_table(tlb, __ksc_ptdesc_to_table(pt));
 #else
 	tlb_remove_table(tlb, pt);
 #endif
@@ -641,7 +641,7 @@ static inline void __tlb_remove_tlb_entry(struct mmu_gather *tlb, pte_t *ptep, u
  */
 #ifdef __SAFE_C__
 __unsafe static inline pte_t *__bidi_indexable
-__safec_tlb_forge_ptep(pte_t *ptep, unsigned int nr)
+__ksc_tlb_forge_ptep(pte_t *ptep, unsigned int nr)
 {
 	return __unsafe_forge_bidi_indexable(pte_t *, ptep,
 		(nr ? (size_t)nr : 1) * sizeof(pte_t));
@@ -655,7 +655,7 @@ static inline void tlb_remove_tlb_entries(struct mmu_gather *tlb,
 	pte_t *__bidi_indexable __ptep;
 
 	tlb_flush_pte_range(tlb, address, PAGE_SIZE * nr);
-	__ptep = __safec_tlb_forge_ptep(ptep, nr);
+	__ptep = __ksc_tlb_forge_ptep(ptep, nr);
 	for (;;) {
 		__tlb_remove_tlb_entry(tlb, __ptep, address);
 		if (--nr == 0)

@@ -34,14 +34,14 @@ static void __srcu_defer_drain(struct srcu_struct *ssp);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_reset_cb_queue(struct srcu_struct *ssp)
+__ksc_reset_cb_queue(struct srcu_struct *ssp)
 {
 	ssp->srcu_cb_head = NULL;
 	ssp->srcu_cb_tail = &ssp->srcu_cb_head;
 }
 
 __unsafe static __always_inline unsigned long
-__safec_take_cb_queue_addr(struct srcu_struct *ssp)
+__ksc_take_cb_queue_addr(struct srcu_struct *ssp)
 {
 	struct rcu_head *lh = ssp->srcu_cb_head;
 
@@ -51,7 +51,7 @@ __safec_take_cb_queue_addr(struct srcu_struct *ssp)
 }
 
 __unsafe static __always_inline void
-__safec_invoke_srcu_cbs(unsigned long lh_addr)
+__ksc_invoke_srcu_cbs(unsigned long lh_addr)
 {
 	struct rcu_head *lh = __unsafe_forge_single(struct rcu_head *, lh_addr);
 	struct rcu_head *rhp;
@@ -67,48 +67,48 @@ __safec_invoke_srcu_cbs(unsigned long lh_addr)
 }
 
 __unsafe static __always_inline bool
-__safec_srcu_cb_empty(const struct srcu_struct *ssp)
+__ksc_srcu_cb_empty(const struct srcu_struct *ssp)
 {
 	return !ssp->srcu_cb_head;
 }
 
 __unsafe static __always_inline bool
-__safec_srcu_cb_tail_at_head(const struct srcu_struct *ssp)
+__ksc_srcu_cb_tail_at_head(const struct srcu_struct *ssp)
 {
 	return &ssp->srcu_cb_head == ssp->srcu_cb_tail;
 }
 
 __unsafe static __always_inline bool
-__safec_srcu_readers_active(struct srcu_struct *ssp)
+__ksc_srcu_readers_active(struct srcu_struct *ssp)
 {
 	return srcu_readers_active(ssp);
 }
 
-__unsafe static __always_inline void __safec_srcu_preempt_enable(void)
+__unsafe static __always_inline void __ksc_srcu_preempt_enable(void)
 {
 	preempt_enable();
 }
 
 __unsafe static __always_inline struct srcu_struct *
-__safec_work_to_srcu(struct work_struct *wp)
+__ksc_work_to_srcu(struct work_struct *wp)
 {
 	return container_of(wp, struct srcu_struct, srcu_work);
 }
 
 __unsafe static __always_inline struct srcu_struct *
-__safec_irqwork_to_srcu(struct irq_work *iw)
+__ksc_irqwork_to_srcu(struct irq_work *iw)
 {
 	return container_of(iw, struct srcu_struct, srcu_irq_work);
 }
 
 __unsafe static __always_inline struct srcu_struct *
-__safec_defer_iw_to_srcu(struct irq_work *iw)
+__ksc_defer_iw_to_srcu(struct irq_work *iw)
 {
 	return container_of(iw, struct srcu_struct, defer_iw);
 }
 
 __unsafe static __always_inline void
-__safec_srcu_enqueue_cb(struct srcu_struct *ssp, struct rcu_head *rhp)
+__ksc_srcu_enqueue_cb(struct srcu_struct *ssp, struct rcu_head *rhp)
 {
 	*ssp->srcu_cb_tail = rhp;
 	ssp->srcu_cb_tail = &rhp->next;
@@ -118,7 +118,7 @@ static void srcu_do_enqueue(struct srcu_struct *ssp, struct rcu_head *rhp,
 			    rcu_callback_t func);
 
 __unsafe static __always_inline void
-__safec_srcu_defer_drain_cbs(struct srcu_struct *ssp)
+__ksc_srcu_defer_drain_cbs(struct srcu_struct *ssp)
 {
 	struct llist_node *node, *next;
 
@@ -129,7 +129,7 @@ __safec_srcu_defer_drain_cbs(struct srcu_struct *ssp)
 	}
 }
 
-__unsafe static __always_inline void __safec_srcu_init_boot_list(void)
+__unsafe static __always_inline void __ksc_srcu_init_boot_list(void)
 {
 	struct srcu_struct *ssp;
 
@@ -149,7 +149,7 @@ static int init_srcu_struct_fields(struct srcu_struct *ssp)
 	ssp->srcu_lock_nesting[1] = 0;
 #ifdef __SAFE_C__
 	__unsafe { init_swait_queue_head(&ssp->srcu_wq); }
-	__safec_reset_cb_queue(ssp);
+	__ksc_reset_cb_queue(ssp);
 #else
 	init_swait_queue_head(&ssp->srcu_wq);
 	ssp->srcu_cb_head = NULL;
@@ -213,7 +213,7 @@ EXPORT_SYMBOL_GPL(init_srcu_struct_generic);
 void cleanup_srcu_struct(struct srcu_struct *ssp)
 {
 #ifdef __SAFE_C__
-	WARN_ON(__safec_srcu_readers_active(ssp));
+	WARN_ON(__ksc_srcu_readers_active(ssp));
 #else
 	WARN_ON(srcu_readers_active(ssp));
 #endif
@@ -232,8 +232,8 @@ void cleanup_srcu_struct(struct srcu_struct *ssp)
 	WARN_ON(ssp->srcu_gp_running);
 	WARN_ON(ssp->srcu_gp_waiting);
 #ifdef __SAFE_C__
-	WARN_ON(!__safec_srcu_cb_empty(ssp));
-	WARN_ON(!__safec_srcu_cb_tail_at_head(ssp));
+	WARN_ON(!__ksc_srcu_cb_empty(ssp));
+	WARN_ON(!__ksc_srcu_cb_tail_at_head(ssp));
 #else
 	WARN_ON(ssp->srcu_cb_head);
 	WARN_ON(&ssp->srcu_cb_head != ssp->srcu_cb_tail);
@@ -255,7 +255,7 @@ void __srcu_read_unlock(struct srcu_struct *ssp, int idx)
 	newval = READ_ONCE(ssp->srcu_lock_nesting[idx]) - 1;
 	WRITE_ONCE(ssp->srcu_lock_nesting[idx], newval);
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -281,14 +281,14 @@ void srcu_drive_gp(struct work_struct *wp)
 	struct srcu_struct *ssp;
 
 #ifdef __SAFE_C__
-	ssp = __safec_work_to_srcu(wp);
+	ssp = __ksc_work_to_srcu(wp);
 #else
 	ssp = container_of(wp, struct srcu_struct, srcu_work);
 #endif
 	preempt_disable();  // Needed for PREEMPT_LAZY
 	if (ssp->srcu_gp_running || ULONG_CMP_GE(ssp->srcu_idx, READ_ONCE(ssp->srcu_idx_max))) {
 #ifdef __SAFE_C__
-		__safec_srcu_preempt_enable();
+		__ksc_srcu_preempt_enable();
 #else
 		preempt_enable();
 #endif
@@ -299,7 +299,7 @@ void srcu_drive_gp(struct work_struct *wp)
 	WRITE_ONCE(ssp->srcu_gp_running, true);
 	local_irq_disable();
 #ifdef __SAFE_C__
-	lh_addr = __safec_take_cb_queue_addr(ssp);
+	lh_addr = __ksc_take_cb_queue_addr(ssp);
 #else
 	lh = ssp->srcu_cb_head;
 	ssp->srcu_cb_head = NULL;
@@ -310,7 +310,7 @@ void srcu_drive_gp(struct work_struct *wp)
 	WRITE_ONCE(ssp->srcu_idx, ssp->srcu_idx + 1);
 	WRITE_ONCE(ssp->srcu_gp_waiting, true);  /* srcu_read_unlock() wakes! */
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -326,7 +326,7 @@ void srcu_drive_gp(struct work_struct *wp)
 	WRITE_ONCE(ssp->srcu_gp_waiting, false); /* srcu_read_unlock() cheap. */
 	WRITE_ONCE(ssp->srcu_idx, ssp->srcu_idx + 1);
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -334,7 +334,7 @@ void srcu_drive_gp(struct work_struct *wp)
 	/* Invoke the callbacks we removed above. */
 #ifdef __SAFE_C__
 	if (lh_addr)
-		__safec_invoke_srcu_cbs(lh_addr);
+		__ksc_invoke_srcu_cbs(lh_addr);
 #else
 	while (lh) {
 		rhp = lh;
@@ -356,7 +356,7 @@ void srcu_drive_gp(struct work_struct *wp)
 	WRITE_ONCE(ssp->srcu_gp_running, false);
 	idx = ULONG_CMP_LT(ssp->srcu_idx, READ_ONCE(ssp->srcu_idx_max));
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -375,7 +375,7 @@ void srcu_tiny_irq_work(struct irq_work *irq_work)
 	struct srcu_struct *ssp;
 
 #ifdef __SAFE_C__
-	ssp = __safec_irqwork_to_srcu(irq_work);
+	ssp = __ksc_irqwork_to_srcu(irq_work);
 #else
 	ssp = container_of(irq_work, struct srcu_struct, srcu_irq_work);
 #endif
@@ -415,7 +415,7 @@ static void srcu_do_enqueue(struct srcu_struct *ssp, struct rcu_head *rhp,
 	preempt_disable();  // Needed for PREEMPT_LAZY
 	local_irq_save(flags);
 #ifdef __SAFE_C__
-	__safec_srcu_enqueue_cb(ssp, rhp);
+	__ksc_srcu_enqueue_cb(ssp, rhp);
 #else
 	*ssp->srcu_cb_tail = rhp;
 	ssp->srcu_cb_tail = &rhp->next;
@@ -423,7 +423,7 @@ static void srcu_do_enqueue(struct srcu_struct *ssp, struct rcu_head *rhp,
 	local_irq_restore(flags);
 	srcu_gp_start_if_needed(ssp);
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -450,7 +450,7 @@ static void __srcu_defer_drain(struct srcu_struct *ssp)
 	/* Re-issued newest-first; nothing depends on call_srcu() ordering. */
 	local_irq_save(flags);
 #ifdef __SAFE_C__
-	__safec_srcu_defer_drain_cbs(ssp);
+	__ksc_srcu_defer_drain_cbs(ssp);
 #else
 	llist_for_each_safe(node, next, llist_del_all(&ssp->defer_cbs)) {
 		struct rcu_head *rhp = (struct rcu_head *)node;
@@ -465,7 +465,7 @@ static void __srcu_defer_drain(struct srcu_struct *ssp)
 void srcu_defer_drain(struct irq_work *iw)
 {
 #ifdef __SAFE_C__
-	struct srcu_struct *ssp = __safec_defer_iw_to_srcu(iw);
+	struct srcu_struct *ssp = __ksc_defer_iw_to_srcu(iw);
 #else
 	struct srcu_struct *ssp = container_of(iw, struct srcu_struct, defer_iw);
 #endif
@@ -477,7 +477,7 @@ void srcu_defer_drain(struct irq_work *iw)
 EXPORT_SYMBOL_GPL(srcu_defer_drain);
 
 #ifdef __SAFE_C__
-__unsafe static inline struct llist_node *__safec_rcu_to_llist(struct rcu_head *rhp)
+__unsafe static inline struct llist_node *__ksc_rcu_to_llist(struct rcu_head *rhp)
 {
 	return (struct llist_node *)rhp;
 }
@@ -495,7 +495,7 @@ void call_srcu(struct srcu_struct *ssp, struct rcu_head *rhp,
 		}
 		rhp->func = func;
 #ifdef __SAFE_C__
-		if (llist_add(__safec_rcu_to_llist(rhp), &ssp->defer_cbs))
+		if (llist_add(__ksc_rcu_to_llist(rhp), &ssp->defer_cbs))
 #else
 		if (llist_add((struct llist_node *)rhp, &ssp->defer_cbs))
 #endif
@@ -578,7 +578,7 @@ void synchronize_srcu_atomic(struct srcu_struct *ssp)
 		WRITE_ONCE(ssp->srcu_idx_max, ssp->srcu_idx + 2);
 		WRITE_ONCE(ssp->srcu_idx, ssp->srcu_idx + 2);
 #ifdef __SAFE_C__
-		__safec_srcu_preempt_enable();
+		__ksc_srcu_preempt_enable();
 #else
 		preempt_enable();
 #endif
@@ -598,14 +598,14 @@ void synchronize_srcu_atomic(struct srcu_struct *ssp)
 	while (ssp->srcu_atomic_gp_flag) {
 		if (poll_state_synchronize_srcu(ssp, srcu_state)) {
 #ifdef __SAFE_C__
-			__safec_srcu_preempt_enable();
+			__ksc_srcu_preempt_enable();
 #else
 			preempt_enable();
 #endif
 			return;
 		}
 #ifdef __SAFE_C__
-		__safec_srcu_preempt_enable();
+		__ksc_srcu_preempt_enable();
 #else
 		preempt_enable();
 #endif
@@ -615,7 +615,7 @@ void synchronize_srcu_atomic(struct srcu_struct *ssp)
 	}
 	ssp->srcu_atomic_gp_flag = 1;  // Acquire SRCU grace-period "lock".
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -686,7 +686,7 @@ unsigned long start_poll_synchronize_srcu(struct srcu_struct *ssp)
 	ret = get_state_synchronize_srcu(ssp);
 	srcu_gp_start_if_needed(ssp);
 #ifdef __SAFE_C__
-	__safec_srcu_preempt_enable();
+	__ksc_srcu_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -723,7 +723,7 @@ void __init rcu_scheduler_starting(void)
 void __init srcu_init(void)
 {
 #ifdef __SAFE_C__
-	__safec_srcu_init_boot_list();
+	__ksc_srcu_init_boot_list();
 #else
 	struct srcu_struct *ssp;
 

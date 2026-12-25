@@ -38,7 +38,7 @@ void fred_sysvec_irq_work(struct pt_regs *regs)
 	instr_sysvec_irq_work(regs);
 }
 
-__unsafe static __always_inline void __safec_inc_irq_work_stat(void)
+__unsafe static __always_inline void __ksc_inc_irq_work_stat(void)
 {
 	inc_irq_stat(IRQ_WORK);
 }
@@ -51,7 +51,7 @@ DEFINE_IDTENTRY_SYSVEC(sysvec_irq_work)
 	apic_eoi();
 	trace_irq_work_entry(IRQ_WORK_VECTOR);
 #ifdef __SAFE_C__
-	__safec_inc_irq_work_stat();
+	__ksc_inc_irq_work_stat();
 #else
 	inc_irq_stat(IRQ_WORK);
 #endif

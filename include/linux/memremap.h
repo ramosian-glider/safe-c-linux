@@ -206,7 +206,7 @@ static inline void zone_device_private_split_cb(struct folio *original_folio,
 
 #else
 #ifdef __SAFE_C__
-__unsafe static __always_inline void *_Static __safec_memremap_err_ptr(long err)
+__unsafe static __always_inline void *_Static __ksc_memremap_err_ptr(long err)
 {
 	return ERR_PTR(err);
 }
@@ -222,7 +222,7 @@ static inline void *devm_memremap_pages(struct device *dev,
 	 */
 	WARN_ON_ONCE(1);
 #ifdef __SAFE_C__
-	return __safec_memremap_err_ptr(-ENXIO);
+	return __ksc_memremap_err_ptr(-ENXIO);
 #else
 	return ERR_PTR(-ENXIO);
 #endif

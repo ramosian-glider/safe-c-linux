@@ -57,7 +57,7 @@ static inline bool unwind_error(const struct unwind_state *state)
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline void __safec_unwind_start(struct unwind_state *state,
+__unsafe static inline void __ksc_unwind_start(struct unwind_state *state,
 						 struct task_struct *task,
 						 struct pt_regs *__safec_nullable regs)
 {
@@ -74,7 +74,7 @@ void unwind_start(struct unwind_state *state, struct task_struct *task,
 		__unwind_start(state, task, regs, first_frame);
 	else
 #ifdef __SAFE_C__
-		__safec_unwind_start(state, task, regs);
+		__ksc_unwind_start(state, task, regs);
 #else
 		__unwind_start(state, task, regs, get_stack_pointer(task, regs));
 #endif

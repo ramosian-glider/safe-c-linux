@@ -76,7 +76,7 @@ static inline void init_cea_offsets(void) { }
 #endif
 
 __unsafe static __always_inline struct cpu_entry_area *_Static
-__safec_get_cpu_entry_area(int cpu)
+__ksc_get_cpu_entry_area(int cpu)
 {
 	unsigned long va = CPU_ENTRY_AREA_PER_CPU + cea_offset(cpu) * CPU_ENTRY_AREA_SIZE;
 	BUILD_BUG_ON(sizeof(struct cpu_entry_area) % PAGE_SIZE != 0);
@@ -87,7 +87,7 @@ __safec_get_cpu_entry_area(int cpu)
 /* Is called from entry code, so must be noinstr */
 noinstr struct cpu_entry_area *_Static get_cpu_entry_area(int cpu)
 {
-	return __safec_get_cpu_entry_area(cpu);
+	return __ksc_get_cpu_entry_area(cpu);
 }
 EXPORT_SYMBOL(get_cpu_entry_area);
 
@@ -111,7 +111,7 @@ void cea_set_pte(void *cea_vaddr, phys_addr_t pa, pgprot_t flags)
 }
 
 __unsafe static __always_inline void
-__safec_cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
+__ksc_cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 {
 #ifdef __SAFE_C__
 	char *__bidi_indexable dst =
@@ -135,7 +135,7 @@ __safec_cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t pro
 static void __init
 cea_map_percpu_pages(void *cea_vaddr, void *ptr, int pages, pgprot_t prot)
 {
-	__safec_cea_map_percpu_pages(cea_vaddr, ptr, pages, prot);
+	__ksc_cea_map_percpu_pages(cea_vaddr, ptr, pages, prot);
 }
 
 #ifdef CONFIG_CPU_SUP_INTEL

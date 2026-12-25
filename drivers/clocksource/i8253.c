@@ -198,7 +198,7 @@ struct clock_event_device i8253_clockevent = {
 	.set_next_event		= pit_next_event,
 };
 
-__unsafe static __always_inline void __safec_i8253_set_cpumask(void)
+__unsafe static __always_inline void __ksc_i8253_set_cpumask(void)
 {
 	i8253_clockevent.cpumask = cpumask_of(smp_processor_id());
 }
@@ -217,7 +217,7 @@ void __init clockevent_i8253_init(bool oneshot)
 	 * Start pit with the boot cpu mask. x86 might make it global
 	 * when it is used as broadcast device later.
 	 */
-	__safec_i8253_set_cpumask();
+	__ksc_i8253_set_cpumask();
 
 	clockevents_config_and_register(&i8253_clockevent, PIT_TICK_RATE,
 					0xF, 0x7FFF);

@@ -791,7 +791,7 @@ mlock_fixup(struct vma_iterator *vmi, struct vm_area_struct *vma,
 		goto out;
 	}
 #ifdef __SAFE_C__
-	mm = __safec_vma_mm(vma);
+	mm = __ksc_vma_mm(vma);
 #endif
 
 	/*

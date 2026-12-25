@@ -393,7 +393,7 @@ static inline ino_t kernfs_gen(struct kernfs_node *kn)
  * under it.  All children of @kn must have non-NULL namespace tags and
  * only the ones which match the super_block's tag will be visible.
  */
-__unsafe static inline bool __safec_kernfs_dir_empty(struct kernfs_node *kn)
+__unsafe static inline bool __ksc_kernfs_dir_empty(struct kernfs_node *kn)
 {
 	return RB_EMPTY_ROOT(&kn->dir.children);
 }
@@ -401,7 +401,7 @@ __unsafe static inline bool __safec_kernfs_dir_empty(struct kernfs_node *kn)
 static inline void kernfs_enable_ns(struct kernfs_node *kn)
 {
 	WARN_ON_ONCE(kernfs_type(kn) != KERNFS_DIR);
-	WARN_ON_ONCE(!__safec_kernfs_dir_empty(kn));
+	WARN_ON_ONCE(!__ksc_kernfs_dir_empty(kn));
 	kn->flags |= KERNFS_NS;
 }
 

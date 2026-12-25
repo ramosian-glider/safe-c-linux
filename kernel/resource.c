@@ -1484,14 +1484,14 @@ __unsafe static struct {
 } iomem_inode_box;
 
 __unsafe static __always_inline struct inode *_Static __safec_nullable
-__safec_load_iomem_inode(void)
+__ksc_load_iomem_inode(void)
 {
 	return __unsafe_forge_single(struct inode *,
 				     smp_load_acquire(&iomem_inode_box.inode));
 }
 
 __unsafe static __always_inline void
-__safec_store_iomem_inode(struct inode *inode)
+__ksc_store_iomem_inode(struct inode *inode)
 {
 	smp_store_release(&iomem_inode_box.inode, inode);
 }
@@ -1499,15 +1499,15 @@ __safec_store_iomem_inode(struct inode *inode)
 static DECLARE_WAIT_QUEUE_HEAD(muxed_resource_wait);
 
 static struct inode *__safec_nullable iomem_inode;
-#define __safec_load_iomem_inode()	smp_load_acquire(&iomem_inode)
-#define __safec_store_iomem_inode(ino)	smp_store_release(&iomem_inode, (ino))
+#define __ksc_load_iomem_inode()	smp_load_acquire(&iomem_inode)
+#define __ksc_store_iomem_inode(ino)	smp_store_release(&iomem_inode, (ino))
 #endif
 
 #ifdef CONFIG_IO_STRICT_DEVMEM
 static void revoke_iomem(struct resource *res)
 {
 	/* pairs with smp_store_release() in iomem_init_inode() */
-	struct inode *inode = __safec_load_iomem_inode();
+	struct inode *inode = __ksc_load_iomem_inode();
 
 	/*
 	 * Check that the initialization has completed. Losing the race
@@ -1541,7 +1541,7 @@ static void revoke_iomem(struct resource *res) {}
 
 struct address_space *iomem_get_mapping(void)
 {
-	struct inode *inode = __safec_load_iomem_inode();
+	struct inode *inode = __ksc_load_iomem_inode();
 
 	/*
 	 * This function is only called from file open paths, hence guaranteed
@@ -2096,9 +2096,14 @@ res_reserve_boot_slot(unsigned int io_start, unsigned int io_num)
 	}
 }
 
-static int __init reserve_setup(char *str)
+static int __init reserve_setup(char *__safec_nullable str)
 {
-	struct res_opt_cursor cur = { str };
+	struct res_opt_cursor cur;
+
+	if (!str)
+		return 0;
+
+	cur.s = str;
 
 	for (;;) {
 		unsigned int io_start, io_num;
@@ -2453,8 +2458,10 @@ __unsafe static inline void res_parse_strict_iomem(char *__single str)
 		strict_iomem_checks = 1;
 }
 
-static int __init strict_iomem(char *str)
+static int __init strict_iomem(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	res_parse_strict_iomem(str);
 	return 1;
 }
@@ -2476,7 +2483,7 @@ __unsafe static struct {
 	struct vfsmount *_Unchecked __safec_nullable mnt;
 } iomem_vfs_mount_box;
 
-__unsafe static __always_inline int __safec_init_iomem_inode(void)
+__unsafe static __always_inline int __ksc_init_iomem_inode(void)
 {
 	__unsafe static int iomem_fs_cnt;
 	struct vfsmount *__single __safec_nullable mnt = NULL;
@@ -2499,7 +2506,7 @@ __unsafe static __always_inline int __safec_init_iomem_inode(void)
 		return rc;
 	}
 
-	__safec_store_iomem_inode(inode);
+	__ksc_store_iomem_inode(inode);
 	return 0;
 }
 #endif
@@ -2507,7 +2514,7 @@ __unsafe static __always_inline int __safec_init_iomem_inode(void)
 static int __init iomem_init_inode(void)
 {
 #ifdef __SAFE_C__
-	return __safec_init_iomem_inode();
+	return __ksc_init_iomem_inode();
 #else
 	__unsafe static struct vfsmount *iomem_vfs_mount;
 	__unsafe static int iomem_fs_cnt;
@@ -2532,7 +2539,7 @@ static int __init iomem_init_inode(void)
 	 * Publish iomem revocation inode initialized.
 	 * Pairs with smp_load_acquire() in revoke_iomem().
 	 */
-	__safec_store_iomem_inode(inode);
+	__ksc_store_iomem_inode(inode);
 
 	return 0;
 #endif

@@ -702,7 +702,7 @@ static inline struct dentry *d_real(struct dentry *dentry, enum d_real_type type
  * Otherwise return d_inode().
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct dentry *__safec_dentry_unconst(const struct dentry *dentry)
+__unsafe static inline struct dentry *__ksc_dentry_unconst(const struct dentry *dentry)
 {
 	return (struct dentry *)dentry;
 }
@@ -712,7 +712,7 @@ static inline struct inode *d_real_inode(const struct dentry *dentry)
 {
 	/* This usage of d_real() results in const dentry */
 #ifdef __SAFE_C__
-	return d_inode(d_real(__safec_dentry_unconst(dentry), D_REAL_DATA));
+	return d_inode(d_real(__ksc_dentry_unconst(dentry), D_REAL_DATA));
 #else
 	return d_inode(d_real((struct dentry *) dentry, D_REAL_DATA));
 #endif

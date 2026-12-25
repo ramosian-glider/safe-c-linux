@@ -12,7 +12,7 @@
 	for (unwind_user_start(state); !(state)->done; unwind_user_next(state))
 
 __unsafe static __always_inline int
-__safec_get_user_word(unsigned long *word, unsigned long base, int off,
+__ksc_get_user_word(unsigned long *word, unsigned long base, int off,
 		      unsigned int ws)
 {
 	unsigned long __user *addr = __unsafe_forge_single(unsigned long __user *,
@@ -32,7 +32,7 @@ __safec_get_user_word(unsigned long *word, unsigned long base, int off,
 static inline int
 get_user_word(unsigned long *word, unsigned long base, int off, unsigned int ws)
 {
-	return __safec_get_user_word(word, base, off, ws);
+	return __ksc_get_user_word(word, base, off, ws);
 }
 
 static int unwind_user_next_common(struct unwind_user_state *state,
@@ -76,26 +76,26 @@ static int unwind_user_next_common(struct unwind_user_state *state,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_current_is_kthread(void)
+__ksc_current_is_kthread(void)
 {
 	return current->flags & PF_KTHREAD;
 }
 
 __unsafe static __always_inline bool
-__safec_current_at_function_start(void)
+__ksc_current_at_function_start(void)
 {
 	return unwind_user_at_function_start(task_pt_regs(current));
 }
 
 static __always_inline int
-__safec_current_next_common(struct unwind_user_state *state,
+__ksc_current_next_common(struct unwind_user_state *state,
 			    const struct unwind_user_frame *frame)
 {
 	return unwind_user_next_common(state, frame);
 }
 
 __unsafe static __always_inline int
-__safec_unwind_user_init_regs(struct unwind_user_state *state)
+__ksc_unwind_user_init_regs(struct unwind_user_state *state)
 {
 	struct pt_regs *regs = task_pt_regs(current);
 
@@ -113,17 +113,17 @@ __safec_unwind_user_init_regs(struct unwind_user_state *state)
 static int unwind_user_next_fp(struct unwind_user_state *state)
 {
 #ifdef __SAFE_C__
-	if (state->topmost && __safec_current_at_function_start()) {
+	if (state->topmost && __ksc_current_at_function_start()) {
 		const struct unwind_user_frame fp_entry_frame = {
 			ARCH_INIT_USER_FP_ENTRY_FRAME(state->ws)
 		};
-		return __safec_current_next_common(state, &fp_entry_frame);
+		return __ksc_current_next_common(state, &fp_entry_frame);
 	}
 
 	const struct unwind_user_frame fp_frame = {
 		ARCH_INIT_USER_FP_FRAME(state->ws)
 	};
-	return __safec_current_next_common(state, &fp_frame);
+	return __ksc_current_next_common(state, &fp_frame);
 #else
 	struct pt_regs *regs = task_pt_regs(current);
 
@@ -176,7 +176,7 @@ static int unwind_user_start(struct unwind_user_state *state)
 #ifdef __SAFE_C__
 	memset(state, 0, sizeof(*state));
 
-	if (__safec_unwind_user_init_regs(state)) {
+	if (__ksc_unwind_user_init_regs(state)) {
 		state->done = true;
 		return -EINVAL;
 	}
@@ -234,7 +234,7 @@ int unwind_user(struct unwind_stacktrace *trace, unsigned int max_entries)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (__safec_current_is_kthread())
+	if (__ksc_current_is_kthread())
 		return 0;
 #else
 	if (current->flags & PF_KTHREAD)

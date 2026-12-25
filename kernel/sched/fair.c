@@ -87,7 +87,7 @@ static _Atomic unsigned int normalized_sysctl_sched_base_slice = 700000ULL;
 
 __read_mostly unsigned int sysctl_sched_migration_cost	= 500000UL;
 
-static int __init setup_sched_thermal_decay_shift(char *str)
+static int __init setup_sched_thermal_decay_shift(char *__safec_nullable str)
 {
 	pr_warn("Ignoring the deprecated sched_thermal_decay_shift= option\n");
 	return 1;
@@ -11106,7 +11106,7 @@ safec_put_prev_entity_se(struct sched_entity *se)
 	put_prev_entity(cfs_rq_of(se), se);
 }
 
-static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct task_struct *next)
+static void put_prev_task_fair(struct rq *rq, struct task_struct *prev, struct task_struct *__safec_nullable next)
 {
 	struct sched_entity *se = &prev->se;
 	struct cfs_rq *cfs_rq = &rq->cfs;

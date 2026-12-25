@@ -64,20 +64,20 @@ static inline void ensure_ucounts_hashtable_init(void) { }
 		  UCOUNTS_HASHTABLE_BITS)
 
 static __always_inline struct hlist_nulls_head *_Unchecked
-__safec_ucounts_hashentry(struct user_namespace *ns, kuid_t uid)
+__ksc_ucounts_hashentry(struct user_namespace *ns, kuid_t uid)
 {
 	ensure_ucounts_hashtable_init();
 	return ucounts_hashtable + ucounts_hashfn(ns, uid);
 }
 
 static __always_inline struct user_namespace *
-__safec_ucounts_ns(const struct ucounts *ucounts)
+__ksc_ucounts_ns(const struct ucounts *ucounts)
 {
 	__unsafe { return ucounts->ns; }
 }
 
 static __always_inline struct ucounts *__safec_nullable
-__safec_ucounts_next(const struct ucounts *ucounts)
+__ksc_ucounts_next(const struct ucounts *ucounts)
 {
 	__unsafe { return ucounts->ns->ucounts; }
 }
@@ -90,18 +90,18 @@ set_lookup(struct ctl_table_root *root)
 }
 
 __unsafe static __always_inline int
-__safec_is_current_userns_set(const struct ctl_table_set *set)
+__ksc_is_current_userns_set(const struct ctl_table_set *set)
 {
 	return &current_user_ns()->set == set;
 }
 
 static int set_is_seen(struct ctl_table_set *set)
 {
-	return __safec_is_current_userns_set(set);
+	return __ksc_is_current_userns_set(set);
 }
 
 __unsafe static __always_inline struct user_namespace *
-__safec_hdr_user_ns(struct ctl_table_header *head)
+__ksc_hdr_user_ns(struct ctl_table_header *head)
 {
 	return container_of(head->set, struct user_namespace, set);
 }
@@ -109,7 +109,7 @@ __safec_hdr_user_ns(struct ctl_table_header *head)
 static int set_permissions(struct ctl_table_header *head,
 			   const struct ctl_table *table)
 {
-	struct user_namespace *user_ns = __safec_hdr_user_ns(head);
+	struct user_namespace *user_ns = __ksc_hdr_user_ns(head);
 	int mode;
 
 	/* Allow users with CAP_SYS_RESOURCE unrestrained access */
@@ -162,13 +162,13 @@ static const struct ctl_table user_table[] = {
 #endif /* CONFIG_SYSCTL */
 
 __unsafe static __always_inline struct ctl_table *__safec_nullable
-__safec_kmemdup_user_table(const struct ctl_table *src, size_t len, gfp_t gfp)
+__ksc_kmemdup_user_table(const struct ctl_table *src, size_t len, gfp_t gfp)
 {
 	return kmemdup(src, len, gfp);
 }
 
 __unsafe static __always_inline void
-__safec_setup_user_table(struct user_namespace *ns, struct ctl_table *tbl)
+__ksc_setup_user_table(struct user_namespace *ns, struct ctl_table *tbl)
 {
 	int i;
 #ifdef __SAFE_C__
@@ -186,13 +186,13 @@ __safec_setup_user_table(struct user_namespace *ns, struct ctl_table *tbl)
 }
 
 __unsafe static __always_inline void
-__safec_ucount_kfree_tbl(const struct ctl_table *_Unchecked __safec_nullable tbl)
+__ksc_ucount_kfree_tbl(const struct ctl_table *_Unchecked __safec_nullable tbl)
 {
 	kfree(tbl);
 }
 
 static __always_inline const struct ctl_table *_Unchecked __safec_nullable
-__safec_unregister_userns_sysctl(struct user_namespace *ns)
+__ksc_unregister_userns_sysctl(struct user_namespace *ns)
 {
 	__unsafe {
 		const struct ctl_table *_Unchecked __safec_nullable tbl =
@@ -210,11 +210,11 @@ bool setup_userns_sysctls(struct user_namespace *ns)
 
 	BUILD_BUG_ON(ARRAY_SIZE(user_table) != UCOUNT_COUNTS);
 	setup_sysctl_set(&ns->set, &set_root, set_is_seen);
-	tbl = __safec_kmemdup_user_table(user_table, sizeof(user_table), GFP_KERNEL);
+	tbl = __ksc_kmemdup_user_table(user_table, sizeof(user_table), GFP_KERNEL);
 	if (tbl)
-		__safec_setup_user_table(ns, tbl);
+		__ksc_setup_user_table(ns, tbl);
 	if (!ns->sysctls) {
-		__safec_ucount_kfree_tbl(tbl);
+		__ksc_ucount_kfree_tbl(tbl);
 		retire_sysctl_set(&ns->set);
 		return false;
 	}
@@ -227,14 +227,14 @@ void retire_userns_sysctls(struct user_namespace *ns)
 #ifdef CONFIG_SYSCTL
 	const struct ctl_table *_Unchecked __safec_nullable tbl;
 
-	tbl = __safec_unregister_userns_sysctl(ns);
+	tbl = __ksc_unregister_userns_sysctl(ns);
 	retire_sysctl_set(&ns->set);
-	__safec_ucount_kfree_tbl(tbl);
+	__ksc_ucount_kfree_tbl(tbl);
 #endif
 }
 
 __unsafe static __always_inline struct ucounts *__safec_nullable
-__safec_find_ucounts_rcu(struct hlist_nulls_head *hashent,
+__ksc_find_ucounts_rcu(struct hlist_nulls_head *hashent,
 			 struct user_namespace *ns, kuid_t uid)
 {
 	struct ucounts *ucounts;
@@ -256,7 +256,7 @@ find_ucounts(struct hlist_nulls_head *hashent, struct user_namespace *ns,
 	struct ucounts *__safec_nullable ucounts;
 
 	rcu_read_lock();
-	ucounts = __safec_find_ucounts_rcu(hashent, ns, uid);
+	ucounts = __ksc_find_ucounts_rcu(hashent, ns, uid);
 	rcu_read_unlock();
 	return ucounts;
 }
@@ -265,7 +265,7 @@ static void hlist_add_ucounts(struct ucounts *ucounts)
 {
 	struct hlist_nulls_head *hashent;
 
-	__unsafe { hashent = __safec_ucounts_hashentry(__safec_ucounts_ns(ucounts), ucounts->uid); }
+	__unsafe { hashent = __ksc_ucounts_hashentry(__ksc_ucounts_ns(ucounts), ucounts->uid); }
 
 	spin_lock_irq(&ucounts_lock);
 	hlist_nulls_add_head_rcu(&ucounts->node, hashent);
@@ -273,7 +273,7 @@ static void hlist_add_ucounts(struct ucounts *ucounts)
 }
 
 __unsafe static __always_inline struct ucounts *__safec_nullable
-__safec_alloc_ucounts_insert(struct user_namespace *ns, kuid_t uid,
+__ksc_alloc_ucounts_insert(struct user_namespace *ns, kuid_t uid,
 			     struct hlist_nulls_head *hashent)
 {
 	struct ucounts *ucounts, *new;
@@ -305,21 +305,21 @@ struct ucounts *alloc_ucounts(struct user_namespace *ns, kuid_t uid)
 	struct hlist_nulls_head *hashent;
 	struct ucounts *__safec_nullable ucounts;
 
-	__unsafe { hashent = __safec_ucounts_hashentry(ns, uid); }
+	__unsafe { hashent = __ksc_ucounts_hashentry(ns, uid); }
 
 	ucounts = find_ucounts(hashent, ns, uid);
 	if (ucounts)
 		return ucounts;
 
-	return __safec_alloc_ucounts_insert(ns, uid, hashent);
+	return __ksc_alloc_ucounts_insert(ns, uid, hashent);
 }
 
-static __always_inline void __safec_put_ucounts_ns(struct ucounts *ucounts)
+static __always_inline void __ksc_put_ucounts_ns(struct ucounts *ucounts)
 {
 	__unsafe { put_user_ns(ucounts->ns); }
 }
 
-__unsafe static __always_inline void __safec_free_ucounts_rcu(struct ucounts *ucounts)
+__unsafe static __always_inline void __ksc_free_ucounts_rcu(struct ucounts *ucounts)
 {
 	kfree_rcu(ucounts, rcu);
 }
@@ -333,8 +333,8 @@ void put_ucounts(struct ucounts *ucounts)
 		hlist_nulls_del_rcu(&ucounts->node);
 		spin_unlock_irqrestore(&ucounts_lock, flags);
 
-		__safec_put_ucounts_ns(ucounts);
-		__safec_free_ucounts_rcu(ucounts);
+		__ksc_put_ucounts_ns(ucounts);
+		__ksc_free_ucounts_rcu(ucounts);
 	}
 }
 
@@ -351,13 +351,13 @@ static inline bool atomic_long_inc_below(atomic_long_t *v, long u)
 }
 
 __unsafe static __always_inline struct ucounts *
-__safec_ucounts_nonnull(struct ucounts *__safec_nullable u)
+__ksc_ucounts_nonnull(struct ucounts *__safec_nullable u)
 {
 	return __unsafe_forge_single(struct ucounts *, (unsigned long)u);
 }
 
 __unsafe static __always_inline struct ucounts *
-__safec_ucounts_null(struct user_namespace *ns)
+__ksc_ucounts_null(struct user_namespace *ns)
 {
 	return __unsafe_forge_single(struct ucounts *, 0UL);
 }
@@ -370,29 +370,29 @@ struct ucounts *inc_ucount(struct user_namespace *ns, kuid_t uid,
 	struct ucounts *__safec_nullable bad;
 	struct user_namespace *tns;
 	ucounts = alloc_ucounts(ns, uid);
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long max;
-		tns = __safec_ucounts_ns(iter);
+		tns = __ksc_ucounts_ns(iter);
 		max = READ_ONCE(tns->ucount_max[type]);
 		if (!atomic_long_inc_below(&iter->ucount[type], max))
 			goto fail;
 	}
-	return __safec_ucounts_nonnull(ucounts);
+	return __ksc_ucounts_nonnull(ucounts);
 fail:
 	bad = iter;
-	for (iter = ucounts; iter && iter != bad; iter = __safec_ucounts_next(iter))
+	for (iter = ucounts; iter && iter != bad; iter = __ksc_ucounts_next(iter))
 		atomic_long_dec(&iter->ucount[type]);
 
 	if (ucounts)
 		put_ucounts(ucounts);
-	return __safec_ucounts_null(ns);
+	return __ksc_ucounts_null(ns);
 }
 EXPORT_SYMBOL_FOR_MODULES(inc_ucount, "binfmt_misc");
 
 void dec_ucount(struct ucounts *ucounts, enum ucount_type type)
 {
 	struct ucounts *__safec_nullable iter;
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long dec = atomic_long_dec_if_positive(&iter->ucount[type]);
 		WARN_ON_ONCE(dec < 0);
 	}
@@ -406,13 +406,13 @@ long inc_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 	long max = LONG_MAX;
 	long ret = 0;
 
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long new = atomic_long_add_return(v, &iter->rlimit[type]);
 		if (new < 0 || new > max)
 			ret = LONG_MAX;
 		else if (iter == ucounts)
 			ret = new;
-		max = get_userns_rlimit_max(__safec_ucounts_ns(iter), type);
+		max = get_userns_rlimit_max(__ksc_ucounts_ns(iter), type);
 	}
 	return ret;
 }
@@ -421,7 +421,7 @@ bool dec_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 {
 	struct ucounts *__safec_nullable iter;
 	long new = -1; /* Silence compiler warning */
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long dec = atomic_long_sub_return(v, &iter->rlimit[type]);
 		WARN_ON_ONCE(dec < 0);
 		if (iter == ucounts)
@@ -431,7 +431,7 @@ bool dec_rlimit_ucounts(struct ucounts *ucounts, enum rlimit_type type, long v)
 }
 
 __unsafe static __always_inline struct ucounts *__safec_nullable
-__safec_dec_rlimit_step(struct ucounts *iter, enum rlimit_type type)
+__ksc_dec_rlimit_step(struct ucounts *iter, enum rlimit_type type)
 {
 	struct ucounts *__safec_nullable next;
 	long dec;
@@ -446,7 +446,7 @@ __safec_dec_rlimit_step(struct ucounts *iter, enum rlimit_type type)
 }
 
 static __always_inline unsigned long
-__safec_ucounts_addr(const struct ucounts *__safec_nullable u)
+__ksc_ucounts_addr(const struct ucounts *__safec_nullable u)
 {
 	return (unsigned long)(uintptr_t)u;
 }
@@ -456,8 +456,8 @@ static void do_dec_rlimit_put_ucounts(struct ucounts *ucounts,
 				enum rlimit_type type)
 {
 	struct ucounts *__safec_nullable iter;
-	for (iter = ucounts; iter && __safec_ucounts_addr(iter) != last_addr;
-	     iter = __safec_dec_rlimit_step(iter, type))
+	for (iter = ucounts; iter && __ksc_ucounts_addr(iter) != last_addr;
+	     iter = __ksc_dec_rlimit_step(iter, type))
 		;
 }
 
@@ -474,7 +474,7 @@ long inc_rlimit_get_ucounts(struct ucounts *ucounts, enum rlimit_type type,
 	long max = LONG_MAX;
 	long dec, ret = 0;
 
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long new = atomic_long_add_return(1, &iter->rlimit[type]);
 		/*
 		 * Take the extra reference on the 0 -> 1 transition before the
@@ -486,21 +486,21 @@ long inc_rlimit_get_ucounts(struct ucounts *ucounts, enum rlimit_type type,
 		if (new < 0 || new > max) {
 			/* undo iter too, releasing the reference taken above */
 			do_dec_rlimit_put_ucounts(ucounts,
-				__safec_ucounts_addr(__safec_ucounts_next(iter)),
+				__ksc_ucounts_addr(__ksc_ucounts_next(iter)),
 				type);
 			return 0;
 		}
 		if (iter == ucounts)
 			ret = new;
 		if (!override_rlimit)
-			max = get_userns_rlimit_max(__safec_ucounts_ns(iter), type);
+			max = get_userns_rlimit_max(__ksc_ucounts_ns(iter), type);
 	}
 	return ret;
 dec_unwind:
 	/* get_ucounts() failed for iter: undo iter without a put */
 	dec = atomic_long_sub_return(1, &iter->rlimit[type]);
 	WARN_ON_ONCE(dec < 0);
-	do_dec_rlimit_put_ucounts(ucounts, __safec_ucounts_addr(iter), type);
+	do_dec_rlimit_put_ucounts(ucounts, __ksc_ucounts_addr(iter), type);
 	return 0;
 }
 
@@ -510,11 +510,11 @@ bool is_rlimit_overlimit(struct ucounts *ucounts, enum rlimit_type type, unsigne
 	long max = rlimit;
 	if (rlimit > LONG_MAX)
 		max = LONG_MAX;
-	for (iter = ucounts; iter; iter = __safec_ucounts_next(iter)) {
+	for (iter = ucounts; iter; iter = __ksc_ucounts_next(iter)) {
 		long val = get_rlimit_value(iter, type);
 		if (val < 0 || val > max)
 			return true;
-		max = get_userns_rlimit_max(__safec_ucounts_ns(iter), type);
+		max = get_userns_rlimit_max(__ksc_ucounts_ns(iter), type);
 	}
 	return false;
 }
@@ -526,26 +526,26 @@ struct user_header_slot {
 __unsafe static struct user_header_slot user_header_slot;
 __unsafe static struct ctl_table user_sysctl_empty[1];
 
-__unsafe static __always_inline void __safec_ucount_bug_on(bool cond)
+__unsafe static __always_inline void __ksc_ucount_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
 
 __unsafe static __always_inline void
-__safec_ucount_kmemleak_ignore(const struct ctl_table_header *hdr)
+__ksc_ucount_kmemleak_ignore(const struct ctl_table_header *hdr)
 {
 	kmemleak_ignore(hdr);
 }
 
 static __always_inline bool
-__safec_register_user_sysctl(void)
+__ksc_register_user_sysctl(void)
 {
 	struct ctl_table_header *__safec_nullable hdr;
 
 	hdr = register_sysctl_sz("user", user_sysctl_empty, 0);
 	user_header_slot.ptr = hdr;
 	if (hdr)
-		__safec_ucount_kmemleak_ignore(hdr);
+		__ksc_ucount_kmemleak_ignore(hdr);
 	return hdr != NULL;
 }
 #endif
@@ -558,8 +558,8 @@ static __init int user_namespace_sysctl_init(void)
 	 * default set so that registrations in the child sets work
 	 * properly.
 	 */
-	__safec_ucount_bug_on(!__safec_register_user_sysctl());
-	__safec_ucount_bug_on(!setup_userns_sysctls(&init_user_ns));
+	__ksc_ucount_bug_on(!__ksc_register_user_sysctl());
+	__ksc_ucount_bug_on(!setup_userns_sysctls(&init_user_ns));
 #endif
 	hlist_add_ucounts(&init_ucounts);
 	inc_rlimit_ucounts(&init_ucounts, UCOUNT_RLIMIT_NPROC, 1);

@@ -5467,7 +5467,14 @@ BPF_CALL_3(bpf_skb_under_cgroup, struct sk_buff *, skb, struct bpf_map *, map,
 	if (unlikely(idx >= array->map.max_entries))
 		return -E2BIG;
 
-	__unsafe { cgrp = READ_ONCE(array->ptrs[idx]); }
+	__unsafe {
+		void *__safec_nullable *__safec_bidi_indexable ptrs =
+			__unsafe_forge_bidi_indexable(void *__safec_nullable *,
+						      array->ptrs,
+						      (size_t)array->map.max_entries *
+						      sizeof(*array->ptrs));
+		cgrp = READ_ONCE(ptrs[idx]);
+	}
 	if (unlikely(!cgrp))
 		return -EAGAIN;
 
@@ -9837,7 +9844,13 @@ __unsafe static int bpf_unclone_prologue(struct bpf_insn *insn_buf, bool direct_
 	/* restore: */
 	*insn++ = BPF_MOV64_REG(BPF_REG_1, BPF_REG_6);
 	/* start: */
-	*insn++ = prog->insnsi[0];
+	{
+		const struct bpf_insn *__safec_bidi_indexable insns =
+			__unsafe_forge_bidi_indexable(const struct bpf_insn *,
+						      prog->insnsi,
+						      sizeof(*prog->insnsi));
+		*insn++ = insns[0];
+	}
 
 	return insn - (struct bpf_insn *__unsafe_indexable)insn_buf;
 }

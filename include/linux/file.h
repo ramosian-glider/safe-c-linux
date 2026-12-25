@@ -43,12 +43,12 @@ struct fd {
 #define FDPUT_POS_UNLOCK 2
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct file *__safec_fd_file(struct fd f)
+__unsafe static __always_inline struct file *__ksc_fd_file(struct fd f)
 {
 	return __unsafe_forge_single(struct file *,
 				     f.word & ~(FDPUT_FPUT | FDPUT_POS_UNLOCK));
 }
-#define fd_file(f) __safec_fd_file(f)
+#define fd_file(f) __ksc_fd_file(f)
 #else
 #define fd_file(f) ((struct file *)((f).word & ~(FDPUT_FPUT|FDPUT_POS_UNLOCK)))
 #endif
@@ -104,7 +104,7 @@ typedef _type class_##_name##_t;					\
 typedef _type lock_##_name##_t;						\
 __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+{ _type _T; (void)(typeof(_type) const *)p; __ksc_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
 static __always_inline _type class_##_name##_constructor(_init_args)	\
 	__no_context_analysis						\
 { _type t = _init; return t; }

@@ -81,11 +81,11 @@
 #define __dma_wmb()	barrier()
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_smp_mb(void)
+__unsafe static __always_inline void __ksc_smp_mb(void)
 {
 	asm volatile("lock addl $0,-4(%%" _ASM_SP ")" ::: "memory", "cc");
 }
-#define __smp_mb()	__safec_smp_mb()
+#define __smp_mb()	__ksc_smp_mb()
 #else
 #define __smp_mb()	asm volatile("lock addl $0,-4(%%" _ASM_SP ")" ::: "memory", "cc")
 #endif

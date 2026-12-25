@@ -496,19 +496,19 @@ static __always_inline void preempt_enable_nested(void)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_preempt_enable(void)
+__unsafe static __always_inline void __ksc_preempt_enable(void)
 {
 	preempt_enable();
 }
 
-__unsafe static __always_inline void notrace __safec_preempt_enable_notrace(void)
+__unsafe static __always_inline void notrace __ksc_preempt_enable_notrace(void)
 {
 	preempt_enable_notrace();
 }
 #pragma clang diagnostic pop
 
-DEFINE_LOCK_GUARD_0(preempt, preempt_disable(), __safec_preempt_enable())
-DEFINE_LOCK_GUARD_0(preempt_notrace, preempt_disable_notrace(), __safec_preempt_enable_notrace())
+DEFINE_LOCK_GUARD_0(preempt, preempt_disable(), __ksc_preempt_enable())
+DEFINE_LOCK_GUARD_0(preempt_notrace, preempt_disable_notrace(), __ksc_preempt_enable_notrace())
 #else
 DEFINE_LOCK_GUARD_0(preempt, preempt_disable(), preempt_enable())
 DEFINE_LOCK_GUARD_0(preempt_notrace, preempt_disable_notrace(), preempt_enable_notrace())

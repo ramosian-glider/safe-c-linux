@@ -18,7 +18,7 @@
 
 #ifdef __SAFE_C__
 static __always_inline struct file *__safec_nullable
-__safec_msync_vma_file(const struct vm_area_struct *vma)
+__ksc_msync_vma_file(const struct vm_area_struct *vma)
 {
 	struct file *__safec_nullable file;
 
@@ -109,7 +109,7 @@ static long do_msync_mm(struct mm_struct *mm, unsigned long start,
 			goto out_unlock;
 		}
 #ifdef __SAFE_C__
-		file = __safec_msync_vma_file(vma);
+		file = __ksc_msync_vma_file(vma);
 #else
 		file = vma->vm_file;
 #endif

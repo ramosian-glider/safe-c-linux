@@ -237,7 +237,7 @@ __unsafe static __always_inline void class_irqdesc_lock_cleanup(const void *p)
 	class_irqdesc_lock_t _val;
 
 	(void)(const class_irqdesc_lock_t *)p;
-	__safec_cleanup_load(&_val, p, sizeof(_val));
+	__ksc_cleanup_load(&_val, p, sizeof(_val));
 	class_irqdesc_lock_destructor(&_val);
 }
 
@@ -465,7 +465,7 @@ static inline void irq_domain_deactivate_irq(struct irq_data *data)
 }
 #endif
 
-static inline irqreturn_t __safec_irq_call(irq_handler_t fn, int irq,
+static inline irqreturn_t __ksc_irq_call(irq_handler_t fn, int irq,
 					   void *__safec_nullable dev_id)
 {
 	__unsafe { return fn(irq, dev_id); }

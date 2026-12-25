@@ -42,14 +42,14 @@ EXPORT_SYMBOL(_copy_to_user);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_user_read_access_begin(uintptr_t faddr, size_t size)
+__ksc_user_read_access_begin(uintptr_t faddr, size_t size)
 {
 	return user_read_access_begin(
 		__unsafe_forge_single(const void __user *, faddr), size);
 }
 
 __unsafe static __always_inline int
-__safec_unsafe_get_ulong(unsigned long *val, uintptr_t faddr)
+__ksc_unsafe_get_ulong(unsigned long *val, uintptr_t faddr)
 {
 	unsigned long __user *__single up =
 		__unsafe_forge_single(unsigned long __user *, faddr);
@@ -75,10 +75,10 @@ int check_zeroed_user(const void __user *from, size_t size)
 	faddr -= align;
 	size += align;
 
-	if (!__safec_user_read_access_begin(faddr, size))
+	if (!__ksc_user_read_access_begin(faddr, size))
 		return -EFAULT;
 
-	if (__safec_unsafe_get_ulong(&val, faddr))
+	if (__ksc_unsafe_get_ulong(&val, faddr))
 		goto err_fault;
 	if (align)
 		val &= ~aligned_byte_mask(align);
@@ -90,7 +90,7 @@ int check_zeroed_user(const void __user *from, size_t size)
 		faddr += sizeof(unsigned long);
 		size -= sizeof(unsigned long);
 
-		if (__safec_unsafe_get_ulong(&val, faddr))
+		if (__ksc_unsafe_get_ulong(&val, faddr))
 			goto err_fault;
 	}
 #else

@@ -118,7 +118,7 @@ static __init int topo_get_cpunr(u32 apic_id)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void
-__safec_set_early_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
+__ksc_set_early_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 {
 #ifdef CONFIG_SMP
 	__unsafe_forge_bidi_indexable(typeof(*x86_cpu_to_apicid_early_ptr) *,
@@ -133,7 +133,7 @@ __safec_set_early_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 }
 
 __unsafe static inline unsigned int
-__safec_bitmap_weight_from(unsigned long *map, unsigned int lvlid,
+__ksc_bitmap_weight_from(unsigned long *map, unsigned int lvlid,
 			   unsigned int end)
 {
 	unsigned long *__bidi_indexable m =
@@ -143,7 +143,7 @@ __safec_bitmap_weight_from(unsigned long *map, unsigned int lvlid,
 	return bitmap_weight_from(m, lvlid, end);
 }
 
-__unsafe static __always_inline void __safec_init_cpu_masks_up(void)
+__unsafe static __always_inline void __ksc_init_cpu_masks_up(void)
 {
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
@@ -155,7 +155,7 @@ __unsafe static __always_inline void __safec_init_cpu_masks_up(void)
 static void topo_set_cpuids(unsigned int cpu, u32 apic_id, u32 acpi_id)
 {
 #ifdef __SAFE_C__
-	__safec_set_early_cpuids(cpu, apic_id, acpi_id);
+	__ksc_set_early_cpuids(cpu, apic_id, acpi_id);
 #else
 #ifdef CONFIG_SMP
 	early_per_cpu_ptr(x86_cpu_to_apicid)[cpu] = apic_id;
@@ -251,7 +251,7 @@ static unsigned int topo_unit_count(u32 lvlid, enum x86_topology_domains at_leve
 	/* Calculate the exclusive end */
 	end = lvlid + (1U << x86_topo_system.dom_shifts[at_level]);
 #ifdef __SAFE_C__
-	return __safec_bitmap_weight_from(map, lvlid, end);
+	return __ksc_bitmap_weight_from(map, lvlid, end);
 #else
 	return bitmap_weight_from(map, lvlid, end);
 #endif
@@ -571,7 +571,7 @@ void __init topology_init_possible_cpus(void)
 		pr_info("Rejected CPUs %u\n", topo_info.nr_rejected_cpus);
 
 #ifdef __SAFE_C__
-	__safec_init_cpu_masks_up();
+	__ksc_init_cpu_masks_up();
 #else
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
@@ -605,7 +605,7 @@ void __init topology_init_possible_cpus(void)
 void __init topology_reset_possible_cpus_up(void)
 {
 #ifdef __SAFE_C__
-	__safec_init_cpu_masks_up();
+	__ksc_init_cpu_masks_up();
 #else
 	init_cpu_present(cpumask_of(0));
 	init_cpu_possible(cpumask_of(0));
@@ -619,17 +619,19 @@ void __init topology_reset_possible_cpus_up(void)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_setup_possible_cpus(char *str)
+__unsafe static __always_inline void __ksc_setup_possible_cpus(char *str)
 {
 	get_option(&str, &max_possible_cpus);
 }
 #pragma clang diagnostic pop
 #endif
 
-static int __init setup_possible_cpus(char *str)
+static int __init setup_possible_cpus(char *__safec_nullable str)
 {
+	if (!str)
+		return -EINVAL;
 #ifdef __SAFE_C__
-	__safec_setup_possible_cpus(str);
+	__ksc_setup_possible_cpus(str);
 #else
 	get_option(&str, &max_possible_cpus);
 #endif

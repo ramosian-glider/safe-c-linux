@@ -22,7 +22,7 @@
 
 int file_caps_enabled = 1;
 
-static int __init file_caps_disable(char *str)
+static int __init file_caps_disable(char *__safec_nullable str)
 {
 	file_caps_enabled = 0;
 	return 1;
@@ -437,14 +437,14 @@ EXPORT_SYMBOL(capable_noaudit);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_file_security_capable(const struct file *file,
+__ksc_file_security_capable(const struct file *file,
 			      struct user_namespace *ns, int cap)
 {
 	return security_capable(file->f_cred, ns, cap, CAP_OPT_NONE);
 }
 
 __unsafe static __always_inline bool
-__safec_privileged_wrt_inode_uidgid(struct user_namespace *ns,
+__ksc_privileged_wrt_inode_uidgid(struct user_namespace *ns,
 				    const struct mnt_idmap *idmap,
 				    const struct inode *inode)
 {
@@ -453,7 +453,7 @@ __safec_privileged_wrt_inode_uidgid(struct user_namespace *ns,
 }
 
 __unsafe static __always_inline bool
-__safec_capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
+__ksc_capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
 				 const struct inode *inode, int cap)
 {
 	struct user_namespace *ns = current_user_ns();
@@ -463,7 +463,7 @@ __safec_capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
 }
 
 __unsafe static __always_inline int
-__safec_ptracer_security_capable(struct task_struct *tsk,
+__ksc_ptracer_security_capable(struct task_struct *tsk,
 				 struct user_namespace *ns)
 {
 	const struct cred *cred = rcu_dereference(tsk->ptracer_cred);
@@ -493,7 +493,7 @@ bool file_ns_capable(const struct file *file, struct user_namespace *ns,
 		return false;
 
 #ifdef __SAFE_C__
-	if (__safec_file_security_capable(file, ns, cap) == 0)
+	if (__ksc_file_security_capable(file, ns, cap) == 0)
 		return true;
 #else
 	if (security_capable(file->f_cred, ns, cap, CAP_OPT_NONE) == 0)
@@ -517,7 +517,7 @@ bool privileged_wrt_inode_uidgid(struct user_namespace *ns,
 				 const struct inode *inode)
 {
 #ifdef __SAFE_C__
-	return __safec_privileged_wrt_inode_uidgid(ns, idmap, inode);
+	return __ksc_privileged_wrt_inode_uidgid(ns, idmap, inode);
 #else
 	return vfsuid_has_mapping(ns, i_uid_into_vfsuid(idmap, inode)) &&
 	       vfsgid_has_mapping(ns, i_gid_into_vfsgid(idmap, inode));
@@ -538,7 +538,7 @@ bool capable_wrt_inode_uidgid(const struct mnt_idmap *idmap,
 			      const struct inode *inode, int cap)
 {
 #ifdef __SAFE_C__
-	return __safec_capable_wrt_inode_uidgid(idmap, inode, cap);
+	return __ksc_capable_wrt_inode_uidgid(idmap, inode, cap);
 #else
 	struct user_namespace *ns = current_user_ns();
 
@@ -565,7 +565,7 @@ bool ptracer_capable(struct task_struct *tsk, struct user_namespace *ns)
 
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	ret = __safec_ptracer_security_capable(tsk, ns);
+	ret = __ksc_ptracer_security_capable(tsk, ns);
 #else
 	cred = rcu_dereference(tsk->ptracer_cred);
 	if (cred)

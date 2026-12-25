@@ -497,7 +497,9 @@ void pci_walk_bus_reverse(struct pci_bus *top,
 }
 EXPORT_SYMBOL_GPL(pci_walk_bus_reverse);
 
-void pci_walk_bus_locked(struct pci_bus *top, int (*cb)(struct pci_dev *, void *), void *userdata)
+void pci_walk_bus_locked(struct pci_bus *top,
+			 int (*cb)(struct pci_dev *, void *__safec_nullable),
+			 void *__safec_nullable userdata)
 {
 	lockdep_assert_held(&pci_bus_sem);
 

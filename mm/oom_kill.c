@@ -54,40 +54,40 @@
 #include <trace/events/oom.h>
 
 static __always_inline struct mm_struct *_Unchecked __safec_nullable
-__safec_oom_task_mm(const struct task_struct *p)
+__ksc_oom_task_mm(const struct task_struct *p)
 {
 	return p->mm;
 }
 
 __unsafe static __always_inline struct mm_struct *
-__safec_oom_require_mm(struct task_struct *p)
+__ksc_oom_require_mm(struct task_struct *p)
 {
-	return __safec_require_mm(p->mm);
+	return __ksc_require_mm(p->mm);
 }
 
 __unsafe static __always_inline struct mm_struct *_Unchecked
-__safec_oom_grab_mm(struct task_struct *p)
+__ksc_oom_grab_mm(struct task_struct *p)
 {
-	struct mm_struct *mm = __safec_require_mm(p->mm);
+	struct mm_struct *mm = __ksc_require_mm(p->mm);
 
 	mmgrab(mm);
 	return mm;
 }
 
 static __always_inline struct mm_struct *_Unchecked __safec_nullable
-__safec_oom_signal_mm(const struct task_struct *p)
+__ksc_oom_signal_mm(const struct task_struct *p)
 {
 	__unsafe { return p->signal->oom_mm; }
 }
 
 static __always_inline short
-__safec_oom_score_adj(const struct task_struct *p)
+__ksc_oom_score_adj(const struct task_struct *p)
 {
 	__unsafe { return p->signal->oom_score_adj; }
 }
 
 __unsafe static __always_inline struct vm_area_struct *__safec_nullable
-__safec_mas_find_rev_vma(struct ma_state *mas)
+__ksc_mas_find_rev_vma(struct ma_state *mas)
 {
 	void *__single __safec_nullable entry = mas_find_rev(mas, 0);
 
@@ -95,7 +95,7 @@ __safec_mas_find_rev_vma(struct ma_state *mas)
 }
 
 __unsafe static __always_inline void
-__safec_mark_victim_trace(struct task_struct *tsk)
+__ksc_mark_victim_trace(struct task_struct *tsk)
 {
 	const struct cred *cred = get_task_cred(tsk);
 
@@ -104,7 +104,7 @@ __safec_mark_victim_trace(struct task_struct *tsk)
 }
 
 __unsafe static __always_inline void
-__safec_send_sigkill(struct task_struct *p)
+__ksc_send_sigkill(struct task_struct *p)
 {
 	do_send_sig_info(SIGKILL,
 			 __unsafe_forge_single(struct kernel_siginfo *, SEND_SIG_PRIV),
@@ -112,7 +112,7 @@ __safec_send_sigkill(struct task_struct *p)
 }
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
-__safec_oom_lock_victim(struct task_struct *victim, const char *message)
+__ksc_oom_lock_victim(struct task_struct *victim, const char *message)
 {
 	struct task_struct *p = find_lock_task_mm(victim);
 
@@ -130,7 +130,7 @@ __safec_oom_lock_victim(struct task_struct *victim, const char *message)
 }
 
 __unsafe static __always_inline void
-__safec_oom_print_killed(const char *message, struct task_struct *victim,
+__ksc_oom_print_killed(const char *message, struct task_struct *victim,
 			 struct mm_struct *mm)
 {
 	pr_err("%s: Killed process %d (%s) total-vm:%lukB, anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB, UID:%u pgtables:%lukB oom_score_adj:%d\n",
@@ -143,19 +143,19 @@ __safec_oom_print_killed(const char *message, struct task_struct *victim,
 }
 
 __unsafe static __always_inline bool
-__safec_oom_chosen_valid(struct oom_control *oc)
+__ksc_oom_chosen_valid(struct oom_control *oc)
 {
 	return oc->chosen && oc->chosen != (void *)-1UL;
 }
 
 __unsafe static __always_inline void
-__safec_oom_clear_memdie(void)
+__ksc_oom_clear_memdie(void)
 {
 	clear_thread_flag(TIF_MEMDIE);
 }
 
 __unsafe static __always_inline bool
-__safec_current_fatal_signal_pending(void)
+__ksc_current_fatal_signal_pending(void)
 {
 	return fatal_signal_pending(current);
 }
@@ -318,13 +318,13 @@ long oom_badness(struct task_struct *p, unsigned long totalpages)
 	if (!p)
 		return LONG_MIN;
 
-	adj = (long)__safec_oom_score_adj(p);
+	adj = (long)__ksc_oom_score_adj(p);
 	if (adj == OOM_SCORE_ADJ_MIN || in_vfork(p)) {
 		task_unlock(p);
 		return LONG_MIN;
 	}
 
-	mm = __safec_oom_require_mm(p);
+	mm = __ksc_oom_require_mm(p);
 	if (mm_flags_test(MMF_OOM_SKIP, mm)) {
 		task_unlock(p);
 		return LONG_MIN;
@@ -484,7 +484,7 @@ __unsafe static int oom_evaluate_task(struct task_struct *task, void *arg)
 	return __oom_evaluate_task(task, oc);
 }
 
-__unsafe static void __safec_select_bad_process_all(struct oom_control *oc)
+__unsafe static void __ksc_select_bad_process_all(struct oom_control *oc)
 {
 	struct task_struct *p;
 
@@ -496,7 +496,7 @@ __unsafe static void __safec_select_bad_process_all(struct oom_control *oc)
 }
 
 __unsafe static __always_inline void
-__safec_scan_oom_eval(struct oom_control *oc)
+__ksc_scan_oom_eval(struct oom_control *oc)
 {
 	mem_cgroup_scan_tasks(oc->memcg, oom_evaluate_task, oc);
 }
@@ -510,9 +510,9 @@ static void select_bad_process(struct oom_control *oc)
 	oc->chosen_points = LONG_MIN;
 
 	if (is_memcg_oom(oc))
-		__safec_scan_oom_eval(oc);
+		__ksc_scan_oom_eval(oc);
 	else
-		__safec_select_bad_process_all(oc);
+		__ksc_select_bad_process_all(oc);
 }
 
 __unsafe static int __dump_task(struct task_struct *p, struct oom_control *oc)
@@ -554,7 +554,7 @@ __unsafe static int dump_task(struct task_struct *p, void *arg)
 	return __dump_task(p, oc);
 }
 
-__unsafe static void __safec_dump_tasks_all(struct oom_control *oc)
+__unsafe static void __ksc_dump_tasks_all(struct oom_control *oc)
 {
 	struct task_struct *p;
 	int i = 0;
@@ -570,7 +570,7 @@ __unsafe static void __safec_dump_tasks_all(struct oom_control *oc)
 }
 
 __unsafe static __always_inline void
-__safec_scan_dump_tasks(struct oom_control *oc)
+__ksc_scan_dump_tasks(struct oom_control *oc)
 {
 	mem_cgroup_scan_tasks(oc->memcg, dump_task, oc);
 }
@@ -591,9 +591,9 @@ static void dump_tasks(struct oom_control *oc)
 	pr_info("[  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name\n");
 
 	if (is_memcg_oom(oc))
-		__safec_scan_dump_tasks(oc);
+		__ksc_scan_dump_tasks(oc);
 	else
-		__safec_dump_tasks_all(oc);
+		__ksc_dump_tasks_all(oc);
 }
 
 __unsafe static void dump_oom_victim(struct oom_control *oc, struct task_struct *victim)
@@ -688,7 +688,7 @@ static bool __oom_reap_task_mm(struct mm_struct *mm)
 	 * Reduce those races by reaping the oom victim from the other end
 	 * of the address space.
 	 */
-	while ((vma = __safec_mas_find_rev_vma(&mas)) != NULL) {
+	while ((vma = __ksc_mas_find_rev_vma(&mas)) != NULL) {
 		if (vma->vm_flags & (VM_HUGETLB|VM_PFNMAP))
 			continue;
 
@@ -764,7 +764,7 @@ static void oom_reap_task(struct task_struct *tsk)
 {
 	int attempts = 0;
 	struct mm_struct *_Unchecked __safec_nullable mm =
-		__safec_oom_signal_mm(tsk);
+		__ksc_oom_signal_mm(tsk);
 
 	if (!mm)
 		goto done_no_mm;
@@ -861,7 +861,7 @@ __unsafe static void wake_oom_reaper(struct timer_list *timer)
 static void queue_oom_reaper(struct task_struct *tsk)
 {
 	struct mm_struct *_Unchecked __safec_nullable mm =
-		__safec_oom_signal_mm(tsk);
+		__ksc_oom_signal_mm(tsk);
 
 	/* mm is already queued? */
 	__unsafe {
@@ -904,14 +904,14 @@ static const struct ctl_table vm_oom_kill_table[] = {
 #endif
 
 __unsafe static __always_inline void
-__safec_oom_init_reaper(void)
+__ksc_oom_init_reaper(void)
 {
 	oom_reaper_th_box.ptr = kthread_run(oom_reaper, NULL, "oom_reaper");
 }
 
 static int __init oom_init(void)
 {
-	__safec_oom_init_reaper();
+	__ksc_oom_init_reaper();
 #ifdef CONFIG_SYSCTL
 	register_sysctl_init("vm", vm_oom_kill_table);
 #endif
@@ -935,7 +935,7 @@ static inline void queue_oom_reaper(struct task_struct *tsk)
  * under task_lock or operate on the current).
  */
 __unsafe static __always_inline void
-__safec_mark_oom_victim_mm(struct task_struct *tsk)
+__ksc_mark_oom_victim_mm(struct task_struct *tsk)
 {
 	struct mm_struct *__safec_nullable mm = tsk->mm;
 
@@ -950,7 +950,7 @@ static void mark_oom_victim(struct task_struct *tsk)
 	if (test_and_set_tsk_thread_flag(tsk, TIF_MEMDIE))
 		return;
 
-	__safec_mark_oom_victim_mm(tsk);
+	__ksc_mark_oom_victim_mm(tsk);
 
 	/*
 	 * Make sure that the process is woken up from uninterruptible sleep
@@ -960,7 +960,7 @@ static void mark_oom_victim(struct task_struct *tsk)
 	 */
 	thaw_process(tsk);
 	atomic_inc(&oom_victims);
-	__safec_mark_victim_trace(tsk);
+	__ksc_mark_victim_trace(tsk);
 }
 
 /**
@@ -968,7 +968,7 @@ static void mark_oom_victim(struct task_struct *tsk)
  */
 void exit_oom_victim(void)
 {
-	__safec_oom_clear_memdie();
+	__ksc_oom_clear_memdie();
 
 	if (!atomic_dec_return(&oom_victims))
 		wake_up_all(&oom_victims_wait);
@@ -1053,7 +1053,7 @@ static inline bool __task_will_free_mem(struct task_struct *task)
  * it operates on the current).
  */
 __unsafe static bool
-__safec_all_sharers_will_free_mem(struct task_struct *task,
+__ksc_all_sharers_will_free_mem(struct task_struct *task,
 				  struct mm_struct *mm)
 {
 	struct task_struct *p;
@@ -1077,7 +1077,7 @@ __safec_all_sharers_will_free_mem(struct task_struct *task,
 static bool task_will_free_mem(struct task_struct *task)
 {
 	struct mm_struct *_Unchecked __safec_nullable mm =
-		__safec_oom_task_mm(task);
+		__ksc_oom_task_mm(task);
 	bool ret;
 
 	/*
@@ -1100,13 +1100,13 @@ static bool task_will_free_mem(struct task_struct *task)
 			return false;
 		if (atomic_read(&mm->mm_users) <= 1)
 			return true;
-		ret = __safec_all_sharers_will_free_mem(task, mm);
+		ret = __ksc_all_sharers_will_free_mem(task, mm);
 	}
 
 	return ret;
 }
 
-__unsafe static void __safec_kill_mm_sharers(struct task_struct *victim,
+__unsafe static void __ksc_kill_mm_sharers(struct task_struct *victim,
 					     struct mm_struct *mm,
 					     bool *can_oom_reap)
 {
@@ -1144,12 +1144,12 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	struct mm_struct *_Unchecked mm;
 	bool can_oom_reap = true;
 
-	victim = __safec_oom_lock_victim(victim, message);
+	victim = __ksc_oom_lock_victim(victim, message);
 	if (!victim)
 		return;
 
 	/* Get a reference to safely compare mm after task_unlock(victim) */
-	mm = __safec_oom_grab_mm(victim);
+	mm = __ksc_oom_grab_mm(victim);
 
 	/* Raise event before sending signal: task reaper must see this */
 	count_vm_event(OOM_KILL);
@@ -1160,12 +1160,12 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	 * in order to prevent the OOM victim from depleting the memory
 	 * reserves from the user space under its control.
 	 */
-	__safec_send_sigkill(victim);
+	__ksc_send_sigkill(victim);
 	mark_oom_victim(victim);
-	__unsafe { __safec_oom_print_killed(message, victim, mm); }
+	__unsafe { __ksc_oom_print_killed(message, victim, mm); }
 	task_unlock(victim);
 
-	__unsafe { __safec_kill_mm_sharers(victim, mm, &can_oom_reap); }
+	__unsafe { __ksc_kill_mm_sharers(victim, mm, &can_oom_reap); }
 
 	if (can_oom_reap)
 		queue_oom_reaper(victim);
@@ -1284,7 +1284,7 @@ int unregister_oom_notifier(struct notifier_block *nb)
 EXPORT_SYMBOL_GPL(unregister_oom_notifier);
 
 __unsafe static __always_inline bool
-__safec_oom_current_will_free(void)
+__ksc_oom_current_will_free(void)
 {
 	if (task_will_free_mem(current)) {
 		mark_oom_victim(current);
@@ -1295,7 +1295,7 @@ __safec_oom_current_will_free(void)
 }
 
 __unsafe static __always_inline bool
-__safec_try_kill_current(struct oom_control *oc)
+__ksc_try_kill_current(struct oom_control *oc)
 {
 	if (!is_memcg_oom(oc) && sysctl_oom_kill_allocating_task &&
 	    current->mm && !oom_unkillable_task(current) &&
@@ -1337,7 +1337,7 @@ bool out_of_memory(struct oom_control *oc)
 	 * select it.  The goal is to allow it to allocate so that it may
 	 * quickly exit and free its memory.
 	 */
-	if (__safec_oom_current_will_free())
+	if (__ksc_oom_current_will_free())
 		return true;
 
 	/*
@@ -1357,7 +1357,7 @@ bool out_of_memory(struct oom_control *oc)
 		oc->nodemask = NULL;
 	check_panic_on_oom(oc);
 
-	if (__safec_try_kill_current(oc))
+	if (__ksc_try_kill_current(oc))
 		return true;
 
 	select_bad_process(oc);
@@ -1373,7 +1373,7 @@ bool out_of_memory(struct oom_control *oc)
 		if (!is_sysrq_oom(oc) && !is_memcg_oom(oc))
 			panic("System is deadlocked on memory\n");
 	}
-	if (__safec_oom_chosen_valid(oc))
+	if (__ksc_oom_chosen_valid(oc))
 		oom_kill_process(oc, __oom_kill_msg(oc));
 	return !!oc->chosen;
 }
@@ -1394,7 +1394,7 @@ void pagefault_out_of_memory(void)
 	if (mem_cgroup_oom_synchronize(true))
 		return;
 
-	if (__safec_current_fatal_signal_pending())
+	if (__ksc_current_fatal_signal_pending())
 		return;
 
 	if (__ratelimit(&pfoom_rs))
@@ -1428,7 +1428,7 @@ SYSCALL_DEFINE2(process_mrelease, int, pidfd, unsigned int, flags)
 		goto put_task;
 	}
 
-	mm = __safec_oom_grab_mm(p);
+	mm = __ksc_oom_grab_mm(p);
 
 	__unsafe {
 		if (task_will_free_mem(p))

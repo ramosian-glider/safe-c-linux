@@ -28,11 +28,11 @@
  */
 #define __pa(x)  ((unsigned long)(x))
 #ifdef __SAFE_C__
-static __always_inline void *__safec_compressed_va(unsigned long x)
+static __always_inline void *__ksc_compressed_va(unsigned long x)
 {
 	__unsafe { return __unsafe_forge_single(void *, x); }
 }
-#define __va(x) __safec_compressed_va((unsigned long)(x))
+#define __va(x) __ksc_compressed_va((unsigned long)(x))
 #else
 #define __va(x)  ((void *)((unsigned long)(x)))
 #endif

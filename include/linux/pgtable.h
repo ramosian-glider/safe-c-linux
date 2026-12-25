@@ -95,27 +95,27 @@ static inline void pud_init(void *addr)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline pte_t *__safec_bidi_indexable
-__safec_pgtable_forge_ptes(pte_t *ptep, unsigned int nr)
+__ksc_pgtable_forge_ptes(pte_t *ptep, unsigned int nr)
 {
 	return __unsafe_forge_bidi_indexable(pte_t *, ptep,
 		(nr ? (unsigned long)nr : 1) * sizeof(pte_t));
 }
 
 __unsafe static __always_inline struct mm_struct *
-__safec_linux_pgtable_vma_mm(const struct vm_area_struct *vma)
+__ksc_linux_pgtable_vma_mm(const struct vm_area_struct *vma)
 {
 	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
 }
 
 __unsafe static __always_inline pgd_t *__safec_bidi_indexable _Static
-__safec_pgtable_pgd_offset(const struct mm_struct *mm, unsigned long address)
+__ksc_pgtable_pgd_offset(const struct mm_struct *mm, unsigned long address)
 {
 	return __unsafe_forge_bidi_indexable(pgd_t *, mm->pgd,
 					     PTRS_PER_PGD * sizeof(pgd_t)) +
 		pgd_index(address);
 }
 #else
-#define __safec_linux_pgtable_vma_mm(vma) ((vma)->vm_mm)
+#define __ksc_linux_pgtable_vma_mm(vma) ((vma)->vm_mm)
 #endif
 
 #ifndef pte_offset_kernel
@@ -196,7 +196,7 @@ __unsafe static inline pgd_t *__safec_bidi_indexable pgd_offset_pgd(pgd_t *pgd, 
  */
 #ifndef pgd_offset
 #ifdef __SAFE_C__
-#define pgd_offset(mm, address)		__safec_pgtable_pgd_offset((mm), (address))
+#define pgd_offset(mm, address)		__ksc_pgtable_pgd_offset((mm), (address))
 #else
 #define pgd_offset(mm, address)		pgd_offset_pgd((mm)->pgd, (address))
 #endif
@@ -506,7 +506,7 @@ static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, pte_t pte, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 	page_table_check_ptes_set(mm, addr, ptep, pte, nr);
 
 	for (;;) {
@@ -620,7 +620,7 @@ static inline bool ptep_test_and_clear_young(struct vm_area_struct *vma,
 	if (!pte_young(pte))
 		young = false;
 	else
-		set_pte_at(__safec_linux_pgtable_vma_mm(vma), address, ptep, pte_mkold(pte));
+		set_pte_at(__ksc_linux_pgtable_vma_mm(vma), address, ptep, pte_mkold(pte));
 	return young;
 }
 #endif
@@ -636,7 +636,7 @@ static inline bool pmdp_test_and_clear_young(struct vm_area_struct *vma,
 	if (!pmd_young(pmd))
 		young = false;
 	else
-		set_pmd_at(__safec_linux_pgtable_vma_mm(vma), address, pmdp, pmd_mkold(pmd));
+		set_pmd_at(__ksc_linux_pgtable_vma_mm(vma), address, pmdp, pmd_mkold(pmd));
 	return young;
 }
 #else
@@ -763,7 +763,7 @@ static inline void clear_young_dirty_ptes(struct vm_area_struct *vma,
 					  unsigned int nr, cydp_t flags)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -773,7 +773,7 @@ static inline void clear_young_dirty_ptes(struct vm_area_struct *vma,
 		if (flags == CYDP_CLEAR_YOUNG)
 			ptep_test_and_clear_young(vma, addr, __ptep);
 		else {
-			struct mm_struct *mm = __safec_linux_pgtable_vma_mm(vma);
+			struct mm_struct *mm = __ksc_linux_pgtable_vma_mm(vma);
 
 			pte = ptep_get_and_clear(mm, addr, __ptep);
 			if (flags & CYDP_CLEAR_YOUNG)
@@ -921,7 +921,7 @@ static inline pmd_t pmdp_huge_get_and_clear_full(struct vm_area_struct *vma,
 					    unsigned long address, pmd_t *pmdp,
 					    int full)
 {
-	return pmdp_huge_get_and_clear(__safec_linux_pgtable_vma_mm(vma), address, pmdp);
+	return pmdp_huge_get_and_clear(__ksc_linux_pgtable_vma_mm(vma), address, pmdp);
 }
 #endif
 
@@ -930,7 +930,7 @@ static inline pud_t pudp_huge_get_and_clear_full(struct vm_area_struct *vma,
 					    unsigned long address, pud_t *pudp,
 					    int full)
 {
-	return pudp_huge_get_and_clear(__safec_linux_pgtable_vma_mm(vma), address, pudp);
+	return pudp_huge_get_and_clear(__ksc_linux_pgtable_vma_mm(vma), address, pudp);
 }
 #endif
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
@@ -968,7 +968,7 @@ static inline pte_t get_and_clear_full_ptes(struct mm_struct *mm,
 		unsigned long addr, pte_t *ptep, unsigned int nr, int full)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1034,7 +1034,7 @@ static inline void clear_full_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, unsigned int nr, int full)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1106,7 +1106,7 @@ static inline void clear_nonpresent_ptes(struct mm_struct *mm,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1224,7 +1224,7 @@ static inline void wrprotect_ptes(struct mm_struct *mm, unsigned long addr,
 		pte_t *ptep, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1260,7 +1260,7 @@ static inline bool clear_flush_young_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1302,7 +1302,7 @@ static inline bool test_and_clear_young_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1411,7 +1411,7 @@ static inline pmd_t generic_pmdp_establish(struct vm_area_struct *vma,
 		unsigned long address, pmd_t *pmdp, pmd_t pmd)
 {
 	pmd_t old_pmd = *pmdp;
-	set_pmd_at(__safec_linux_pgtable_vma_mm(vma), address, pmdp, pmd);
+	set_pmd_at(__ksc_linux_pgtable_vma_mm(vma), address, pmdp, pmd);
 	return old_pmd;
 }
 #endif
@@ -1540,7 +1540,7 @@ static inline void arch_do_swap_page_nr(struct mm_struct *mm,
 					int nr)
 {
 	for (int i = 0; i < nr; i++) {
-		arch_do_swap_page(__safec_linux_pgtable_vma_mm(vma), vma, addr + i * PAGE_SIZE,
+		arch_do_swap_page(__ksc_linux_pgtable_vma_mm(vma), vma, addr + i * PAGE_SIZE,
 				pte_advance_pfn(pte, i),
 				pte_advance_pfn(oldpte, i));
 	}
@@ -1738,7 +1738,7 @@ static inline pte_t __ptep_modify_prot_start(struct vm_area_struct *vma,
 	 * non-present, preventing the hardware from asynchronously
 	 * updating it.
 	 */
-	return ptep_get_and_clear(__safec_linux_pgtable_vma_mm(vma), addr, ptep);
+	return ptep_get_and_clear(__ksc_linux_pgtable_vma_mm(vma), addr, ptep);
 }
 
 static inline void __ptep_modify_prot_commit(struct vm_area_struct *vma,
@@ -1749,7 +1749,7 @@ static inline void __ptep_modify_prot_commit(struct vm_area_struct *vma,
 	 * The pte is non-present, so there's no hardware state to
 	 * preserve.
 	 */
-	set_pte_at(__safec_linux_pgtable_vma_mm(vma), addr, ptep, pte);
+	set_pte_at(__ksc_linux_pgtable_vma_mm(vma), addr, ptep, pte);
 }
 
 #ifndef __HAVE_ARCH_PTEP_MODIFY_PROT_TRANSACTION
@@ -1816,7 +1816,7 @@ static inline pte_t modify_prot_start_ptes(struct vm_area_struct *vma,
 		unsigned long addr, pte_t *ptep, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif
@@ -1861,7 +1861,7 @@ static inline void modify_prot_commit_ptes(struct vm_area_struct *vma, unsigned 
 		pte_t *ptep, pte_t old_pte, pte_t pte, unsigned int nr)
 {
 #ifdef __SAFE_C__
-	pte_t *__bidi_indexable __ptep = __safec_pgtable_forge_ptes(ptep, nr);
+	pte_t *__bidi_indexable __ptep = __ksc_pgtable_forge_ptes(ptep, nr);
 #else
 	pte_t *__ptep = ptep;
 #endif

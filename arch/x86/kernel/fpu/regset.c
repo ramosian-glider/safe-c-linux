@@ -43,7 +43,7 @@ int regset_xregset_fpregs_active(struct task_struct *target, const struct user_r
  *   - ptrace to dump fpstate of a stopped task, in which case the registers
  *     have already been saved to fpstate on context switch.
  */
-__unsafe static __always_inline bool __safec_is_current_fpu(const struct fpu *fpu)
+__unsafe static __always_inline bool __ksc_is_current_fpu(const struct fpu *fpu)
 {
 	return fpu == x86_task_fpu(current);
 }
@@ -62,13 +62,13 @@ static void fpu_force_restore(struct fpu *fpu)
 	 * Only stopped child tasks can be used to modify the FPU
 	 * state in the fpstate buffer:
 	 */
-	WARN_ON_FPU(__safec_is_current_fpu(fpu));
+	WARN_ON_FPU(__ksc_is_current_fpu(fpu));
 
 	__fpu_invalidate_fpregs_state(fpu);
 }
 
 static __always_inline int
-__safec_membuf_write_fxsave(struct membuf *to, struct fpu *fpu)
+__ksc_membuf_write_fxsave(struct membuf *to, struct fpu *fpu)
 {
 	__unsafe {
 		return membuf_write(to, &fpu->fpstate->regs.fxsave,
@@ -77,7 +77,7 @@ __safec_membuf_write_fxsave(struct membuf *to, struct fpu *fpu)
 }
 
 __unsafe static __always_inline int
-__safec_xfpregs_copyin(unsigned int *pos, unsigned int *count,
+__ksc_xfpregs_copyin(unsigned int *pos, unsigned int *count,
 		       const void *__safec_nullable kbuf,
 		       const void __user *__safec_nullable ubuf,
 		       struct fxregs_state *newstate)
@@ -86,7 +86,7 @@ __safec_xfpregs_copyin(unsigned int *pos, unsigned int *count,
 }
 
 __unsafe static __always_inline void
-__safec_xfpregs_apply(struct fpu *fpu, const struct fxregs_state *newstate)
+__ksc_xfpregs_apply(struct fpu *fpu, const struct fxregs_state *newstate)
 {
 	/* Copy the state  */
 	memcpy(&fpu->fpstate->regs.fxsave, newstate, sizeof(*newstate));
@@ -102,7 +102,7 @@ __safec_xfpregs_apply(struct fpu *fpu, const struct fxregs_state *newstate)
 }
 
 static __always_inline int
-__safec_xstateregs_set_kern(struct task_struct *target, struct fpu *fpu,
+__ksc_xstateregs_set_kern(struct task_struct *target, struct fpu *fpu,
 			    const void *kbuf)
 {
 	__unsafe {
@@ -112,7 +112,7 @@ __safec_xstateregs_set_kern(struct task_struct *target, struct fpu *fpu,
 }
 
 __unsafe static int
-__safec_xstateregs_set_user(struct task_struct *target,
+__ksc_xstateregs_set_user(struct task_struct *target,
 			    const void __user *ubuf, unsigned int count)
 {
 	struct fpu *fpu = x86_task_fpu(target);
@@ -139,7 +139,7 @@ out:
 
 static void sync_fpstate(struct fpu *fpu)
 {
-	if (__safec_is_current_fpu(fpu))
+	if (__ksc_is_current_fpu(fpu))
 		fpu_sync_fpstate(fpu);
 }
 
@@ -154,7 +154,7 @@ int xfpregs_get(struct task_struct *target, const struct user_regset *regset,
 	sync_fpstate(fpu);
 
 	if (!use_xsave())
-		return __safec_membuf_write_fxsave(&to, fpu);
+		return __ksc_membuf_write_fxsave(&to, fpu);
 
 	copy_xstate_to_uabi_buf(to, target, XSTATE_COPY_FX);
 	return 0;
@@ -175,7 +175,7 @@ int xfpregs_set(struct task_struct *target, const struct user_regset *regset,
 	if (pos != 0 || count != sizeof(newstate))
 		return -EINVAL;
 
-	ret = __safec_xfpregs_copyin(&pos, &count, kbuf, ubuf, &newstate);
+	ret = __ksc_xfpregs_copyin(&pos, &count, kbuf, ubuf, &newstate);
 	if (ret)
 		return ret;
 
@@ -184,7 +184,7 @@ int xfpregs_set(struct task_struct *target, const struct user_regset *regset,
 		return -EINVAL;
 
 	fpu_force_restore(fpu);
-	__safec_xfpregs_apply(fpu, &newstate);
+	__ksc_xfpregs_apply(fpu, &newstate);
 
 	return 0;
 }
@@ -228,7 +228,7 @@ int xstateregs_set(struct task_struct *target, const struct user_regset *regset,
 	if (!ubuf)
 		return -EFAULT;
 
-	return __safec_xstateregs_set_user(target, ubuf, count);
+	return __ksc_xstateregs_set_user(target, ubuf, count);
 }
 
 #ifdef CONFIG_X86_USER_SHADOW_STACK

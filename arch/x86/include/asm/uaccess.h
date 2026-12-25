@@ -35,7 +35,7 @@ extern int __get_user_bad(void);
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_asm_uaccess_barrier_nospec(void)
+__unsafe static __always_inline void __ksc_asm_uaccess_barrier_nospec(void)
 {
 	barrier_nospec();
 }
@@ -44,7 +44,7 @@ __unsafe static __always_inline void __safec_asm_uaccess_barrier_nospec(void)
 #define __uaccess_begin_nospec()	\
 ({					\
 	stac();				\
-	__safec_asm_uaccess_barrier_nospec(); \
+	__ksc_asm_uaccess_barrier_nospec(); \
 })
 #else
 #define __uaccess_begin_nospec()	\
@@ -890,7 +890,7 @@ do {									\
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline bool
-__safec_get_kernel_nofault(void *_Unchecked __safec_nullable dst,
+__ksc_get_kernel_nofault(void *_Unchecked __safec_nullable dst,
 			   const void *_Unchecked __safec_nullable src,
 			   size_t size)
 {
@@ -939,7 +939,7 @@ efault:
 }
 
 __unsafe static __always_inline bool
-__safec_put_kernel_nofault(void *_Unchecked __safec_nullable dst,
+__ksc_put_kernel_nofault(void *_Unchecked __safec_nullable dst,
 			   const void *_Unchecked __safec_nullable src,
 			   size_t size)
 {
@@ -967,13 +967,13 @@ efault:
 
 #define arch_get_kernel_nofault(dst, src, type, err_label)		\
 do {									\
-	if (unlikely(__safec_get_kernel_nofault((dst), (src), sizeof(type)))) \
+	if (unlikely(__ksc_get_kernel_nofault((dst), (src), sizeof(type)))) \
 		goto err_label;						\
 } while (0)
 
 #define arch_put_kernel_nofault(dst, src, type, err_label)		\
 do {									\
-	if (unlikely(__safec_put_kernel_nofault((dst), (src), sizeof(type)))) \
+	if (unlikely(__ksc_put_kernel_nofault((dst), (src), sizeof(type)))) \
 		goto err_label;						\
 } while (0)
 #else

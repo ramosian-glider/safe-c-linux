@@ -837,7 +837,7 @@ int irq_domain_associate(struct irq_domain *domain, unsigned int virq,
 EXPORT_SYMBOL_GPL(irq_domain_associate);
 
 __unsafe static __always_inline const char *__safec_null_terminated
-__safec_of_node_full_name(const struct device_node *__safec_nullable np)
+__ksc_of_node_full_name(const struct device_node *__safec_nullable np)
 {
 	return __unsafe_forge_null_terminated(const char *,
 					       of_node_full_name(np));
@@ -852,7 +852,7 @@ void irq_domain_associate_many(struct irq_domain *domain, unsigned int irq_base,
 	of_node = irq_domain_get_of_node(domain);
 	pr_debug("%s(%s, irqbase=%i, hwbase=%i, count=%i)\n",
 		 (const char *__safec_null_terminated)__func__,
-		 __safec_of_node_full_name(of_node), irq_base,
+		 __ksc_of_node_full_name(of_node), irq_base,
 		 (int)hwirq_base, count);
 
 	for (i = 0; i < count; i++)

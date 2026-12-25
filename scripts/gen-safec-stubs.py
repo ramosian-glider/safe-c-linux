@@ -121,7 +121,8 @@ def main() -> int:
             base, h = rest, ""
         # Check for real direct C-to-C mismatches when not __pi_-prefixed.
         if not is_pi and base in defined_td and h not in defined_td[base]:
-            if base not in KNOWN_OPAQUE_FWD_SYMS:
+            base_name = base.removesuffix(".no_strict_aliasing")
+            if base_name not in KNOWN_OPAQUE_FWD_SYMS:
                 unexpected_mismatches.append((base, h, sorted(defined_td[base])))
                 continue
         filtered_sym.append(sym)

@@ -1220,35 +1220,35 @@ void set_cpu_possible(unsigned int cpu, bool possible);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct cpumask *
-__safec_to_cpumask(unsigned long *__safec_bm)
+__ksc_to_cpumask(unsigned long *__safec_bm)
 {
 	return (struct cpumask *)(void *)__safec_bm;
 }
 
 __unsafe static __always_inline const struct cpumask *
-__safec_to_const_cpumask(const unsigned long *__safec_bm)
+__ksc_to_const_cpumask(const unsigned long *__safec_bm)
 {
 	return (const struct cpumask *)(const void *)__safec_bm;
 }
 
 __unsafe static __always_inline struct cpumask *
-__safec_void_to_cpumask(void *__safec_bm)
+__ksc_void_to_cpumask(void *__safec_bm)
 {
 	return (struct cpumask *)__safec_bm;
 }
 
 __unsafe static __always_inline const struct cpumask *
-__safec_void_to_const_cpumask(const void *__safec_bm)
+__ksc_void_to_const_cpumask(const void *__safec_bm)
 {
 	return (const struct cpumask *)__safec_bm;
 }
 
 #define to_cpumask(bitmap)						\
 	(_Generic((typeof(*(bitmap)) *)0,				\
-		const unsigned long *: __safec_to_const_cpumask,	\
-		unsigned long *: __safec_to_cpumask,			\
-		const void *: __safec_void_to_const_cpumask,		\
-		void *: __safec_void_to_cpumask)(bitmap))
+		const unsigned long *: __ksc_to_const_cpumask,	\
+		unsigned long *: __ksc_to_cpumask,			\
+		const void *: __ksc_void_to_const_cpumask,		\
+		void *: __ksc_void_to_cpumask)(bitmap))
 #else
 #define to_cpumask(bitmap)						\
 	((struct cpumask *)(1 ? (bitmap)				\

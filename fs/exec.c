@@ -95,25 +95,25 @@ int relocate_vma_down(struct vm_area_struct *vma, unsigned long shift);
 static int bprm_creds_from_file(struct linux_binprm *bprm);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct file *__safec_file_err(long err)
+__unsafe static __always_inline struct file *__ksc_file_err(long err)
 {
 	return ERR_PTR(err);
 }
 
-__unsafe static __always_inline struct linux_binprm *__safec_bprm_err(long err)
+__unsafe static __always_inline struct linux_binprm *__ksc_bprm_err(long err)
 {
 	return ERR_PTR(err);
 }
 
 __unsafe static __always_inline struct linux_binprm *
-__safec_bprm_err_cast(const void *p)
+__ksc_bprm_err_cast(const void *p)
 {
 	return ERR_CAST(p);
 }
 #else
-#define __safec_file_err(err)		ERR_PTR(err)
-#define __safec_bprm_err(err)		ERR_PTR(err)
-#define __safec_bprm_err_cast(p)	ERR_CAST(p)
+#define __ksc_file_err(err)		ERR_PTR(err)
+#define __ksc_bprm_err(err)		ERR_PTR(err)
+#define __ksc_bprm_err_cast(p)	ERR_CAST(p)
 #endif
 
 int suid_dumpable = 0;
@@ -1000,18 +1000,18 @@ __unsafe static struct file *do_open_execat(int fd, struct filename *name, int f
 
 	if ((flags &
 	     ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_EXECVE_CHECK)) != 0)
-		return __safec_file_err(-EINVAL);
+		return __ksc_file_err(-EINVAL);
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		open_exec_flags.lookup_flags &= ~LOOKUP_FOLLOW;
 
 	file = do_file_open(fd, name, &open_exec_flags);
 	if (unlikely(!file))
-		return __safec_file_err(-ENOENT);
+		return __ksc_file_err(-ENOENT);
 	if (IS_ERR(file))
 		return file;
 
 	if (path_noexec(&file->f_path))
-		return __safec_file_err(-EACCES);
+		return __ksc_file_err(-EACCES);
 
 	/*
 	 * In the past the regular type check was here. It moved to may_open() in
@@ -1019,11 +1019,11 @@ __unsafe static struct file *do_open_execat(int fd, struct filename *name, int f
 	 * an invariant that all non-regular files error out before we get here.
 	 */
 	if (WARN_ON_ONCE(!S_ISREG(file_inode(file)->i_mode)))
-		return __safec_file_err(-EACCES);
+		return __ksc_file_err(-EACCES);
 
 	err = exe_file_deny_write_access(file);
 	if (err)
-		return __safec_file_err(err);
+		return __ksc_file_err(err);
 
 	return no_free_ptr(file);
 }
@@ -1113,7 +1113,7 @@ __unsafe static int exec_mmap(struct linux_binprm *bprm)
 	membarrier_exec_mmap(mm);
 
 	local_irq_disable();
-	active_mm = __safec_require_mm(tsk->active_mm);
+	active_mm = __ksc_require_mm(tsk->active_mm);
 	tsk->active_mm = mm;
 	tsk->mm = mm;
 	sched_cache_exec_mmap(tsk, mm);
@@ -1693,7 +1693,7 @@ __unsafe static void exec_setup_new_exec(struct linux_binprm * bprm)
 {
 	/* Setup things that can depend upon the personality */
 	struct task_struct *me = current;
-	struct mm_struct *mm = __safec_require_mm(me->mm);
+	struct mm_struct *mm = __ksc_require_mm(me->mm);
 
 	arch_pick_mmap_layout(mm, &bprm->rlim_stack);
 
@@ -1865,12 +1865,12 @@ __unsafe static struct linux_binprm *alloc_bprm(int fd, struct filename *filenam
 
 	file = do_open_execat(fd, filename, flags);
 	if (IS_ERR(file))
-		return __safec_bprm_err_cast(file);
+		return __ksc_bprm_err_cast(file);
 
 	bprm = kzalloc_obj(*bprm);
 	if (!bprm) {
 		do_close_execat(file);
-		return __safec_bprm_err(-ENOMEM);
+		return __ksc_bprm_err(-ENOMEM);
 	}
 
 	bprm->file = file;
@@ -1945,7 +1945,7 @@ __unsafe static struct linux_binprm *alloc_bprm(int fd, struct filename *filenam
 
 out_free:
 	free_bprm(bprm);
-	return __safec_bprm_err(retval);
+	return __ksc_bprm_err(retval);
 }
 
 #ifndef __SAFE_C__

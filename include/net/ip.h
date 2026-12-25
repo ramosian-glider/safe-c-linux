@@ -112,16 +112,16 @@ __unsafe static inline void ipcm_init_sk(struct ipcm_cookie *ipcm,
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline struct inet_skb_parm *__safec_ipcb(const struct sk_buff *skb)
+__unsafe static inline struct inet_skb_parm *__ksc_ipcb(const struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct inet_skb_parm *, (void *)skb->cb);
 }
-__unsafe static inline struct in_pktinfo *__safec_pktinfo_skb_cb(const struct sk_buff *skb)
+__unsafe static inline struct in_pktinfo *__ksc_pktinfo_skb_cb(const struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct in_pktinfo *, (void *)skb->cb);
 }
-#define IPCB(skb) __safec_ipcb((skb))
-#define PKTINFO_SKB_CB(skb) __safec_pktinfo_skb_cb((skb))
+#define IPCB(skb) __ksc_ipcb((skb))
+#define PKTINFO_SKB_CB(skb) __ksc_pktinfo_skb_cb((skb))
 #else
 #define IPCB(skb) ((struct inet_skb_parm*)((skb)->cb))
 #define PKTINFO_SKB_CB(skb) ((struct in_pktinfo *)((skb)->cb))
@@ -864,7 +864,7 @@ int __ip_options_echo(struct net *net, struct ip_options *dopt,
 		      struct sk_buff *skb, const struct ip_options *sopt);
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_ip_options_echo(struct net *net, struct ip_options *dopt,
+__ksc_ip_options_echo(struct net *net, struct ip_options *dopt,
 			struct sk_buff *skb)
 {
 	return __ip_options_echo(net, dopt, skb, &IPCB(skb)->opt);
@@ -872,7 +872,7 @@ __safec_ip_options_echo(struct net *net, struct ip_options *dopt,
 static inline int ip_options_echo(struct net *net, struct ip_options *dopt,
 				  struct sk_buff *skb)
 {
-	return __safec_ip_options_echo(net, dopt, skb);
+	return __ksc_ip_options_echo(net, dopt, skb);
 }
 #else
 static inline int ip_options_echo(struct net *net, struct ip_options *dopt,

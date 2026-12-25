@@ -60,7 +60,7 @@ unsigned long copy_mc_enhanced_fast_string(void *dst, const void *src, unsigned 
  * Return 0 for success, or number of bytes not copied if there was an
  * exception.
  */
-__unsafe static inline void __safec_copy_mc_memcpy(void *dst, const void *src,
+__unsafe static inline void __ksc_copy_mc_memcpy(void *dst, const void *src,
 						   unsigned int len)
 {
 #ifdef __SAFE_C__
@@ -89,12 +89,12 @@ unsigned long __must_check copy_mc_to_kernel(void *dst, const void *src, unsigne
 		instrument_memcpy_after(dst, src, len, ret);
 		return ret;
 	}
-	__safec_copy_mc_memcpy(dst, src, len);
+	__ksc_copy_mc_memcpy(dst, src, len);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(copy_mc_to_kernel);
 
-__unsafe static inline void *__safec_force_kernel_ptr(void __user *dst)
+__unsafe static inline void *__ksc_force_kernel_ptr(void __user *dst)
 {
 	return (__force void *)dst;
 }
@@ -106,7 +106,7 @@ unsigned long __must_check copy_mc_to_user(void __user *dst, const void *src, un
 	if (copy_mc_fragile_enabled) {
 		instrument_copy_to_user(dst, src, len);
 		__uaccess_begin();
-		ret = copy_mc_fragile(__safec_force_kernel_ptr(dst), src, len);
+		ret = copy_mc_fragile(__ksc_force_kernel_ptr(dst), src, len);
 		__uaccess_end();
 		return ret;
 	}
@@ -114,10 +114,10 @@ unsigned long __must_check copy_mc_to_user(void __user *dst, const void *src, un
 	if (cpu_feature_enabled(X86_FEATURE_ERMS)) {
 		instrument_copy_to_user(dst, src, len);
 		__uaccess_begin();
-		ret = copy_mc_enhanced_fast_string(__safec_force_kernel_ptr(dst), src, len);
+		ret = copy_mc_enhanced_fast_string(__ksc_force_kernel_ptr(dst), src, len);
 		__uaccess_end();
 		return ret;
 	}
 
-	return copy_user_generic(__safec_force_kernel_ptr(dst), src, len);
+	return copy_user_generic(__ksc_force_kernel_ptr(dst), src, len);
 }

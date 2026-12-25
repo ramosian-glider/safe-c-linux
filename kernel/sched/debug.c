@@ -374,21 +374,21 @@ struct safec_dentry_box {
 __unsafe static struct safec_dentry_box __safec_sd_dentry_box;
 __unsafe static struct safec_dentry_box __safec_debugfs_sched_box __ro_after_init;
 
-__unsafe static __always_inline struct dentry *__safec_nullable __safec_dentry_get(
+__unsafe static __always_inline struct dentry *__safec_nullable __ksc_dentry_get(
 	const struct safec_dentry_box *box)
 {
 	return __unsafe_forge_single(struct dentry *__safec_nullable, box->ptr);
 }
 
-__unsafe static __always_inline void __safec_dentry_set(
+__unsafe static __always_inline void __ksc_dentry_set(
 	struct safec_dentry_box *box, struct dentry *__safec_nullable d)
 {
 	box->ptr = __unsafe_forge_single(struct dentry *_Unchecked __safec_nullable, d);
 }
-#define __safec_sd_dentry_get()		__safec_dentry_get(&__safec_sd_dentry_box)
-#define __safec_sd_dentry_set(v)	__safec_dentry_set(&__safec_sd_dentry_box, (v))
-#define __safec_debugfs_sched_get()	__safec_dentry_get(&__safec_debugfs_sched_box)
-#define __safec_debugfs_sched_set(v)	__safec_dentry_set(&__safec_debugfs_sched_box, (v))
+#define __safec_sd_dentry_get()		__ksc_dentry_get(&__safec_sd_dentry_box)
+#define __safec_sd_dentry_set(v)	__ksc_dentry_set(&__safec_sd_dentry_box, (v))
+#define __safec_debugfs_sched_get()	__ksc_dentry_get(&__safec_debugfs_sched_box)
+#define __safec_debugfs_sched_set(v)	__ksc_dentry_set(&__safec_debugfs_sched_box, (v))
 #else
 static struct dentry *__safec_nullable sd_dentry;
 #define __safec_sd_dentry_get()		sd_dentry

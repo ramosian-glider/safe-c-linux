@@ -849,7 +849,7 @@ static inline int split_folio_to_order(struct folio *folio, int new_order)
  * is enabled or a single page sized zero folio
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct folio *_Static __safec_zero_folio(void)
+__unsafe static __always_inline struct folio *_Static __ksc_zero_folio(void)
 {
 	return page_folio(ZERO_PAGE(0));
 }
@@ -863,7 +863,7 @@ static inline struct folio *_Static largest_zero_folio(void)
 		return folio;
 
 #ifdef __SAFE_C__
-	return __safec_zero_folio();
+	return __ksc_zero_folio();
 #else
 	return page_folio(ZERO_PAGE(0));
 #endif

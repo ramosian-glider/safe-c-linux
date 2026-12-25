@@ -1966,7 +1966,7 @@ static void i8042_remove(struct platform_device *dev)
 	i8042_controller_reset(false);
 }
 
-__unsafe static __always_inline int __safec_i8042_register_driver(void)
+__unsafe static __always_inline int __ksc_i8042_register_driver(void)
 {
 	struct platform_driver *drv;
 	int err;
@@ -1995,7 +1995,7 @@ __unsafe static __always_inline int __safec_i8042_register_driver(void)
 
 static int __init i8042_register_driver(void)
 {
-	return __safec_i8042_register_driver();
+	return __ksc_i8042_register_driver();
 }
 
 __unsafe static __always_inline void i8042_free_driver(struct platform_driver *drv)

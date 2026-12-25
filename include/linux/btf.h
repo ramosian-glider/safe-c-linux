@@ -287,7 +287,7 @@ static inline bool btf_type_is_small_int(const struct btf_type *t)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline u32 __safec_btf_int_word(const struct btf_type *t)
+__unsafe static __always_inline u32 __ksc_btf_int_word(const struct btf_type *t)
 {
 	return *__unsafe_forge_single(const u32 *,
 				      (unsigned long)t + sizeof(*t));
@@ -297,7 +297,7 @@ __unsafe static __always_inline u32 __safec_btf_int_word(const struct btf_type *
 static inline u8 btf_int_encoding(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_ENCODING(__safec_btf_int_word(t));
+	return BTF_INT_ENCODING(__ksc_btf_int_word(t));
 #else
 	return BTF_INT_ENCODING(*(u32 *)(t + 1));
 #endif
@@ -415,7 +415,7 @@ static inline bool btf_is_ptr(const struct btf_type *t)
 static inline u8 btf_int_offset(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_OFFSET(__safec_btf_int_word(t));
+	return BTF_INT_OFFSET(__ksc_btf_int_word(t));
 #else
 	return BTF_INT_OFFSET(*(u32 *)(t + 1));
 #endif
@@ -424,7 +424,7 @@ static inline u8 btf_int_offset(const struct btf_type *t)
 static inline __u8 btf_int_bits(const struct btf_type *t)
 {
 #ifdef __SAFE_C__
-	return BTF_INT_BITS(__safec_btf_int_word(t));
+	return BTF_INT_BITS(__ksc_btf_int_word(t));
 #else
 	return BTF_INT_BITS(*(__u32 *)(t + 1));
 #endif
@@ -654,7 +654,7 @@ __unsafe static inline int btf_id_cmp_func(const void *a, const void *b)
 }
 
 __unsafe static __always_inline bool
-__safec_btf_id_set_contains(const struct btf_id_set *set, u32 id)
+__ksc_btf_id_set_contains(const struct btf_id_set *set, u32 id)
 {
 	const u32 *__bidi_indexable ids =
 		__unsafe_forge_bidi_indexable(const u32 *,
@@ -669,11 +669,11 @@ static inline bool btf_id_set_contains(const struct btf_id_set *set, u32 id)
 {
 	if (!set->cnt)
 		return false;
-	return __safec_btf_id_set_contains(set, id);
+	return __ksc_btf_id_set_contains(set, id);
 }
 
 __unsafe static __always_inline void *__safec_nullable
-__safec_btf_id_set8_contains(const struct btf_id_set8 *set, u32 id)
+__ksc_btf_id_set8_contains(const struct btf_id_set8 *set, u32 id)
 {
 	size_t pair_sz = sizeof(struct { u32 id; u32 flags; });
 	const void *__bidi_indexable pairs =
@@ -689,7 +689,7 @@ static inline void *__safec_nullable btf_id_set8_contains(const struct btf_id_se
 {
 	if (!set->cnt)
 		return NULL;
-	return __safec_btf_id_set8_contains(set, id);
+	return __ksc_btf_id_set8_contains(set, id);
 }
 #else
 static inline int btf_id_cmp_func(const void *a, const void *b)

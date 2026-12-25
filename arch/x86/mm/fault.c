@@ -1349,7 +1349,7 @@ fault_user_mm_fault(struct pt_regs *regs, unsigned long error_code,
 		    unsigned long address, unsigned int flags,
 		    struct mm_struct *_Unchecked __safec_nullable tsk_mm)
 {
-	struct mm_struct *mm = __safec_require_mm(tsk_mm);
+	struct mm_struct *mm = __ksc_require_mm(tsk_mm);
 	struct vm_area_struct *vma;
 	vm_fault_t fault;
 

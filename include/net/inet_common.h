@@ -63,8 +63,8 @@ int inet_recv_error(struct sock *sk, struct msghdr *msg, int len);
 
 struct sk_buff *inet_gro_receive(struct list_head *head, struct sk_buff *skb);
 int inet_gro_complete(struct sk_buff *skb, int nhoff);
-struct sk_buff *inet_gso_segment(struct sk_buff *skb,
-				 netdev_features_t features);
+struct sk_buff *__safec_nullable inet_gso_segment(struct sk_buff *skb,
+						  netdev_features_t features);
 
 static inline void inet_ctl_sock_destroy(struct sock *sk)
 {

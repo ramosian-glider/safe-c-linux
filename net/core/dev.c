@@ -209,7 +209,7 @@ __unsafe static inline struct hlist_head *dev_index_hash(struct net *net, int if
 
 static DEFINE_STATIC_KEY_FALSE(use_backlog_threads_key);
 
-static int __init setup_backlog_napi_threads(char *arg)
+static int __init setup_backlog_napi_threads(char *__safec_nullable arg)
 {
 	static_branch_enable(&use_backlog_threads_key);
 	return 0;
@@ -1616,12 +1616,17 @@ __unsafe int netif_set_alias(struct net_device *dev, const char *alias, size_t l
 		return -EINVAL;
 
 	if (len) {
+		char *__safec_bidi_indexable ifalias;
+
 		new_alias = kmalloc(sizeof(*new_alias) + len + 1, GFP_KERNEL);
 		if (!new_alias)
 			return -ENOMEM;
 
-		memcpy(new_alias->ifalias, __unsafe_forge_bidi_indexable(const void *, alias, len), len);
-		new_alias->ifalias[len] = 0;
+		ifalias = __unsafe_forge_bidi_indexable(char *,
+							new_alias->ifalias,
+							len + 1);
+		memcpy(ifalias, __unsafe_forge_bidi_indexable(const void *, alias, len), len);
+		ifalias[len] = 0;
 	}
 
 	mutex_lock(&ifalias_mutex);
@@ -5479,7 +5484,14 @@ __unsafe static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
 try_rps:
 
 	if (map) {
-		tcpu = map->cpus[reciprocal_scale(hash, map->len)];
+		unsigned int map_len = map->len;
+		u16 *__safec_bidi_indexable cpus;
+
+		__unsafe {
+			cpus = __unsafe_forge_bidi_indexable(u16 *, map->cpus,
+							     (size_t)map_len * sizeof(*map->cpus));
+		}
+		tcpu = cpus[reciprocal_scale(hash, map_len)];
 		if (cpu_online(tcpu)) {
 			cpu = tcpu;
 			goto done;
@@ -5628,6 +5640,11 @@ __unsafe static bool skb_flow_limit(struct sk_buff *skb, unsigned int qlen,
 	rcu_read_lock();
 	fl = rcu_dereference(sd->flow_limit);
 	if (fl) {
+		u8 *__safec_bidi_indexable buckets =
+			__unsafe_forge_bidi_indexable(u8 *, fl->buckets,
+						      (1UL << fl->log_buckets) *
+						      sizeof(*fl->buckets));
+
 		new_flow = hash_32(skb_get_hash(skb), fl->log_buckets);
 		old_flow = fl->history[fl->history_head];
 		fl->history[fl->history_head] = new_flow;
@@ -5635,10 +5652,10 @@ __unsafe static bool skb_flow_limit(struct sk_buff *skb, unsigned int qlen,
 		fl->history_head++;
 		fl->history_head &= FLOW_LIMIT_HISTORY - 1;
 
-		if (likely(fl->buckets[old_flow]))
-			fl->buckets[old_flow]--;
+		if (likely(buckets[old_flow]))
+			buckets[old_flow]--;
 
-		if (++fl->buckets[new_flow] > (FLOW_LIMIT_HISTORY >> 1)) {
+		if (++buckets[new_flow] > (FLOW_LIMIT_HISTORY >> 1)) {
 			/* Pairs with READ_ONCE() in softnet_seq_show() */
 			WRITE_ONCE(fl->count, fl->count + 1);
 			rcu_read_unlock();

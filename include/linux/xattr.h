@@ -119,7 +119,7 @@ typedef _type class_##_name##_t;					\
 typedef _type lock_##_name##_t;						\
 __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+{ _type _T; (void)(typeof(_type) const *)p; __ksc_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
 static __always_inline _type class_##_name##_constructor(_init_args)	\
 	__no_context_analysis						\
 { _type t = _init; return t; }

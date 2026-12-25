@@ -83,31 +83,31 @@ struct safec_initramfs_state {
 __unsafe static __initdata struct safec_initramfs_state safec_ramfs;
 
 __unsafe static __always_inline char *__safec_nullable _Static
-__safec_ramfs_msg(void)
+__ksc_ramfs_msg(void)
 {
 	return __unsafe_forge_single(char *__safec_nullable, safec_ramfs.message);
 }
 
 __unsafe static __always_inline char *__safec_bidi_indexable __safec_nullable _Static
-__safec_ramfs_buf(char *_Unchecked __safec_nullable p, size_t sz)
+__ksc_ramfs_buf(char *_Unchecked __safec_nullable p, size_t sz)
 {
 	return __unsafe_forge_bidi_indexable(char *__safec_nullable, p, sz);
 }
 
 __unsafe static __always_inline char *__safec_bidi_indexable _Static
-__safec_ramfs_buf_req(void *p, size_t sz)
+__ksc_ramfs_buf_req(void *p, size_t sz)
 {
 	return __unsafe_forge_bidi_indexable(char *, p, sz);
 }
 
 __unsafe static __always_inline const unsigned char *__safec_bidi_indexable __safec_nullable _Static
-__safec_ramfs_uc(const void *_Unchecked __safec_nullable p, size_t sz)
+__ksc_ramfs_uc(const void *_Unchecked __safec_nullable p, size_t sz)
 {
 	return __unsafe_forge_bidi_indexable(const unsigned char *__safec_nullable, p, sz);
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_set_nul(char *_Unchecked __safec_nullable p, size_t off)
+__ksc_ramfs_set_nul(char *_Unchecked __safec_nullable p, size_t off)
 {
 	if (p) {
 		char *__bidi_indexable b = __unsafe_forge_bidi_indexable(char *, p, off + 1);
@@ -117,7 +117,7 @@ __safec_ramfs_set_nul(char *_Unchecked __safec_nullable p, size_t off)
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_copy_to_collect(const char *__safec_sized_by(n) src, size_t n)
+__ksc_ramfs_copy_to_collect(const char *__safec_sized_by(n) src, size_t n)
 {
 	if (safec_ramfs.collect) {
 		char *__bidi_indexable dst =
@@ -128,25 +128,25 @@ __safec_ramfs_copy_to_collect(const char *__safec_sized_by(n) src, size_t n)
 }
 
 __unsafe static __always_inline struct file *__safec_nullable _Static
-__safec_ramfs_wfile(void)
+__ksc_ramfs_wfile(void)
 {
 	return __unsafe_forge_single(struct file *__safec_nullable, safec_ramfs.wfile);
 }
 
 __unsafe static __always_inline const char *__safec_null_terminated _Static
-__safec_ramfs_nt(const void *_Unchecked p)
+__ksc_ramfs_nt(const void *_Unchecked p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static __always_inline char *_Static
-__safec_ramfs_single(void *_Unchecked p)
+__ksc_ramfs_single(void *_Unchecked p)
 {
 	return __unsafe_forge_single(char *, p);
 }
 
 __unsafe static __always_inline char *_Static
-__safec_ramfs_single_addr(unsigned long addr)
+__ksc_ramfs_single_addr(unsigned long addr)
 {
 	return __unsafe_forge_single(char *, addr);
 }
@@ -384,7 +384,7 @@ static int __init parse_header(const char *__safec_sized_by(CPIO_HDRLEN) s)
 	int ret;
 
 #ifdef __SAFE_C__
-	ret = hex2bin((u8 *)header, __safec_ramfs_nt(s + 6), sizeof(header));
+	ret = hex2bin((u8 *)header, __ksc_ramfs_nt(s + 6), sizeof(header));
 #else
 	ret = hex2bin((u8 *)header, s + 6, sizeof(header));
 #endif
@@ -450,7 +450,7 @@ static void __init read_into(char *__safec_sized_by(size) buf,
 	if (byte_count >= size) {
 #ifdef __SAFE_C__
 		char *__safec_bidi_indexable __safec_nullable vic =
-			__safec_ramfs_buf(victim, byte_count);
+			__ksc_ramfs_buf(victim, byte_count);
 		if (vic)
 			__safec_set(collected, collected_len, vic, size);
 		else
@@ -478,7 +478,7 @@ static int __init do_start(void)
 {
 #ifdef __SAFE_C__
 	char *__safec_bidi_indexable __safec_nullable hdr =
-		__safec_ramfs_buf(header_buf, CPIO_HDRLEN);
+		__ksc_ramfs_buf(header_buf, CPIO_HDRLEN);
 
 	if (!hdr)
 		return 1;
@@ -496,13 +496,13 @@ static int __init do_collect(void)
 	unsigned long n = remains;
 #ifdef __SAFE_C__
 	char *__safec_bidi_indexable __safec_nullable v =
-		__safec_ramfs_buf(victim, byte_count);
+		__ksc_ramfs_buf(victim, byte_count);
 
 	if (!collect || !v)
 		return 1;
 	if (byte_count < n)
 		n = byte_count;
-	__safec_ramfs_copy_to_collect(v, n);
+	__ksc_ramfs_copy_to_collect(v, n);
 	eat(n);
 	__unsafe { __safec_set(collect, remains, collect + n, remains - n); }
 #else
@@ -524,7 +524,7 @@ static int __init do_header(void)
 {
 #ifdef __SAFE_C__
 	char *__safec_bidi_indexable __safec_nullable col =
-		__safec_ramfs_buf(collected, collected_len);
+		__ksc_ramfs_buf(collected, collected_len);
 	char *__safec_bidi_indexable __safec_nullable sbuf;
 	char *__safec_bidi_indexable __safec_nullable nbuf;
 
@@ -549,7 +549,7 @@ static int __init do_header(void)
 	if (name_len <= 0 || name_len > PATH_MAX)
 		return 0;
 	if (S_ISLNK(mode)) {
-		sbuf = __safec_ramfs_buf(symlink_buf, PATH_MAX + N_ALIGN(PATH_MAX) + 1);
+		sbuf = __ksc_ramfs_buf(symlink_buf, PATH_MAX + N_ALIGN(PATH_MAX) + 1);
 		if (body_len > PATH_MAX || !sbuf)
 			return 0;
 		__safec_set(collected, collected_len, sbuf,
@@ -560,7 +560,7 @@ static int __init do_header(void)
 		state = Collect;
 		return 0;
 	}
-	nbuf = __safec_ramfs_buf(name_buf, N_ALIGN(PATH_MAX));
+	nbuf = __ksc_ramfs_buf(name_buf, N_ALIGN(PATH_MAX));
 	if ((S_ISREG(mode) || !body_len) && nbuf)
 		read_into(nbuf, N_ALIGN(name_len), GotName);
 	return 0;
@@ -642,13 +642,13 @@ static int __init maybe_link(void)
 {
 #ifdef __SAFE_C__
 	char *__safec_bidi_indexable __safec_nullable col =
-		__safec_ramfs_buf(collected, collected_len);
+		__ksc_ramfs_buf(collected, collected_len);
 
 	if (nlink >= 2 && col) {
 		const char *__null_terminated __safec_nullable old =
 			find_link(major, minor, ino, mode, col, name_len);
 		if (old) {
-			const char *__null_terminated col_nt = __safec_ramfs_nt(col);
+			const char *__null_terminated col_nt = __ksc_ramfs_nt(col);
 
 			clean_path(col_nt, 0);
 			return (init_link(old, col_nt) < 0) ? -1 : 1;
@@ -680,7 +680,7 @@ static int __init do_name(void)
 #ifdef __SAFE_C__
 	{
 		char *__safec_bidi_indexable __safec_nullable col =
-			__safec_ramfs_buf(collected, collected_len);
+			__ksc_ramfs_buf(collected, collected_len);
 		const char *__null_terminated col_nt;
 
 		if (!col || collected_len < name_len || col[name_len - 1] != '\0') {
@@ -694,7 +694,7 @@ static int __init do_name(void)
 			return 1;
 		}
 
-		col_nt = __safec_ramfs_nt(col);
+		col_nt = __ksc_ramfs_nt(col);
 		if (strcmp(col_nt, "TRAILER!!!") == 0) {
 			free_hash();
 			return 0;
@@ -787,9 +787,9 @@ static int __init do_name(void)
 static int __init do_copy(void)
 {
 #ifdef __SAFE_C__
-	struct file *wf = __safec_ramfs_wfile();
+	struct file *wf = __ksc_ramfs_wfile();
 	const unsigned char *__safec_bidi_indexable __safec_nullable vic =
-		__safec_ramfs_uc(victim, byte_count);
+		__ksc_ramfs_uc(victim, byte_count);
 
 	if (!wf || !vic)
 		return 1;
@@ -843,7 +843,7 @@ static int __init do_symlink(void)
 {
 #ifdef __SAFE_C__
 	char *__safec_bidi_indexable __safec_nullable col =
-		__safec_ramfs_buf(collected, collected_len);
+		__ksc_ramfs_buf(collected, collected_len);
 	const char *__null_terminated tgt_nt;
 	const char *__null_terminated link_nt;
 
@@ -858,9 +858,9 @@ static int __init do_symlink(void)
 		initramfs_err("malformed archive");
 		return 1;
 	}
-	__safec_ramfs_set_nul(collected, N_ALIGN(name_len) + body_len);
-	tgt_nt = __safec_ramfs_nt(&col[N_ALIGN(name_len)]);
-	link_nt = __safec_ramfs_nt(col);
+	__ksc_ramfs_set_nul(collected, N_ALIGN(name_len) + body_len);
+	tgt_nt = __ksc_ramfs_nt(&col[N_ALIGN(name_len)]);
+	link_nt = __ksc_ramfs_nt(col);
 	clean_path(link_nt, 0);
 	init_symlink(tgt_nt, link_nt);
 	init_chown(link_nt, uid, gid, AT_SYMLINK_NOFOLLOW);
@@ -909,7 +909,7 @@ static long __init write_buffer(char *__safec_sized_by(len) buf, unsigned long l
 static long __init flush_buffer(void *bufv, unsigned long len)
 {
 #ifdef __SAFE_C__
-	char *__bidi_indexable buf = __safec_ramfs_buf_req(bufv, len);
+	char *__bidi_indexable buf = __ksc_ramfs_buf_req(bufv, len);
 #else
 	char *buf = bufv;
 #endif
@@ -997,7 +997,7 @@ char *__safec_nullable __init unpack_to_rootfs(char *buf_in, unsigned long len)
 {
 	long written;
 #ifdef __SAFE_C__
-	char *__bidi_indexable buf = __safec_ramfs_buf_req(buf_in, len);
+	char *__bidi_indexable buf = __ksc_ramfs_buf_req(buf_in, len);
 	struct safec_ramfs_bufs *bufs = safec_alloc_ramfs_bufs();
 #else
 	decompress_fn decompress;
@@ -1061,7 +1061,7 @@ char *__safec_nullable __init unpack_to_rootfs(char *buf_in, unsigned long len)
 	free_hash();
 #ifdef __SAFE_C__
 	safec_free_ramfs_bufs(bufs);
-	return __safec_ramfs_msg();
+	return __ksc_ramfs_msg();
 #else
 	kfree(bufs);
 	return message;
@@ -1071,9 +1071,9 @@ char *__safec_nullable __init unpack_to_rootfs(char *buf_in, unsigned long len)
 __unsafe static int __initdata do_retain_initrd;
 unsigned long initrd_mem_end __initdata;
 
-static int __init retain_initrd_param(char *str)
+static int __init retain_initrd_param(char *__safec_nullable str)
 {
-	if (*str)
+	if (!str || *str)
 		return 0;
 	do_retain_initrd = 1;
 	return 1;
@@ -1090,10 +1090,12 @@ __setup("keepinitrd", keepinitrd_setup);
 #endif
 
 __unsafe static bool __initdata initramfs_async = true;
-static int __init initramfs_async_setup(char *str)
+static int __init initramfs_async_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 #ifdef __SAFE_C__
-	return kstrtobool(__safec_ramfs_nt(str), &initramfs_async) == 0;
+	return kstrtobool(__ksc_ramfs_nt(str), &initramfs_async) == 0;
 #else
 	return kstrtobool(str, &initramfs_async) == 0;
 #endif
@@ -1107,7 +1109,7 @@ extern unsigned long __initramfs_size;
 
 __unsafe static BIN_ATTR(initrd, 0440, sysfs_bin_attr_simple_read, NULL, 0);
 
-__unsafe static inline unsigned long __safec_va_addr(phys_addr_t paddr)
+__unsafe static inline unsigned long __ksc_va_addr(phys_addr_t paddr)
 {
 	return (unsigned long)__va(paddr);
 }
@@ -1146,7 +1148,7 @@ void __init reserve_initrd_mem(void)
 
 	memblock_reserve(start, size);
 	/* Now convert initrd to virtual addresses */
-	initrd_start = __safec_va_addr(phys_initrd_start);
+	initrd_start = __ksc_va_addr(phys_initrd_start);
 	initrd_end = initrd_start + phys_initrd_size;
 	initrd_below_start_ok = 1;
 
@@ -1239,7 +1241,7 @@ static void __init unpack_initramfs(async_cookie_t cookie)
 #endif
 	if (err) {
 #ifdef __SAFE_C__
-		panic_show_mem("%s", __safec_ramfs_nt(err)); /* Failed to decompress INTERNAL initramfs */
+		panic_show_mem("%s", __ksc_ramfs_nt(err)); /* Failed to decompress INTERNAL initramfs */
 #else
 		panic_show_mem("%s", err); /* Failed to decompress INTERNAL initramfs */
 #endif
@@ -1254,7 +1256,7 @@ static void __init unpack_initramfs(async_cookie_t cookie)
 		printk(KERN_INFO "Unpacking initramfs...\n");
 
 #ifdef __SAFE_C__
-	err = unpack_to_rootfs(__safec_ramfs_single_addr(initrd_start),
+	err = unpack_to_rootfs(__ksc_ramfs_single_addr(initrd_start),
 			       initrd_end - initrd_start);
 #else
 	err = unpack_to_rootfs((char *)initrd_start, initrd_end - initrd_start);
@@ -1264,7 +1266,7 @@ static void __init unpack_initramfs(async_cookie_t cookie)
 		populate_initrd_image(err);
 #else
 #ifdef __SAFE_C__
-		printk(KERN_EMERG "Initramfs unpacking failed: %s\n", __safec_ramfs_nt(err));
+		printk(KERN_EMERG "Initramfs unpacking failed: %s\n", __ksc_ramfs_nt(err));
 #else
 		printk(KERN_EMERG "Initramfs unpacking failed: %s\n", err);
 #endif
@@ -1290,7 +1292,7 @@ __unsafe static __always_inline void safec_retain_initrd_sysfs(void)
 }
 #endif
 
-static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
+static void __init do_populate_rootfs(void *__safec_nullable unused, async_cookie_t cookie)
 {
 #ifdef __SAFE_C__
 	safec_unpack_with_init_fs(cookie);

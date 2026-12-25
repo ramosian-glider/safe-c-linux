@@ -1000,9 +1000,14 @@ static ssize_t show_rps_map(struct netdev_rx_queue *queue, char *buf)
 	rcu_read_lock();
 	map = rcu_dereference(queue->rps_map);
 	__unsafe {
-		if (map)
+		if (map) {
+			u16 *__safec_bidi_indexable cpus =
+				__unsafe_forge_bidi_indexable(u16 *, map->cpus,
+							      (size_t)map->len *
+							      sizeof(*map->cpus));
 			for (i = 0; i < map->len; i++)
-				cpumask_set_cpu(map->cpus[i], mask);
+				cpumask_set_cpu(cpus[i], mask);
+		}
 	}
 
 	len = sysfs_emit(buf, "%*pb\n", cpumask_pr_args(mask));
@@ -1017,18 +1022,23 @@ static int netdev_rx_queue_set_rps_mask(struct netdev_rx_queue *queue,
 {
 	__unsafe static DEFINE_MUTEX(rps_map_mutex);
 	struct rps_map *old_map, *map;
+	unsigned int cap = cpumask_weight(mask);
 	int cpu, i;
 
 	map = kzalloc(max_t(unsigned int,
-			    RPS_MAP_SIZE(cpumask_weight(mask)), L1_CACHE_BYTES),
+			    RPS_MAP_SIZE(cap), L1_CACHE_BYTES),
 		      GFP_KERNEL);
 	if (!map)
 		return -ENOMEM;
 
 	i = 0;
 	__unsafe {
+		u16 *__safec_bidi_indexable cpus =
+			__unsafe_forge_bidi_indexable(u16 *, map->cpus,
+						      (size_t)cap *
+						      sizeof(*map->cpus));
 		for_each_cpu_and(cpu, mask, cpu_online_mask)
-			map->cpus[i++] = cpu;
+			cpus[i++] = cpu;
 	}
 
 	if (i) {
@@ -1824,14 +1834,23 @@ static ssize_t xps_queue_show(struct net_device *dev, unsigned int index,
 		struct xps_map *map;
 
 		__unsafe {
-			map = rcu_dereference(dev_maps->attr_map[tci]);
+			struct xps_map __rcu *_Unchecked *__safec_bidi_indexable attr_map =
+				__unsafe_forge_bidi_indexable(struct xps_map __rcu *_Unchecked *,
+							      dev_maps->attr_map,
+							      (size_t)nr_ids * dev_maps->num_tc *
+							      sizeof(*dev_maps->attr_map));
+			map = rcu_dereference(attr_map[tci]);
 		}
 		if (!map)
 			continue;
 
 		__unsafe {
+			u16 *__safec_bidi_indexable queues =
+				__unsafe_forge_bidi_indexable(u16 *, map->queues,
+							      (size_t)map->len *
+							      sizeof(*map->queues));
 			for (i = map->len; i--;) {
-				if (map->queues[i] == index) {
+				if (queues[i] == index) {
 					__set_bit(j, mask);
 					break;
 				}

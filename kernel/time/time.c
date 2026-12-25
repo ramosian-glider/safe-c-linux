@@ -61,13 +61,13 @@ EXPORT_SYMBOL(sys_tz);
 #if defined(__ARCH_WANT_SYS_TIME) && defined(__WANT_OLD_TIME_TYPE_SYSCALL)
 
 __unsafe static __always_inline int
-__safec_put_old_time( __kernel_old_time_t i, __kernel_old_time_t __user *tloc)
+__ksc_put_old_time( __kernel_old_time_t i, __kernel_old_time_t __user *tloc)
 {
 	return put_user(i, tloc);
 }
 
 __unsafe static __always_inline int
-__safec_get_old_time(time64_t *val, __kernel_old_time_t __user *tptr)
+__ksc_get_old_time(time64_t *val, __kernel_old_time_t __user *tptr)
 {
 	__kernel_old_time_t tmp;
 	int ret = get_user(tmp, tptr);
@@ -78,7 +78,7 @@ __safec_get_old_time(time64_t *val, __kernel_old_time_t __user *tptr)
 }
 
 __unsafe static __always_inline int
-__safec_put_old_timeval(const struct timespec64 *ts,
+__ksc_put_old_timeval(const struct timespec64 *ts,
 			struct __kernel_old_timeval __user *tv)
 {
 	if (put_user(ts->tv_sec, &tv->tv_sec) ||
@@ -88,7 +88,7 @@ __safec_put_old_timeval(const struct timespec64 *ts,
 }
 
 __unsafe static __always_inline int
-__safec_get_old_timeval(struct timespec64 *ts,
+__ksc_get_old_timeval(struct timespec64 *ts,
 			struct __kernel_old_timeval __user *tv)
 {
 	if (get_user(ts->tv_sec, &tv->tv_sec) ||
@@ -108,7 +108,7 @@ SYSCALL_DEFINE1(time, __kernel_old_time_t __user *, tloc)
 	__kernel_old_time_t i = (__kernel_old_time_t)ktime_get_real_seconds();
 
 	if (tloc) {
-		if (__safec_put_old_time(i, tloc))
+		if (__ksc_put_old_time(i, tloc))
 			return -EFAULT;
 	}
 	force_successful_syscall_return();
@@ -127,7 +127,7 @@ SYSCALL_DEFINE1(stime, __kernel_old_time_t __user *, tptr)
 	struct timespec64 tv;
 	int err;
 
-	if (__safec_get_old_time(&tv.tv_sec, tptr))
+	if (__ksc_get_old_time(&tv.tv_sec, tptr))
 		return -EFAULT;
 
 	tv.tv_nsec = 0;
@@ -189,7 +189,7 @@ SYSCALL_DEFINE2(gettimeofday, struct __kernel_old_timeval __user *, tv,
 		struct timespec64 ts;
 
 		ktime_get_real_ts64(&ts);
-		if (__safec_put_old_timeval(&ts, tv))
+		if (__ksc_put_old_timeval(&ts, tv))
 			return -EFAULT;
 	}
 	if (unlikely(tz != NULL)) {
@@ -252,7 +252,7 @@ SYSCALL_DEFINE2(settimeofday, struct __kernel_old_timeval __user *, tv,
 		if (!IS_ENABLED(__WANT_OLD_TIME_TYPE_SYSCALL))
 			return -EINVAL;
 
-		if (__safec_get_old_timeval(&new_ts, tv))
+		if (__ksc_get_old_timeval(&new_ts, tv))
 			return -EFAULT;
 
 		if (new_ts.tv_nsec >= USEC_PER_SEC || new_ts.tv_nsec < 0)
@@ -285,7 +285,7 @@ COMPAT_SYSCALL_DEFINE2(gettimeofday, struct old_timeval32 __user *, tv,
 		struct timespec64 ts;
 
 		ktime_get_real_ts64(&ts);
-		if (__safec_put_old_timeval(&ts, tv))
+		if (__ksc_put_old_timeval(&ts, tv))
 			return -EFAULT;
 	}
 	if (tz) {
@@ -308,7 +308,7 @@ COMPAT_SYSCALL_DEFINE2(settimeofday, struct old_timeval32 __user *, tv,
 		if (!IS_ENABLED(CONFIG_COMPAT_32BIT_TIME))
 			return -EINVAL;
 
-		if (__safec_get_old_timeval(&new_ts, tv))
+		if (__ksc_get_old_timeval(&new_ts, tv))
 			return -EFAULT;
 
 		if (new_ts.tv_nsec >= USEC_PER_SEC || new_ts.tv_nsec < 0)
@@ -556,7 +556,7 @@ EXPORT_SYMBOL(ns_to_kernel_old_timeval);
  * Note: The tv_nsec part is always in the range of 0 <= tv_nsec < NSEC_PER_SEC.
  * For negative values only the tv_sec field is negative !
  */
-__unsafe static __always_inline s64 __safec_keep_nsec(s64 nsec)
+__unsafe static __always_inline s64 __ksc_keep_nsec(s64 nsec)
 {
 	asm("" : "+rm"(nsec));
 	return nsec;
@@ -570,12 +570,12 @@ void set_normalized_timespec64(struct timespec64 *ts, time64_t sec, s64 nsec)
 		 * optimising this loop into a modulo operation. See
 		 * also __iter_div_u64_rem() in include/linux/time.h
 		 */
-		nsec = __safec_keep_nsec(nsec);
+		nsec = __ksc_keep_nsec(nsec);
 		nsec -= NSEC_PER_SEC;
 		++sec;
 	}
 	while (nsec < 0) {
-		nsec = __safec_keep_nsec(nsec);
+		nsec = __ksc_keep_nsec(nsec);
 		nsec += NSEC_PER_SEC;
 		--sec;
 	}
@@ -1018,13 +1018,13 @@ static int __put_old_timespec32(const struct timespec64 *ts64,
  * Return: 0 on success or negative errno on error
  */
 __unsafe static __always_inline int
-__safec_get_old_timespec32(struct timespec64 *ts, const void __user *uts)
+__ksc_get_old_timespec32(struct timespec64 *ts, const void __user *uts)
 {
 	return __get_old_timespec32(ts, uts);
 }
 
 __unsafe static __always_inline int
-__safec_put_old_timespec32(const struct timespec64 *ts, void __user *uts)
+__ksc_put_old_timespec32(const struct timespec64 *ts, void __user *uts)
 {
 	return __put_old_timespec32(ts, uts);
 }
@@ -1034,7 +1034,7 @@ int get_old_timespec32(struct timespec64 *ts, const void __user *uts)
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_from_user(ts, uts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		return __safec_get_old_timespec32(ts, uts);
+		return __ksc_get_old_timespec32(ts, uts);
 }
 EXPORT_SYMBOL_GPL(get_old_timespec32);
 
@@ -1053,7 +1053,7 @@ int put_old_timespec32(const struct timespec64 *ts, void __user *uts)
 	if (COMPAT_USE_64BIT_TIME)
 		return copy_to_user(uts, ts, sizeof(*ts)) ? -EFAULT : 0;
 	else
-		return __safec_put_old_timespec32(ts, uts);
+		return __ksc_put_old_timespec32(ts, uts);
 }
 EXPORT_SYMBOL_GPL(put_old_timespec32);
 

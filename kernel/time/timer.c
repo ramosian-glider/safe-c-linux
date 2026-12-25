@@ -1326,7 +1326,7 @@ EXPORT_SYMBOL(add_timer_global);
 #ifdef __SAFE_C__
 __unsafe
 #endif
-static __always_inline void __safec_add_timer_on(struct timer_list *timer, int cpu)
+static __always_inline void __ksc_add_timer_on(struct timer_list *timer, int cpu)
 {
 	struct timer_base *new_base, *base;
 	unsigned long flags;
@@ -1373,7 +1373,7 @@ out_unlock:
 
 void add_timer_on(struct timer_list *timer, int cpu)
 {
-	__safec_add_timer_on(timer, cpu);
+	__ksc_add_timer_on(timer, cpu);
 }
 EXPORT_SYMBOL_GPL(add_timer_on);
 
@@ -1811,7 +1811,7 @@ static void call_timer_fn(struct timer_list *timer,
 __unsafe
 #endif
 static __always_inline struct timer_list *
-__safec_hlist_first_timer(struct hlist_head *head)
+__ksc_hlist_first_timer(struct hlist_head *head)
 {
 	return hlist_entry(head->first, struct timer_list, entry);
 }
@@ -1829,7 +1829,7 @@ static void expire_timers(struct timer_base *base, struct hlist_head *head)
 		struct timer_list *timer;
 		void (*fn)(struct timer_list *);
 
-		timer = __safec_hlist_first_timer(head);
+		timer = __ksc_hlist_first_timer(head);
 
 		base->running_timer = timer;
 		detach_timer(timer, true);
@@ -2528,7 +2528,7 @@ static void run_local_timers(void)
 #ifdef __SAFE_C__
 __unsafe
 #endif
-static __always_inline void __safec_account_process_tick(int user_tick)
+static __always_inline void __ksc_account_process_tick(int user_tick)
 {
 	struct task_struct *p = current;
 
@@ -2538,7 +2538,7 @@ static __always_inline void __safec_account_process_tick(int user_tick)
 
 void update_process_times(int user_tick)
 {
-	__safec_account_process_tick(user_tick);
+	__ksc_account_process_tick(user_tick);
 	run_local_timers();
 	rcu_sched_clock_irq(user_tick);
 #ifdef CONFIG_IRQ_WORK

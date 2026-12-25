@@ -841,19 +841,19 @@ static void init_amd_ln(struct cpuinfo_x86 *c)
 __unsafe static bool rdrand_force;
 
 __unsafe static inline const char *__null_terminated
-__safec_rdrand_str(char *str)
+__ksc_rdrand_str(char *str)
 {
 	return __unsafe_forge_null_terminated(const char *, str);
 }
 
-static int __init rdrand_cmdline(char *str)
+static int __init rdrand_cmdline(char *__safec_nullable str)
 {
 	if (!str)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
 	{
-		const char *__null_terminated s = __safec_rdrand_str(str);
+		const char *__null_terminated s = __ksc_rdrand_str(str);
 
 		if (!strcmp(s, "force"))
 			__unsafe { rdrand_force = true; }
@@ -1362,30 +1362,30 @@ static const unsigned int amd_msr_dr_addr_masks[] = {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_read_amd_dr_mask(int cpu, unsigned int dr)
+__ksc_read_amd_dr_mask(int cpu, unsigned int dr)
 {
 	return per_cpu(amd_dr_addr_mask, cpu)[dr];
 }
 
 __unsafe static __always_inline void
-__safec_write_amd_dr_mask(int cpu, unsigned int dr, unsigned long mask)
+__ksc_write_amd_dr_mask(int cpu, unsigned int dr, unsigned long mask)
 {
 	per_cpu(amd_dr_addr_mask, cpu)[dr] = mask;
 }
 
 __unsafe static __always_inline unsigned long
-__safec_read_this_amd_dr_mask(unsigned int dr)
+__ksc_read_this_amd_dr_mask(unsigned int dr)
 {
 	return per_cpu(amd_dr_addr_mask[dr], smp_processor_id());
 }
 
-__unsafe static __always_inline void __safec_zenbleed_check_this_cpu(void)
+__unsafe static __always_inline void __ksc_zenbleed_check_this_cpu(void)
 {
 	zen2_zenbleed_check(&cpu_data(smp_processor_id()));
 }
 
 __unsafe static __always_inline bool
-__safec_read_clear_s5_reset_status(u32 *out)
+__ksc_read_clear_s5_reset_status(u32 *out)
 {
 	void __iomem *__single __safec_nullable addr;
 	u32 value;
@@ -1407,7 +1407,7 @@ __safec_read_clear_s5_reset_status(u32 *out)
 }
 
 __unsafe static __always_inline void
-__safec_dmi_scan_additional(const struct dmi_header *d)
+__ksc_dmi_scan_additional(const struct dmi_header *d)
 {
 	const struct dmi_a_info *__single info =
 		__unsafe_forge_single(const struct dmi_a_info *, d);
@@ -1455,11 +1455,11 @@ void amd_set_dr_addr_mask(unsigned long mask, unsigned int dr)
 		return;
 
 #ifdef __SAFE_C__
-	if (__safec_read_amd_dr_mask(cpu, dr) == mask)
+	if (__ksc_read_amd_dr_mask(cpu, dr) == mask)
 		return;
 
 	wrmsrq(amd_msr_dr_addr_masks[dr], mask);
-	__safec_write_amd_dr_mask(cpu, dr, mask);
+	__ksc_write_amd_dr_mask(cpu, dr, mask);
 #else
 	if (per_cpu(amd_dr_addr_mask, cpu)[dr] == mask)
 		return;
@@ -1478,7 +1478,7 @@ unsigned long amd_get_dr_addr_mask(unsigned int dr)
 		return 0;
 
 #ifdef __SAFE_C__
-	return __safec_read_this_amd_dr_mask(dr);
+	return __ksc_read_this_amd_dr_mask(dr);
 #else
 	return per_cpu(amd_dr_addr_mask[dr], smp_processor_id());
 #endif
@@ -1488,7 +1488,7 @@ EXPORT_SYMBOL_FOR_KVM(amd_get_dr_addr_mask);
 static void zenbleed_check_cpu(void *unused)
 {
 #ifdef __SAFE_C__
-	__safec_zenbleed_check_this_cpu();
+	__ksc_zenbleed_check_this_cpu();
 #else
 	struct cpuinfo_x86 *c = &cpu_data(smp_processor_id());
 
@@ -1538,7 +1538,7 @@ static __init int print_s5_reset_status_mmio(void)
 		return 0;
 
 #ifdef __SAFE_C__
-	if (!__safec_read_clear_s5_reset_status(&value))
+	if (!__ksc_read_clear_s5_reset_status(&value))
 		return 0;
 #else
 	{
@@ -1583,13 +1583,13 @@ static __init int print_s5_reset_status_mmio(void)
 }
 late_initcall(print_s5_reset_status_mmio);
 
-static void __init dmi_scan_additional(const struct dmi_header *d, void *p)
+static void __init dmi_scan_additional(const struct dmi_header *d, void *__safec_nullable p)
 {
 #ifdef __SAFE_C__
 	if (!IS_ENABLED(CONFIG_DMI))
 		return;
 
-	__safec_dmi_scan_additional(d);
+	__ksc_dmi_scan_additional(d);
 #else
 	struct dmi_a_info *info = (struct dmi_a_info *)d;
 	void *next, *end;

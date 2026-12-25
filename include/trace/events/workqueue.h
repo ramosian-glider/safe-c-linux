@@ -276,17 +276,17 @@ TRACE_EVENT(workqueue_bh_budget_yield,
 #ifndef _TRACE_WORKQUEUE_H_SAFEC_WRAPPERS
 #define _TRACE_WORKQUEUE_H_SAFEC_WRAPPERS
 __unsafe static inline void
-__safec_trace_workqueue_execute_end(struct work_struct *work,
+__ksc_trace_workqueue_execute_end(struct work_struct *work,
 				    work_func_t function)
 {
 	trace_workqueue_execute_end(work,
 				    __unsafe_forge_single(const void *, function));
 }
 #define trace_workqueue_execute_end(work, function) \
-	__safec_trace_workqueue_execute_end(work, function)
+	__ksc_trace_workqueue_execute_end(work, function)
 
 __unsafe static inline void
-__safec_trace_workqueue_cpu_intensive(struct pool_workqueue *pwq,
+__ksc_trace_workqueue_cpu_intensive(struct pool_workqueue *pwq,
 				      struct work_struct *work,
 				      work_func_t function, u64 duration_us)
 {
@@ -295,10 +295,10 @@ __safec_trace_workqueue_cpu_intensive(struct pool_workqueue *pwq,
 				      duration_us);
 }
 #define trace_workqueue_cpu_intensive(pwq, work, function, duration_us) \
-	__safec_trace_workqueue_cpu_intensive(pwq, work, function, duration_us)
+	__ksc_trace_workqueue_cpu_intensive(pwq, work, function, duration_us)
 
 __unsafe static inline void
-__safec_trace_workqueue_rescued(struct pool_workqueue *pwq,
+__ksc_trace_workqueue_rescued(struct pool_workqueue *pwq,
 				struct work_struct *work,
 				work_func_t function)
 {
@@ -306,7 +306,7 @@ __safec_trace_workqueue_rescued(struct pool_workqueue *pwq,
 				__unsafe_forge_single(const void *, function));
 }
 #define trace_workqueue_rescued(pwq, work, function) \
-	__safec_trace_workqueue_rescued(pwq, work, function)
+	__ksc_trace_workqueue_rescued(pwq, work, function)
 #endif
 
 #endif /*  _TRACE_WORKQUEUE_H */

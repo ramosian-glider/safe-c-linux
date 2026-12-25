@@ -3706,8 +3706,10 @@ __unsafe static __always_inline int safec_set_ihash_entries(char *str)
 #endif
 }
 
-static int __init set_ihash_entries(char *str)
+static int __init set_ihash_entries(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	__unsafe { return safec_set_ihash_entries(str); }
 }
 __setup("ihash_entries=", set_ihash_entries);

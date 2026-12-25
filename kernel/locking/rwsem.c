@@ -288,51 +288,51 @@ rwsem_owner_flags(struct rw_semaphore *sem, unsigned long *pflags)
 }
 
 __unsafe static __always_inline void
-__safec_rwsem_set_state(long state)
+__ksc_rwsem_set_state(long state)
 {
 	set_current_state(state);
 }
 
 __unsafe static __always_inline void
-__safec_rwsem_set_running(void)
+__ksc_rwsem_set_running(void)
 {
 	__set_current_state(TASK_RUNNING);
 }
 
 __unsafe static __always_inline bool
-__safec_rwsem_signal_pending(long state)
+__ksc_rwsem_signal_pending(long state)
 {
 	return signal_pending_state(state, current);
 }
 
 __unsafe static __always_inline void
-__safec_rwsem_hung_blocker(struct rw_semaphore *sem, unsigned int type)
+__ksc_rwsem_hung_blocker(struct rw_semaphore *sem, unsigned int type)
 {
 	hung_task_set_blocker(sem, type);
 }
 
 __unsafe static __always_inline void
-__safec_rwsem_trace_begin(struct rw_semaphore *sem, unsigned int flags)
+__ksc_rwsem_trace_begin(struct rw_semaphore *sem, unsigned int flags)
 {
 	trace_contention_begin(sem, flags);
 }
 
 __unsafe static __always_inline void
-__safec_rwsem_trace_end(struct rw_semaphore *sem, int ret)
+__ksc_rwsem_trace_end(struct rw_semaphore *sem, int ret)
 {
 	trace_contention_end(sem, ret);
 }
 
 #ifdef __SAFE_C__
 __unsafe static inline struct rw_semaphore *
-__safec_rwsem_err_ptr(struct rw_semaphore *sem, long err)
+__ksc_rwsem_err_ptr(struct rw_semaphore *sem, long err)
 {
 	(void)sem;
 	return (struct rw_semaphore *)ERR_PTR(err);
 }
 #else
 static inline struct rw_semaphore *
-__safec_rwsem_err_ptr(struct rw_semaphore *sem, long err)
+__ksc_rwsem_err_ptr(struct rw_semaphore *sem, long err)
 {
 	return ERR_PTR(err);
 }
@@ -395,13 +395,13 @@ struct rwsem_waiter {
 };
 
 __unsafe static __always_inline void
-__safec_rwsem_set_waiter_task(struct rwsem_waiter *w)
+__ksc_rwsem_set_waiter_task(struct rwsem_waiter *w)
 {
 	w->task = current;
 }
 
 __unsafe static __always_inline bool
-__safec_rwsem_waiter_has_task(struct rwsem_waiter *w)
+__ksc_rwsem_waiter_has_task(struct rwsem_waiter *w)
 {
 	return smp_load_acquire(&w->task) != NULL;
 }
@@ -694,7 +694,7 @@ rwsem_del_wake_waiter(struct rw_semaphore *sem, struct rwsem_waiter *waiter,
  * Implies rwsem_del_waiter() on success.
  */
 static __always_inline void
-__safec_rwsem_set_handoff(struct rwsem_waiter *waiter)
+__ksc_rwsem_set_handoff(struct rwsem_waiter *waiter)
 {
 	waiter->handoff_set = true;
 }
@@ -759,7 +759,7 @@ static inline bool rwsem_try_write_lock(struct rw_semaphore *sem,
 	 * set here to enable optimistic spinning in slowpath loop.
 	 */
 	if (new & RWSEM_FLAG_HANDOFF) {
-		__safec_rwsem_set_handoff(first);
+		__ksc_rwsem_set_handoff(first);
 		lockevent_inc(rwsem_wlock_handoff);
 		return false;
 	}
@@ -929,7 +929,7 @@ static inline u64 rwsem_rspin_threshold(struct rw_semaphore *sem)
 	return sched_clock() + delta;
 }
 
-__unsafe static __always_inline bool __safec_curr_rt_or_dl(void)
+__unsafe static __always_inline bool __ksc_curr_rt_or_dl(void)
 {
 	return rt_or_dl_task(current);
 }
@@ -1032,7 +1032,7 @@ static bool rwsem_optimistic_spin(struct rw_semaphore *sem)
 		if (owner_state != OWNER_WRITER) {
 			if (need_resched())
 				break;
-			if (__safec_curr_rt_or_dl() &&
+			if (__ksc_curr_rt_or_dl() &&
 			    (prev_owner_state != OWNER_WRITER))
 				break;
 		}
@@ -1150,7 +1150,7 @@ rwsem_down_read_slowpath(struct rw_semaphore *sem, long count, unsigned int stat
 	}
 
 queue:
-	__safec_rwsem_set_waiter_task(&waiter);
+	__ksc_rwsem_set_waiter_task(&waiter);
 	waiter.type = RWSEM_WAITING_FOR_READ;
 	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
 	waiter.handoff_set = false;
@@ -1190,19 +1190,19 @@ queue:
 	if (!wake_q_empty(&wake_q))
 		wake_up_q(&wake_q);
 
-	__safec_rwsem_trace_begin(sem, LCB_F_READ);
-	__safec_rwsem_set_state(state);
+	__ksc_rwsem_trace_begin(sem, LCB_F_READ);
+	__ksc_rwsem_set_state(state);
 
 	if (state == TASK_UNINTERRUPTIBLE)
-		__safec_rwsem_hung_blocker(sem, BLOCKER_TYPE_RWSEM_READER);
+		__ksc_rwsem_hung_blocker(sem, BLOCKER_TYPE_RWSEM_READER);
 
 	/* wait to be given the lock */
 	for (;;) {
-		if (!__safec_rwsem_waiter_has_task(&waiter)) {
+		if (!__ksc_rwsem_waiter_has_task(&waiter)) {
 			/* Matches rwsem_mark_wake()'s smp_store_release(). */
 			break;
 		}
-		if (__safec_rwsem_signal_pending(state)) {
+		if (__ksc_rwsem_signal_pending(state)) {
 			raw_spin_lock_irq(&sem->wait_lock);
 			if (waiter.task)
 				goto out_nolock;
@@ -1212,23 +1212,23 @@ queue:
 		}
 		schedule_preempt_disabled();
 		lockevent_inc(rwsem_sleep_reader);
-		__safec_rwsem_set_state(state);
+		__ksc_rwsem_set_state(state);
 	}
 
 	if (state == TASK_UNINTERRUPTIBLE)
 		hung_task_clear_blocker();
 
-	__safec_rwsem_set_running();
+	__ksc_rwsem_set_running();
 	lockevent_inc(rwsem_rlock);
-	__safec_rwsem_trace_end(sem, 0);
+	__ksc_rwsem_trace_end(sem, 0);
 	return sem;
 
 out_nolock:
 	rwsem_del_wake_waiter(sem, &waiter, &wake_q);
-	__safec_rwsem_set_running();
+	__ksc_rwsem_set_running();
 	lockevent_inc(rwsem_rlock_fail);
-	__safec_rwsem_trace_end(sem, -EINTR);
-	return __safec_rwsem_err_ptr(sem, -EINTR);
+	__ksc_rwsem_trace_end(sem, -EINTR);
+	return __ksc_rwsem_err_ptr(sem, -EINTR);
 }
 
 /*
@@ -1250,7 +1250,7 @@ rwsem_down_write_slowpath(struct rw_semaphore *sem, int state)
 	 * Optimistic spinning failed, proceed to the slowpath
 	 * and block until we can acquire the sem.
 	 */
-	__safec_rwsem_set_waiter_task(&waiter);
+	__ksc_rwsem_set_waiter_task(&waiter);
 	waiter.type = RWSEM_WAITING_FOR_WRITE;
 	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
 	waiter.handoff_set = false;
@@ -1280,11 +1280,11 @@ rwsem_down_write_slowpath(struct rw_semaphore *sem, int state)
 	}
 
 	/* wait until we successfully acquire the lock */
-	__safec_rwsem_set_state(state);
-	__safec_rwsem_trace_begin(sem, LCB_F_WRITE);
+	__ksc_rwsem_set_state(state);
+	__ksc_rwsem_trace_begin(sem, LCB_F_WRITE);
 
 	if (state == TASK_UNINTERRUPTIBLE)
-		__safec_rwsem_hung_blocker(sem, BLOCKER_TYPE_RWSEM_WRITER);
+		__ksc_rwsem_hung_blocker(sem, BLOCKER_TYPE_RWSEM_WRITER);
 
 	for (;;) {
 		if (rwsem_try_write_lock(sem, &waiter)) {
@@ -1294,7 +1294,7 @@ rwsem_down_write_slowpath(struct rw_semaphore *sem, int state)
 
 		raw_spin_unlock_irq(&sem->wait_lock);
 
-		if (__safec_rwsem_signal_pending(state))
+		if (__ksc_rwsem_signal_pending(state))
 			goto out_nolock;
 
 		/*
@@ -1315,7 +1315,7 @@ rwsem_down_write_slowpath(struct rw_semaphore *sem, int state)
 
 		schedule_preempt_disabled();
 		lockevent_inc(rwsem_sleep_writer);
-		__safec_rwsem_set_state(state);
+		__ksc_rwsem_set_state(state);
 trylock_again:
 		raw_spin_lock_irq(&sem->wait_lock);
 	}
@@ -1323,19 +1323,19 @@ trylock_again:
 	if (state == TASK_UNINTERRUPTIBLE)
 		hung_task_clear_blocker();
 
-	__safec_rwsem_set_running();
+	__ksc_rwsem_set_running();
 	raw_spin_unlock_irq(&sem->wait_lock);
 	lockevent_inc(rwsem_wlock);
-	__safec_rwsem_trace_end(sem, 0);
+	__ksc_rwsem_trace_end(sem, 0);
 	return sem;
 
 out_nolock:
-	__safec_rwsem_set_running();
+	__ksc_rwsem_set_running();
 	raw_spin_lock_irq(&sem->wait_lock);
 	rwsem_del_wake_waiter(sem, &waiter, &wake_q);
 	lockevent_inc(rwsem_wlock_fail);
-	__safec_rwsem_trace_end(sem, -EINTR);
-	return __safec_rwsem_err_ptr(sem, -EINTR);
+	__ksc_rwsem_trace_end(sem, -EINTR);
+	return __ksc_rwsem_err_ptr(sem, -EINTR);
 }
 
 /*
@@ -1397,7 +1397,7 @@ static __always_inline int __down_read_common(struct rw_semaphore *sem, int stat
 	}
 out:
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1437,7 +1437,7 @@ static inline int __down_read_trylock(struct rw_semaphore *sem)
 		}
 	}
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1457,7 +1457,7 @@ static __always_inline int __down_write_common(struct rw_semaphore *sem, int sta
 			ret = -EINTR;
 	}
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1482,7 +1482,7 @@ static inline int __down_write_trylock(struct rw_semaphore *sem)
 	DEBUG_RWSEMS_WARN_ON(sem->magic != sem, sem);
 	ret = rwsem_write_trylock(sem);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif

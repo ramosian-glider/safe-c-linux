@@ -713,7 +713,7 @@ static inline int fscrypt_drop_inode(struct inode *inode)
  /* fname.c */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_fscrypt_setup_filename(const struct qstr *iname,
+__ksc_fscrypt_setup_filename(const struct qstr *iname,
 			       struct fscrypt_name *fname)
 {
 	memset(fname, 0, sizeof(*fname));
@@ -732,7 +732,7 @@ static inline int fscrypt_setup_filename(struct inode *dir,
 		return -EOPNOTSUPP;
 
 #ifdef __SAFE_C__
-	__safec_fscrypt_setup_filename(iname, fname);
+	__ksc_fscrypt_setup_filename(iname, fname);
 #else
 	memset(fname, 0, sizeof(*fname));
 	fname->usr_fname = iname;
@@ -768,7 +768,7 @@ static inline int fscrypt_fname_disk_to_usr(const struct inode *inode,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_fscrypt_match_name(const struct fscrypt_name *fname,
+__ksc_fscrypt_match_name(const struct fscrypt_name *fname,
 			   const u8 *de_name, u32 de_name_len)
 {
 	const u8 *__bidi_indexable __de =
@@ -788,7 +788,7 @@ static inline bool fscrypt_match_name(const struct fscrypt_name *fname,
 	if (de_name_len != fname->disk_name.len)
 		return false;
 #ifdef __SAFE_C__
-	return __safec_fscrypt_match_name(fname, de_name, de_name_len);
+	return __ksc_fscrypt_match_name(fname, de_name, de_name_len);
 #else
 	return !memcmp(de_name, fname->disk_name.name, fname->disk_name.len);
 #endif
@@ -864,7 +864,7 @@ static inline int fscrypt_prepare_setflags(struct inode *inode,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_fscrypt_set_disk_link(struct fscrypt_str *disk_link,
+__ksc_fscrypt_set_disk_link(struct fscrypt_str *disk_link,
 			      const char *target)
 {
 	disk_link->name = __unsafe_forge_single(unsigned char *,
@@ -881,7 +881,7 @@ static inline int fscrypt_prepare_symlink(struct inode *dir,
 	if (IS_ENCRYPTED(dir))
 		return -EOPNOTSUPP;
 #ifdef __SAFE_C__
-	__safec_fscrypt_set_disk_link(disk_link, target);
+	__ksc_fscrypt_set_disk_link(disk_link, target);
 #else
 	disk_link->name = (unsigned char *)target;
 #endif
@@ -994,7 +994,7 @@ static inline bool fscrypt_has_encryption_key(const struct inode *inode)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct inode *
-__safec_fscrypt_d_inode(const struct dentry *dentry)
+__ksc_fscrypt_d_inode(const struct dentry *dentry)
 {
 	return d_inode(dentry);
 }
@@ -1006,7 +1006,7 @@ static inline int fscrypt_prepare_link(struct dentry *old_dentry,
 {
 	if (IS_ENCRYPTED(dir))
 #ifdef __SAFE_C__
-		return __fscrypt_prepare_link(__safec_fscrypt_d_inode(old_dentry), dir, dentry);
+		return __fscrypt_prepare_link(__ksc_fscrypt_d_inode(old_dentry), dir, dentry);
 #else
 		return __fscrypt_prepare_link(d_inode(old_dentry), dir, dentry);
 #endif
@@ -1072,7 +1072,7 @@ static inline int fscrypt_prepare_rename(struct inode *old_dir,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_fscrypt_prepare_lookup_nokey(struct dentry *dentry,
+__ksc_fscrypt_prepare_lookup_nokey(struct dentry *dentry,
 				     struct fscrypt_name *fname)
 {
 	memset(fname, 0, sizeof(*fname));
@@ -1091,7 +1091,7 @@ static inline int fscrypt_prepare_lookup(struct inode *dir,
 		return __fscrypt_prepare_lookup(dir, dentry, fname);
 
 #ifdef __SAFE_C__
-	__safec_fscrypt_prepare_lookup_nokey(dentry, fname);
+	__ksc_fscrypt_prepare_lookup_nokey(dentry, fname);
 #else
 	memset(fname, 0, sizeof(*fname));
 	fname->usr_fname = &dentry->d_name;
@@ -1146,7 +1146,7 @@ static inline int fscrypt_prepare_setattr(struct dentry *dentry,
 					  struct iattr *attr)
 {
 #ifdef __SAFE_C__
-	if (IS_ENCRYPTED(__safec_fscrypt_d_inode(dentry)))
+	if (IS_ENCRYPTED(__ksc_fscrypt_d_inode(dentry)))
 #else
 	if (IS_ENCRYPTED(d_inode(dentry)))
 #endif

@@ -13,7 +13,7 @@
 
 #include "local.h"
 
-__unsafe static __always_inline void __safec_probe_apic_drivers(void)
+__unsafe static __always_inline void __ksc_probe_apic_drivers(void)
 {
 #ifdef __SAFE_C__
 	unsigned long start = (unsigned long)__apicdrivers;
@@ -44,7 +44,7 @@ __unsafe static __always_inline void __safec_probe_apic_drivers(void)
 #endif
 }
 
-__unsafe static __always_inline int __safec_oem_check_apic_drivers(char *oem_id,
+__unsafe static __always_inline int __ksc_oem_check_apic_drivers(char *oem_id,
 							  char *oem_table_id)
 {
 #ifdef __SAFE_C__
@@ -81,10 +81,10 @@ __unsafe static __always_inline int __safec_oem_check_apic_drivers(char *oem_id,
 void __init x86_64_probe_apic(void)
 {
 	enable_IR_x2apic();
-	__safec_probe_apic_drivers();
+	__ksc_probe_apic_drivers();
 }
 
 int __init default_acpi_madt_oem_check(char *oem_id, char *oem_table_id)
 {
-	return __safec_oem_check_apic_drivers(oem_id, oem_table_id);
+	return __ksc_oem_check_apic_drivers(oem_id, oem_table_id);
 }

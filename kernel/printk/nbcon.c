@@ -1345,7 +1345,7 @@ static bool nbcon_kthread_should_wakeup(struct console *con, struct nbcon_contex
  * Return:	0
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct console *__safec_void_to_console(void *p)
+__unsafe static inline struct console *__ksc_void_to_console(void *p)
 {
 	return p;
 }
@@ -1354,7 +1354,7 @@ __unsafe static inline struct console *__safec_void_to_console(void *p)
 static int nbcon_kthread_func(void *__console)
 {
 #ifdef __SAFE_C__
-	struct console *__single con = __safec_void_to_console(__console);
+	struct console *__single con = __ksc_void_to_console(__console);
 #else
 	struct console *con = __console;
 #endif
@@ -1535,7 +1535,7 @@ bool nbcon_kthread_create(struct console *con)
 __unsafe static DEFINE_PER_CPU(unsigned int, nbcon_pcpu_emergency_nesting);
 __unsafe static unsigned int early_nbcon_pcpu_emergency_nesting __initdata;
 
-__unsafe static __always_inline bool __safec_nbcon_cpu_emergency_active_impl(void)
+__unsafe static __always_inline bool __ksc_nbcon_cpu_emergency_active_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1544,7 +1544,7 @@ __unsafe static __always_inline bool __safec_nbcon_cpu_emergency_active_impl(voi
 	return *cnt != 0;
 }
 
-__unsafe static __always_inline void __safec_nbcon_cpu_emergency_inc_impl(void)
+__unsafe static __always_inline void __ksc_nbcon_cpu_emergency_inc_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1553,7 +1553,7 @@ __unsafe static __always_inline void __safec_nbcon_cpu_emergency_inc_impl(void)
 	(*cnt)++;
 }
 
-__unsafe static __always_inline void __safec_nbcon_cpu_emergency_dec_impl(void)
+__unsafe static __always_inline void __ksc_nbcon_cpu_emergency_dec_impl(void)
 {
 	unsigned int *cnt = printk_percpu_data_ready() ?
 		raw_cpu_ptr(&nbcon_pcpu_emergency_nesting) :
@@ -1565,17 +1565,17 @@ __unsafe static __always_inline void __safec_nbcon_cpu_emergency_dec_impl(void)
 
 static noinline __ref bool nbcon_cpu_emergency_active(void)
 {
-	return __safec_nbcon_cpu_emergency_active_impl();
+	return __ksc_nbcon_cpu_emergency_active_impl();
 }
 
 static noinline __ref void nbcon_cpu_emergency_inc(void)
 {
-	__safec_nbcon_cpu_emergency_inc_impl();
+	__ksc_nbcon_cpu_emergency_inc_impl();
 }
 
 static noinline __ref void nbcon_cpu_emergency_dec(void)
 {
-	__safec_nbcon_cpu_emergency_dec_impl();
+	__ksc_nbcon_cpu_emergency_dec_impl();
 }
 
 /**

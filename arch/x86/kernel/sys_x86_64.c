@@ -27,19 +27,19 @@
  * Align a virtual address to avoid aliasing in the I$ on AMD F15h.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_current_randomize(void)
+__unsafe static __always_inline bool __ksc_current_randomize(void)
 {
 	return current->flags & PF_RANDOMIZE;
 }
 
 __unsafe static __always_inline const char *__null_terminated
-__safec_cstr(char *s)
+__ksc_cstr(char *s)
 {
 	return __unsafe_forge_null_terminated(const char *, s);
 }
 
 __unsafe static __always_inline unsigned long
-__safec_find_vma_gap(unsigned long addr)
+__ksc_find_vma_gap(unsigned long addr)
 {
 	struct mm_struct *mm = current->mm;
 	struct vm_area_struct *vma = find_vma(mm, addr);
@@ -50,7 +50,7 @@ __safec_find_vma_gap(unsigned long addr)
 }
 
 __unsafe static __always_inline bool
-__safec_unmapped_topdown_hit(unsigned long addr, unsigned long len)
+__ksc_unmapped_topdown_hit(unsigned long addr, unsigned long len)
 {
 	struct mm_struct *mm = current->mm;
 	struct vm_area_struct *vma = find_vma(mm, addr);
@@ -58,12 +58,12 @@ __safec_unmapped_topdown_hit(unsigned long addr, unsigned long len)
 	return !vma || addr + len <= vm_start_gap(vma);
 }
 
-__unsafe static __always_inline bool __safec_exceeds_task_size(unsigned long len)
+__unsafe static __always_inline bool __ksc_exceeds_task_size(unsigned long len)
 {
 	return len > TASK_SIZE;
 }
 #else
-#define __safec_current_randomize() (current->flags & PF_RANDOMIZE)
+#define __ksc_current_randomize() (current->flags & PF_RANDOMIZE)
 #endif
 
 static unsigned long get_align_mask(struct file *filp)
@@ -74,7 +74,7 @@ static unsigned long get_align_mask(struct file *filp)
 	if (va_align.flags < 0 || !(va_align.flags & (2 - mmap_is_ia32())))
 		return 0;
 
-	if (!__safec_current_randomize())
+	if (!__ksc_current_randomize())
 		return 0;
 
 	return va_align.mask;
@@ -102,7 +102,7 @@ static unsigned long get_align_bits(struct file *filp)
 	return va_align.bits & get_align_mask(filp);
 }
 
-static int __init control_va_addr_alignment(char *str)
+static int __init control_va_addr_alignment(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated s;
@@ -114,11 +114,11 @@ static int __init control_va_addr_alignment(char *str)
 	if (va_align.flags < 0)
 		return 1;
 
-	if (*str == 0)
+	if (!str || *str == 0)
 		return 1;
 
 #ifdef __SAFE_C__
-	s = __safec_cstr(str);
+	s = __ksc_cstr(str);
 #endif
 	if (!strcmp(s, "32"))
 		va_align.flags = ALIGN_VA_32;
@@ -158,7 +158,7 @@ static void find_start_end(unsigned long addr, unsigned long flags,
 		   of playground for now. -AK */
 		*begin = 0x40000000;
 		*end = 0x80000000;
-		if (__safec_current_randomize()) {
+		if (__ksc_current_randomize()) {
 			*begin = randomize_page(*begin, 0x02000000);
 		}
 		return;
@@ -199,7 +199,7 @@ arch_get_unmapped_area(struct file *__safec_nullable filp, unsigned long addr,
 	if (addr) {
 		addr = PAGE_ALIGN(addr);
 		if (end - len >= addr) {
-			unsigned long gap = __safec_find_vma_gap(addr);
+			unsigned long gap = __ksc_find_vma_gap(addr);
 
 			if (!gap || addr + len <= gap)
 				return addr;
@@ -254,7 +254,7 @@ arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 	struct vm_unmapped_area_info info = {};
 
 	/* requested length too big for entire address space */
-	if (__safec_exceeds_task_size(len))
+	if (__ksc_exceeds_task_size(len))
 		return -ENOMEM;
 
 	/* No address checking. See comment at mmap_address_hint_valid() */
@@ -271,7 +271,7 @@ arch_get_unmapped_area_topdown(struct file *__safec_nullable filp,
 		if (!mmap_address_hint_valid(addr, len))
 			goto get_unmapped_area;
 
-		if (__safec_unmapped_topdown_hit(addr, len))
+		if (__ksc_unmapped_topdown_hit(addr, len))
 			return addr;
 	}
 #else

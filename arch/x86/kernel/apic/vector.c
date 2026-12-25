@@ -57,13 +57,13 @@ static struct irq_matrix *__safec_nullable vector_matrix;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline __noreturn void __safec_bug(void)
+__unsafe static __always_inline __noreturn void __ksc_bug(void)
 {
 	BUG();
 }
 
 __unsafe static inline void
-__safec_clear_irq_alloc_info(struct irq_alloc_info *info)
+__ksc_clear_irq_alloc_info(struct irq_alloc_info *info)
 {
 	memset(info, 0, sizeof(*info));
 }
@@ -81,35 +81,35 @@ irq_alloc_info_from_arg(void *arg)
 }
 
 __unsafe static inline const char *__null_terminated __safec_nullable
-__safec_fwnode_name(struct fwnode_handle *fwnode)
+__ksc_fwnode_name(struct fwnode_handle *fwnode)
 {
 	return __unsafe_forge_null_terminated(const char *, fwnode_get_name(fwnode));
 }
 
 __unsafe static inline const char *__null_terminated
-__safec_cstr(char *p)
+__ksc_cstr(char *p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static inline long
-__safec_simple_strtol(const char *__null_terminated cp, unsigned int base)
+__ksc_simple_strtol(const char *__null_terminated cp, unsigned int base)
 {
 	return simple_strtol(cp, NULL, base);
 }
 
-__unsafe static inline void __safec_get_option(char *p, int *num)
+__unsafe static inline void __ksc_get_option(char *p, int *num)
 {
 	get_option(&p, num);
 }
 
-__unsafe static inline unsigned int __safec_calc_dest_apicid(unsigned int cpu)
+__unsafe static inline unsigned int __ksc_calc_dest_apicid(unsigned int cpu)
 {
 	return apic->calc_dest_apicid(cpu);
 }
 
 __unsafe static inline void
-__safec_set_vector_irq(unsigned int cpu, unsigned int vec, struct irq_desc *desc)
+__ksc_set_vector_irq(unsigned int cpu, unsigned int vec, struct irq_desc *desc)
 {
 	struct irq_desc *prev_desc = __unsafe_forge_single(
 		struct irq_desc *, (unsigned long)per_cpu(vector_irq, cpu)[vec]);
@@ -119,7 +119,7 @@ __safec_set_vector_irq(unsigned int cpu, unsigned int vec, struct irq_desc *desc
 }
 
 __unsafe static inline struct apic_chip_data *_Owned __safec_nullable
-__safec_alloc_apic_chip_data(int node)
+__ksc_alloc_apic_chip_data(int node)
 {
 	struct apic_chip_data *apicd = kzalloc_node(sizeof(*apicd), GFP_KERNEL, node);
 
@@ -128,13 +128,13 @@ __safec_alloc_apic_chip_data(int node)
 	return apicd;
 }
 
-__unsafe static inline void __safec_free_apic_chip_data(struct apic_chip_data *apicd)
+__unsafe static inline void __ksc_free_apic_chip_data(struct apic_chip_data *apicd)
 {
 	kfree(apicd);
 }
 
 __unsafe static inline struct irq_matrix *_Unchecked __safec_nullable
-__safec_irq_alloc_matrix(unsigned int max_bits, unsigned int alloc_start,
+__ksc_irq_alloc_matrix(unsigned int max_bits, unsigned int alloc_start,
 			 unsigned int alloc_end)
 {
 	return irq_alloc_matrix(max_bits, alloc_start, alloc_end);
@@ -150,24 +150,24 @@ __unsafe static inline struct irq_matrix *_Static x86_vector_matrix(void)
 }
 
 __unsafe static inline void
-__safec_update_effective_affinity(struct irq_data *irqd, unsigned int cpu)
+__ksc_update_effective_affinity(struct irq_data *irqd, unsigned int cpu)
 {
 	irq_data_update_effective_affinity(irqd, cpumask_of(cpu));
 }
 
 __unsafe static inline void
-__safec_shutdown_vector_irq(unsigned int cpu, unsigned int vec)
+__ksc_shutdown_vector_irq(unsigned int cpu, unsigned int vec)
 {
 	per_cpu(vector_irq, cpu)[vec] = VECTOR_SHUTDOWN;
 }
 
 __unsafe static inline void
-__safec_store_apicd(struct irq_data *irqd, struct apic_chip_data *_Owned apicd)
+__ksc_store_apicd(struct irq_data *irqd, struct apic_chip_data *_Owned apicd)
 {
 	irqd->chip_data = apicd;
 }
 
-static inline void __safec_free_irqd_apicd(struct irq_data *irqd)
+static inline void __ksc_free_irqd_apicd(struct irq_data *irqd)
 {
 	void *__single p;
 
@@ -178,7 +178,7 @@ static inline void __safec_free_irqd_apicd(struct irq_data *irqd)
 	}
 }
 #else
-static __always_inline __noreturn void __safec_bug(void)
+static __always_inline __noreturn void __ksc_bug(void)
 {
 	BUG();
 }
@@ -188,7 +188,7 @@ static inline struct irq_matrix *x86_vector_matrix(void)
 	struct irq_matrix *m = vector_matrix;
 
 	if (!m)
-		__safec_bug();
+		__ksc_bug();
 	return m;
 }
 #endif
@@ -224,7 +224,7 @@ void init_irq_alloc_info(struct irq_alloc_info *info,
 			 const struct cpumask *_Static __safec_nullable mask)
 {
 #ifdef __SAFE_C__
-	__safec_clear_irq_alloc_info(info);
+	__ksc_clear_irq_alloc_info(info);
 #else
 	memset(info, 0, sizeof(*info));
 #endif
@@ -238,7 +238,7 @@ void copy_irq_alloc_info(struct irq_alloc_info *dst,
 		*dst = *src;
 	else
 #ifdef __SAFE_C__
-		__safec_clear_irq_alloc_info(dst);
+		__ksc_clear_irq_alloc_info(dst);
 #else
 		memset(dst, 0, sizeof(*dst));
 #endif
@@ -287,7 +287,7 @@ static struct apic_chip_data *apic_chip_data(struct irq_data *irqd)
 	struct apic_chip_data *__safec_nullable apicd = apic_chip_data_nullable(irqd);
 
 	if (!apicd)
-		__safec_bug();
+		__ksc_bug();
 	return apicd;
 }
 
@@ -310,12 +310,12 @@ __unsafe struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq)
 
 static struct apic_chip_data *_Owned __safec_nullable alloc_apic_chip_data(int node)
 {
-	return __safec_alloc_apic_chip_data(node);
+	return __ksc_alloc_apic_chip_data(node);
 }
 
 static void free_apic_chip_data(struct apic_chip_data *apicd)
 {
-	__safec_free_apic_chip_data(apicd);
+	__ksc_free_apic_chip_data(apicd);
 }
 #else
 struct irq_cfg *__safec_nullable irq_cfg(unsigned int irq)
@@ -352,12 +352,12 @@ static void apic_update_irq_cfg(struct irq_data *irqd, unsigned int vector,
 
 	apicd->hw_irq_cfg.vector = vector;
 #ifdef __SAFE_C__
-	dest_apicid = __safec_calc_dest_apicid(cpu);
+	dest_apicid = __ksc_calc_dest_apicid(cpu);
 	apicd->hw_irq_cfg.dest_apicid = dest_apicid;
 
 	apic_update_vector(cpu, vector, true);
 
-	__safec_update_effective_affinity(irqd, cpu);
+	__ksc_update_effective_affinity(irqd, cpu);
 #else
 	dest_apicid = apic->calc_dest_apicid(cpu);
 	apicd->hw_irq_cfg.dest_apicid = dest_apicid;
@@ -417,7 +417,7 @@ setnew:
 	apicd->cpu = newcpu;
 	desc = irq_data_to_desc(irqd);
 #ifdef __SAFE_C__
-	__safec_set_vector_irq(newcpu, newvec, desc);
+	__ksc_set_vector_irq(newcpu, newvec, desc);
 #else
 	BUG_ON(!IS_ERR_OR_NULL(per_cpu(vector_irq, newcpu)[newvec]));
 	per_cpu(vector_irq, newcpu)[newvec] = desc;
@@ -599,7 +599,7 @@ static void clear_irq_vector(struct irq_data *irqd)
 			   apicd->prev_cpu);
 
 #ifdef __SAFE_C__
-	__safec_shutdown_vector_irq(apicd->cpu, vector);
+	__ksc_shutdown_vector_irq(apicd->cpu, vector);
 #else
 	per_cpu(vector_irq, apicd->cpu)[vector] = VECTOR_SHUTDOWN;
 #endif
@@ -612,7 +612,7 @@ static void clear_irq_vector(struct irq_data *irqd)
 		return;
 
 #ifdef __SAFE_C__
-	__safec_shutdown_vector_irq(apicd->prev_cpu, vector);
+	__ksc_shutdown_vector_irq(apicd->prev_cpu, vector);
 #else
 	per_cpu(vector_irq, apicd->prev_cpu)[vector] = VECTOR_SHUTDOWN;
 #endif
@@ -836,7 +836,7 @@ static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 	for (i = 0; i < nr_irqs; i++) {
 		irqd = irq_domain_get_irq_data(domain, virq + i);
 		if (!irqd)
-			__safec_bug();
+			__ksc_bug();
 		node = irq_data_get_node(irqd);
 		WARN_ON_ONCE(irqd->chip_data);
 		apicd = alloc_apic_chip_data(node);
@@ -848,7 +848,7 @@ static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 		apicd->irq = virq + i;
 		irqd->chip = &lapic_controller;
 #ifdef __SAFE_C__
-		__safec_store_apicd(irqd, apicd);
+		__ksc_store_apicd(irqd, apicd);
 #else
 		irqd->chip_data = apicd;
 #endif
@@ -880,7 +880,7 @@ static int x86_vector_alloc_irqs(struct irq_domain *domain, unsigned int virq,
 		trace_vector_setup(virq + i, false, err);
 		if (err) {
 #ifdef __SAFE_C__
-			__safec_free_irqd_apicd(irqd);
+			__ksc_free_irqd_apicd(irqd);
 #else
 			irqd->chip_data = NULL;
 			free_apic_chip_data(apicd);
@@ -953,10 +953,10 @@ int x86_fwspec_is_ioapic(struct irq_fwspec *fwspec)
 	if (is_fwnode_irqchip(fwnode)) {
 #ifdef __SAFE_C__
 		const char *__null_terminated __safec_nullable fwname =
-			__safec_fwnode_name(fwnode);
+			__ksc_fwnode_name(fwnode);
 
 		return fwname && !strncmp(fwname, "IO-APIC-", 8) &&
-			__safec_simple_strtol(fwname_skip_prefix(fwname, 8), 10) == fwspec->param[0];
+			__ksc_simple_strtol(fwname_skip_prefix(fwname, 8), 10) == fwspec->param[0];
 #else
 		const char *fwname = fwnode_get_name(fwnode);
 
@@ -981,10 +981,10 @@ int x86_fwspec_is_hpet(struct irq_fwspec *fwspec)
 	if (is_fwnode_irqchip(fwnode)) {
 #ifdef __SAFE_C__
 		const char *__null_terminated __safec_nullable fwname =
-			__safec_fwnode_name(fwnode);
+			__ksc_fwnode_name(fwnode);
 
 		return fwname && !strncmp(fwname, "HPET-MSI-", 9) &&
-			__safec_simple_strtol(fwname_skip_prefix(fwname, 9), 10) == fwspec->param[0];
+			__ksc_simple_strtol(fwname_skip_prefix(fwname, 9), 10) == fwspec->param[0];
 #else
 		const char *fwname = fwnode_get_name(fwnode);
 
@@ -1112,29 +1112,29 @@ int __init arch_early_irq_init(void)
 
 	fn = irq_domain_alloc_named_fwnode("VECTOR");
 	if (!fn)
-		__safec_bug();
+		__ksc_bug();
 	dom = irq_domain_create_tree(fn, &x86_vector_domain_ops, NULL);
 	if (!dom)
-		__safec_bug();
+		__ksc_bug();
 	x86_vector_domain = dom;
 	irq_set_default_domain(dom);
 
 	if (unlikely(!alloc_cpumask_var(&vector_searchmask, GFP_KERNEL)))
-		__safec_bug();
+		__ksc_bug();
 
 	/*
 	 * Allocate the vector matrix allocator data structure and limit the
 	 * search area.
 	 */
 #ifdef __SAFE_C__
-	vm = __safec_irq_alloc_matrix(NR_VECTORS, FIRST_EXTERNAL_VECTOR,
+	vm = __ksc_irq_alloc_matrix(NR_VECTORS, FIRST_EXTERNAL_VECTOR,
 				      FIRST_SYSTEM_VECTOR);
 #else
 	vm = irq_alloc_matrix(NR_VECTORS, FIRST_EXTERNAL_VECTOR,
 			      FIRST_SYSTEM_VECTOR);
 #endif
 	if (!vm)
-		__safec_bug();
+		__ksc_bug();
 	vector_matrix = vm;
 
 	return arch_early_ioapic_init();
@@ -1640,7 +1640,7 @@ static void __init print_local_APICs(int maxcpu)
 		smp_call_function_single(cpu, print_local_APIC, NULL, 1);
 	}
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1679,20 +1679,29 @@ static void __init print_PIC(void)
 }
 
 __unsafe static int show_lapic __initdata = 1;
-static __init int setup_show_lapic(char *arg)
+static __init int setup_show_lapic(char *__safec_nullable arg)
 {
 	int num = -1;
 #ifdef __SAFE_C__
-	const char *__null_terminated s = __safec_cstr(arg);
+	const char *__null_terminated s;
 #else
-	const char *s = arg;
+	const char *s;
+#endif
+
+	if (!arg)
+		return 0;
+
+#ifdef __SAFE_C__
+	s = __ksc_cstr(arg);
+#else
+	s = arg;
 #endif
 
 	if (strcmp(s, "all") == 0) {
 		show_lapic = CONFIG_NR_CPUS;
 	} else {
 #ifdef __SAFE_C__
-		__safec_get_option(arg, &num);
+		__ksc_get_option(arg, &num);
 #else
 		get_option(&arg, &num);
 #endif

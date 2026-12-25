@@ -76,13 +76,13 @@ struct safec_timer_sigq {
 };
 
 __unsafe static __always_inline struct sigqueue *__safec_nullable
-__safec_get_timer_sigq(struct safec_timer_sigq *tsq)
+__ksc_get_timer_sigq(struct safec_timer_sigq *tsq)
 {
 	return (struct sigqueue *__safec_nullable)tsq->q;
 }
 
 static __always_inline void
-__safec_set_timer_sigq(struct safec_timer_sigq *tsq,
+__ksc_set_timer_sigq(struct safec_timer_sigq *tsq,
 		       struct sigqueue *__safec_nullable q)
 {
 	__unsafe { tsq->q = q; }
@@ -129,7 +129,7 @@ __unsafe static inline void sig_kmem_cache_free_sigqueue(struct kmem_cache *c, s
 }
 
 __unsafe static __always_inline struct sigqueue *_Owned __safec_nullable
-__safec_alloc_sigqueue(gfp_t gfp)
+__ksc_alloc_sigqueue(gfp_t gfp)
 {
 	if (!sigqueue_cache.cache)
 		return NULL;
@@ -137,14 +137,14 @@ __safec_alloc_sigqueue(gfp_t gfp)
 		(struct kmem_cache *)sigqueue_cache.cache, gfp);
 }
 
-__unsafe static __always_inline void __safec_free_sigqueue(struct sigqueue *q)
+__unsafe static __always_inline void __ksc_free_sigqueue(struct sigqueue *q)
 {
 	if (sigqueue_cache.cache)
 		sig_kmem_cache_free_sigqueue(
 			(struct kmem_cache *)sigqueue_cache.cache, q);
 }
 
-__unsafe static __always_inline void __safec_init_sigqueue_cache(void)
+__unsafe static __always_inline void __ksc_init_sigqueue_cache(void)
 {
 	sigqueue_cache.cache = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT);
 }
@@ -204,11 +204,11 @@ sig_copy_sigaction_from_user(struct sigaction *to, const struct sigaction __user
 #define sig_copy_stack_from_user(to, from) copy_from_user((to), (from), sizeof(stack_t))
 #define sig_copy_sigaction_to_user(to, from) copy_to_user((to), (from), sizeof(struct sigaction))
 #define sig_copy_sigaction_from_user(to, from) copy_from_user((to), (from), sizeof(struct sigaction))
-#define __safec_alloc_sigqueue(gfp) \
+#define __ksc_alloc_sigqueue(gfp) \
 	(sigqueue_cachep ? sig_kmem_cache_alloc_sigqueue(sigqueue_cachep, (gfp)) : NULL)
-#define __safec_free_sigqueue(q) \
+#define __ksc_free_sigqueue(q) \
 	do { if (sigqueue_cachep) sig_kmem_cache_free_sigqueue(sigqueue_cachep, (q)); } while (0)
-#define __safec_init_sigqueue_cache() \
+#define __ksc_init_sigqueue_cache() \
 	(sigqueue_cachep = KMEM_CACHE(sigqueue, SLAB_PANIC | SLAB_ACCOUNT))
 #endif
 
@@ -670,7 +670,7 @@ static struct sigqueue *_Owned __safec_nullable sigqueue_alloc(int sig, struct t
 	if (!ucounts)
 		return NULL;
 
-	q = __safec_alloc_sigqueue(gfp_flags);
+	q = __ksc_alloc_sigqueue(gfp_flags);
 	if (!q) {
 		dec_rlimit_put_ucounts(ucounts, UCOUNT_RLIMIT_SIGPENDING);
 		return NULL;
@@ -692,7 +692,7 @@ static void __sigqueue_free(struct sigqueue *q)
 			q->ucounts = NULL;
 		}
 	}
-	__safec_free_sigqueue(q);
+	__ksc_free_sigqueue(q);
 }
 
 /*
@@ -844,7 +844,7 @@ still_pending:
 		 */
 		if (unlikely((first->flags & SIGQUEUE_PREALLOC) && (info->si_code == SI_TIMER)))
 #ifdef __SAFE_C__
-			__safec_set_timer_sigq(timer_sigq, first);
+			__ksc_set_timer_sigq(timer_sigq, first);
 #else
 			*timer_sigq = first;
 #endif
@@ -903,7 +903,7 @@ __unsafe static inline int sig_dequeue_signal(sigset_t *mask, kernel_siginfo_t *
 again:
 	*type = PIDTYPE_PID;
 #ifdef __SAFE_C__
-	__safec_set_timer_sigq(&timer_sigq, NULL);
+	__ksc_set_timer_sigq(&timer_sigq, NULL);
 #else
 	timer_sigq = NULL;
 #endif
@@ -938,7 +938,7 @@ again:
 	}
 
 #ifdef __SAFE_C__
-	sq = __safec_get_timer_sigq(&timer_sigq);
+	sq = __ksc_get_timer_sigq(&timer_sigq);
 	if (IS_ENABLED(CONFIG_POSIX_TIMERS) && unlikely(sq)) {
 		if (!posixtimer_deliver_signal(info, sq))
 			goto again;
@@ -1675,14 +1675,16 @@ __unsafe static void print_fatal_signal(int signr)
 	preempt_enable();
 }
 
-__unsafe static __always_inline void __safec_setup_print_fatal_signals_impl(char *str)
+__unsafe static __always_inline void __ksc_setup_print_fatal_signals_impl(char *str)
 {
 	get_option (&str, &print_fatal_signals);
 }
 
-static int __init setup_print_fatal_signals(char *str)
+static int __init setup_print_fatal_signals(char *__safec_nullable str)
 {
-	__safec_setup_print_fatal_signals_impl(str);
+	if (!str)
+		return 0;
+	__ksc_setup_print_fatal_signals_impl(str);
 
 	return 1;
 }
@@ -5684,7 +5686,7 @@ void __init signals_init(void)
 {
 	siginfo_buildtime_checks();
 
-	__safec_init_sigqueue_cache();
+	__ksc_init_sigqueue_cache();
 }
 
 #ifdef CONFIG_KGDB_KDB

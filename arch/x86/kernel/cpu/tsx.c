@@ -33,29 +33,29 @@ __unsafe static enum tsx_ctrl_states tsx_ctrl_state __ro_after_init =
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const char *__null_terminated
-__safec_tsx_str(char *str)
+__ksc_tsx_str(char *str)
 {
 	return __unsafe_forge_null_terminated(const char *, str);
 }
 
 static __always_inline enum tsx_ctrl_states
-__safec_get_tsx_state(void)
+__ksc_get_tsx_state(void)
 {
 	__unsafe { return tsx_ctrl_state; }
 }
 
 static __always_inline void
-__safec_set_tsx_state(enum tsx_ctrl_states st)
+__ksc_set_tsx_state(enum tsx_ctrl_states st)
 {
 	__unsafe { tsx_ctrl_state = st; }
 }
 #else
-static __always_inline enum tsx_ctrl_states __safec_get_tsx_state(void)
+static __always_inline enum tsx_ctrl_states __ksc_get_tsx_state(void)
 {
 	return tsx_ctrl_state;
 }
 
-static __always_inline void __safec_set_tsx_state(enum tsx_ctrl_states st)
+static __always_inline void __ksc_set_tsx_state(enum tsx_ctrl_states st)
 {
 	tsx_ctrl_state = st;
 }
@@ -200,7 +200,7 @@ __unsafe static void tsx_dev_mode_disable(void)
 	}
 }
 
-static int __init tsx_parse_cmdline(char *str)
+static int __init tsx_parse_cmdline(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated s;
@@ -212,16 +212,16 @@ static int __init tsx_parse_cmdline(char *str)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	s = __safec_tsx_str(str);
+	s = __ksc_tsx_str(str);
 #endif
 	if (!strcmp(s, "on")) {
-		__safec_set_tsx_state(TSX_CTRL_ENABLE);
+		__ksc_set_tsx_state(TSX_CTRL_ENABLE);
 	} else if (!strcmp(s, "off")) {
-		__safec_set_tsx_state(TSX_CTRL_DISABLE);
+		__ksc_set_tsx_state(TSX_CTRL_DISABLE);
 	} else if (!strcmp(s, "auto")) {
-		__safec_set_tsx_state(TSX_CTRL_AUTO);
+		__ksc_set_tsx_state(TSX_CTRL_AUTO);
 	} else {
-		__safec_set_tsx_state(TSX_CTRL_DISABLE);
+		__ksc_set_tsx_state(TSX_CTRL_DISABLE);
 		pr_err("invalid option, defaulting to off\n");
 	}
 
@@ -229,12 +229,12 @@ static int __init tsx_parse_cmdline(char *str)
 }
 early_param("tsx", tsx_parse_cmdline);
 
-__unsafe static __always_inline void __safec_tsx_force_cap(unsigned int bit)
+__unsafe static __always_inline void __ksc_tsx_force_cap(unsigned int bit)
 {
 	setup_force_cpu_cap(bit);
 }
 
-__unsafe static __always_inline void __safec_tsx_clear_cap(unsigned int bit)
+__unsafe static __always_inline void __ksc_tsx_clear_cap(unsigned int bit)
 {
 	setup_clear_cpu_cap(bit);
 }
@@ -251,10 +251,10 @@ __unsafe void __init tsx_init(void)
 	 * CPUID.RTM and CPUID.HLE bits. Clear them here.
 	 */
 	if (boot_cpu_has(X86_FEATURE_RTM_ALWAYS_ABORT)) {
-		__safec_set_tsx_state(TSX_CTRL_RTM_ALWAYS_ABORT);
+		__ksc_set_tsx_state(TSX_CTRL_RTM_ALWAYS_ABORT);
 		tsx_clear_cpuid();
-		__safec_tsx_clear_cap(X86_FEATURE_RTM);
-		__safec_tsx_clear_cap(X86_FEATURE_HLE);
+		__ksc_tsx_clear_cap(X86_FEATURE_RTM);
+		__ksc_tsx_clear_cap(X86_FEATURE_HLE);
 		return;
 	}
 
@@ -270,16 +270,16 @@ __unsafe void __init tsx_init(void)
 	 * MSR_IA32_TSX_CTRL support.
 	 */
 	if (x86_read_arch_cap_msr() & ARCH_CAP_TSX_CTRL_MSR) {
-		__safec_tsx_force_cap(X86_FEATURE_MSR_TSX_CTRL);
+		__ksc_tsx_force_cap(X86_FEATURE_MSR_TSX_CTRL);
 	} else {
-		__safec_set_tsx_state(TSX_CTRL_NOT_SUPPORTED);
+		__ksc_set_tsx_state(TSX_CTRL_NOT_SUPPORTED);
 		return;
 	}
 
-	st = __safec_get_tsx_state();
+	st = __ksc_get_tsx_state();
 	if (st == TSX_CTRL_AUTO) {
 		st = x86_get_tsx_auto_mode();
-		__safec_set_tsx_state(st);
+		__ksc_set_tsx_state(st);
 	}
 
 	if (st == TSX_CTRL_DISABLE) {
@@ -290,8 +290,8 @@ __unsafe void __init tsx_init(void)
 		 * bits. Clear them here since they are now expected to be not
 		 * set.
 		 */
-		__safec_tsx_clear_cap(X86_FEATURE_RTM);
-		__safec_tsx_clear_cap(X86_FEATURE_HLE);
+		__ksc_tsx_clear_cap(X86_FEATURE_RTM);
+		__ksc_tsx_clear_cap(X86_FEATURE_HLE);
 	} else if (st == TSX_CTRL_ENABLE) {
 
 		/*
@@ -306,14 +306,14 @@ __unsafe void __init tsx_init(void)
 		 * tsx_enable() will change the state of the RTM and HLE CPUID
 		 * bits. Force them here since they are now expected to be set.
 		 */
-		__safec_tsx_force_cap(X86_FEATURE_RTM);
-		__safec_tsx_force_cap(X86_FEATURE_HLE);
+		__ksc_tsx_force_cap(X86_FEATURE_RTM);
+		__ksc_tsx_force_cap(X86_FEATURE_HLE);
 	}
 }
 
 void tsx_ap_init(void)
 {
-	enum tsx_ctrl_states st = __safec_get_tsx_state();
+	enum tsx_ctrl_states st = __ksc_get_tsx_state();
 
 	tsx_dev_mode_disable();
 

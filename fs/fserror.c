@@ -258,7 +258,7 @@ lost:
 }
 EXPORT_SYMBOL_GPL(fserror_report);
 
-__unsafe static __always_inline int __safec_fserror_init(void)
+__unsafe static __always_inline int __ksc_fserror_init(void)
 {
 #ifdef __SAFE_C__
 	return mempool_init(&fserror_events_pool,
@@ -275,6 +275,6 @@ __unsafe static __always_inline int __safec_fserror_init(void)
 
 static int __init fserror_init(void)
 {
-	return __safec_fserror_init();
+	return __ksc_fserror_init();
 }
 fs_initcall(fserror_init);

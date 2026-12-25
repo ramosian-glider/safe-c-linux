@@ -860,7 +860,7 @@ void devpts_pty_kill(struct dentry *dentry)
 	d_make_discardable(dentry);
 }
 
-__unsafe static __always_inline int __safec_init_devpts_fs(void)
+__unsafe static __always_inline int __ksc_init_devpts_fs(void)
 {
 	int err = register_filesystem(&devpts_fs_type);
 	if (!err) {
@@ -871,6 +871,6 @@ __unsafe static __always_inline int __safec_init_devpts_fs(void)
 
 static int __init init_devpts_fs(void)
 {
-	return __safec_init_devpts_fs();
+	return __ksc_init_devpts_fs();
 }
 module_init(init_devpts_fs)

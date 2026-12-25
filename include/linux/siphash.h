@@ -54,13 +54,13 @@ static inline u64 siphash_4u32(const u32 a, const u32 b, const u32 c,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const __le64 *__bidi_indexable
-__safec_siphash_le64_buf(const __le64 *data, size_t bytes)
+__ksc_siphash_le64_buf(const __le64 *data, size_t bytes)
 {
 	return __unsafe_forge_bidi_indexable(const __le64 *, data, bytes);
 }
 
 __unsafe static __always_inline const __le64 *
-__safec_siphash_le64_ptr(const void *data)
+__ksc_siphash_le64_ptr(const void *data)
 {
 	return __unsafe_forge_single(const __le64 *, data);
 }
@@ -79,19 +79,19 @@ static inline u64 ___siphash_aligned(const __le64 *data, size_t len,
 		return siphash_1u64(le64_to_cpu(data[0]), key);
 #ifdef __SAFE_C__
 	if (__builtin_constant_p(len) && len == 16) {
-		const __le64 *__bidi_indexable d = __safec_siphash_le64_buf(data, 16);
+		const __le64 *__bidi_indexable d = __ksc_siphash_le64_buf(data, 16);
 
 		return siphash_2u64(le64_to_cpu(d[0]), le64_to_cpu(d[1]),
 				    key);
 	}
 	if (__builtin_constant_p(len) && len == 24) {
-		const __le64 *__bidi_indexable d = __safec_siphash_le64_buf(data, 24);
+		const __le64 *__bidi_indexable d = __ksc_siphash_le64_buf(data, 24);
 
 		return siphash_3u64(le64_to_cpu(d[0]), le64_to_cpu(d[1]),
 				    le64_to_cpu(d[2]), key);
 	}
 	if (__builtin_constant_p(len) && len == 32) {
-		const __le64 *__bidi_indexable d = __safec_siphash_le64_buf(data, 32);
+		const __le64 *__bidi_indexable d = __ksc_siphash_le64_buf(data, 32);
 
 		return siphash_4u64(le64_to_cpu(d[0]), le64_to_cpu(d[1]),
 				    le64_to_cpu(d[2]), le64_to_cpu(d[3]),
@@ -127,7 +127,7 @@ static inline u64 siphash(const void *data, size_t len,
 	    !IS_ALIGNED((unsigned long)data, SIPHASH_ALIGNMENT))
 		return __siphash_unaligned(data, len, key);
 #ifdef __SAFE_C__
-	return ___siphash_aligned(__safec_siphash_le64_ptr(data), len, key);
+	return ___siphash_aligned(__ksc_siphash_le64_ptr(data), len, key);
 #else
 	return ___siphash_aligned(data, len, key);
 #endif
@@ -152,13 +152,13 @@ u32 hsiphash_4u32(const u32 a, const u32 b, const u32 c, const u32 d,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const __le32 *__bidi_indexable
-__safec_hsiphash_le32_buf(const __le32 *data, size_t bytes)
+__ksc_hsiphash_le32_buf(const __le32 *data, size_t bytes)
 {
 	return __unsafe_forge_bidi_indexable(const __le32 *, data, bytes);
 }
 
 __unsafe static __always_inline const __le32 *
-__safec_hsiphash_le32_ptr(const void *data)
+__ksc_hsiphash_le32_ptr(const void *data)
 {
 	return __unsafe_forge_single(const __le32 *, data);
 }
@@ -171,19 +171,19 @@ static inline u32 ___hsiphash_aligned(const __le32 *data, size_t len,
 		return hsiphash_1u32(le32_to_cpu(data[0]), key);
 #ifdef __SAFE_C__
 	if (__builtin_constant_p(len) && len == 8) {
-		const __le32 *__bidi_indexable d = __safec_hsiphash_le32_buf(data, 8);
+		const __le32 *__bidi_indexable d = __ksc_hsiphash_le32_buf(data, 8);
 
 		return hsiphash_2u32(le32_to_cpu(d[0]), le32_to_cpu(d[1]),
 				     key);
 	}
 	if (__builtin_constant_p(len) && len == 12) {
-		const __le32 *__bidi_indexable d = __safec_hsiphash_le32_buf(data, 12);
+		const __le32 *__bidi_indexable d = __ksc_hsiphash_le32_buf(data, 12);
 
 		return hsiphash_3u32(le32_to_cpu(d[0]), le32_to_cpu(d[1]),
 				     le32_to_cpu(d[2]), key);
 	}
 	if (__builtin_constant_p(len) && len == 16) {
-		const __le32 *__bidi_indexable d = __safec_hsiphash_le32_buf(data, 16);
+		const __le32 *__bidi_indexable d = __ksc_hsiphash_le32_buf(data, 16);
 
 		return hsiphash_4u32(le32_to_cpu(d[0]), le32_to_cpu(d[1]),
 				     le32_to_cpu(d[2]), le32_to_cpu(d[3]),
@@ -219,7 +219,7 @@ static inline u32 hsiphash(const void *data, size_t len,
 	    !IS_ALIGNED((unsigned long)data, HSIPHASH_ALIGNMENT))
 		return __hsiphash_unaligned(data, len, key);
 #ifdef __SAFE_C__
-	return ___hsiphash_aligned(__safec_hsiphash_le32_ptr(data), len, key);
+	return ___hsiphash_aligned(__ksc_hsiphash_le32_ptr(data), len, key);
 #else
 	return ___hsiphash_aligned(data, len, key);
 #endif

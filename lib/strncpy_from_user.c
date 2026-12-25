@@ -21,7 +21,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const char __user *__null_terminated
-__safec_masked_user_read_begin(const char __user *src)
+__ksc_masked_user_read_begin(const char __user *src)
 {
 	const void __user *__single rsrc =
 		__unsafe_forge_single(const void __user *, (unsigned long)src);
@@ -30,20 +30,20 @@ __safec_masked_user_read_begin(const char __user *src)
 }
 
 __unsafe static __always_inline bool
-__safec_user_read_begin(const char __user *src, unsigned long max)
+__ksc_user_read_begin(const char __user *src, unsigned long max)
 {
 	const void __user *__single rsrc =
 		__unsafe_forge_single(const void __user *, (unsigned long)src);
 	return user_read_access_begin(rsrc, max);
 }
 
-static __always_inline void __safec_user_read_end(void)
+static __always_inline void __ksc_user_read_end(void)
 {
 	user_read_access_end();
 }
 
 static __always_inline unsigned long
-__safec_untagged_user_addr(const char __user *src)
+__ksc_untagged_user_addr(const char __user *src)
 {
 	return (unsigned long)untagged_addr(src);
 }
@@ -191,10 +191,10 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 		long retval;
 
 #ifdef __SAFE_C__
-		const char __user *msrc = __safec_masked_user_read_begin(src);
+		const char __user *msrc = __ksc_masked_user_read_begin(src);
 
 		retval = do_strncpy_from_user(dst, msrc, count, count);
-		__safec_user_read_end();
+		__ksc_user_read_end();
 #else
 		src = masked_user_read_access_begin(src);
 		retval = do_strncpy_from_user(dst, src, count, count);
@@ -205,7 +205,7 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 
 	max_addr = TASK_SIZE_MAX;
 #ifdef __SAFE_C__
-	src_addr = __safec_untagged_user_addr(src);
+	src_addr = __ksc_untagged_user_addr(src);
 #else
 	src_addr = (unsigned long)untagged_addr(src);
 #endif
@@ -221,9 +221,9 @@ long strncpy_from_user(char *dst, const char __user *src, long count)
 			max = count;
 
 #ifdef __SAFE_C__
-		if (__safec_user_read_begin(src, max)) {
+		if (__ksc_user_read_begin(src, max)) {
 			retval = do_strncpy_from_user(dst, src, count, max);
-			__safec_user_read_end();
+			__ksc_user_read_end();
 			return retval;
 		}
 #else

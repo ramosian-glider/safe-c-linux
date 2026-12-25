@@ -387,25 +387,25 @@ static inline void bforget(struct buffer_head *bh)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct block_device *
-__safec_bh_sb_bdev(const struct super_block *sb)
+__ksc_bh_sb_bdev(const struct super_block *sb)
 {
 	return sb->s_bdev;
 }
 
 __unsafe static __always_inline struct address_space *
-__safec_bh_bdev_mapping(const struct block_device *bdev)
+__ksc_bh_bdev_mapping(const struct block_device *bdev)
 {
 	return bdev->bd_mapping;
 }
 #else
-#define __safec_bh_sb_bdev(sb) ((sb)->s_bdev)
-#define __safec_bh_bdev_mapping(bdev) ((bdev)->bd_mapping)
+#define __ksc_bh_sb_bdev(sb) ((sb)->s_bdev)
+#define __ksc_bh_bdev_mapping(bdev) ((bdev)->bd_mapping)
 #endif
 
 static inline
 struct buffer_head *sb_bread(struct super_block *sb, sector_t block)
 {
-	return __bread_gfp(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, __GFP_MOVABLE);
+	return __bread_gfp(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize, __GFP_MOVABLE);
 }
 
 /**
@@ -425,7 +425,7 @@ struct buffer_head *sb_bread(struct super_block *sb, sector_t block)
 static inline
 struct buffer_head *sb_bread_unmovable(struct super_block *sb, sector_t block)
 {
-	return __bread_gfp(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, 0);
+	return __bread_gfp(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize, 0);
 }
 
 /**
@@ -442,7 +442,7 @@ struct buffer_head *sb_bread_unmovable(struct super_block *sb, sector_t block)
 static inline
 void sb_breadahead(struct super_block *sb, sector_t block)
 {
-	__breadahead(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
+	__breadahead(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *getblk_unmovable(struct block_device *bdev,
@@ -450,7 +450,7 @@ static inline struct buffer_head *getblk_unmovable(struct block_device *bdev,
 {
 	gfp_t gfp;
 
-	gfp = mapping_gfp_constraint(__safec_bh_bdev_mapping(bdev), ~__GFP_FS);
+	gfp = mapping_gfp_constraint(__ksc_bh_bdev_mapping(bdev), ~__GFP_FS);
 	gfp |= __GFP_NOFAIL;
 
 	return bdev_getblk(bdev, block, size, gfp);
@@ -461,7 +461,7 @@ static inline struct buffer_head *__getblk(struct block_device *bdev,
 {
 	gfp_t gfp;
 
-	gfp = mapping_gfp_constraint(__safec_bh_bdev_mapping(bdev), ~__GFP_FS);
+	gfp = mapping_gfp_constraint(__ksc_bh_bdev_mapping(bdev), ~__GFP_FS);
 	gfp |= __GFP_MOVABLE | __GFP_NOFAIL;
 
 	return bdev_getblk(bdev, block, size, gfp);
@@ -470,25 +470,25 @@ static inline struct buffer_head *__getblk(struct block_device *bdev,
 static inline struct buffer_head *sb_getblk(struct super_block *sb,
 		sector_t block)
 {
-	return __getblk(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
+	return __getblk(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *sb_getblk_gfp(struct super_block *sb,
 		sector_t block, gfp_t gfp)
 {
-	return bdev_getblk(__safec_bh_sb_bdev(sb), block, sb->s_blocksize, gfp);
+	return bdev_getblk(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize, gfp);
 }
 
 static inline struct buffer_head *
 sb_find_get_block(struct super_block *sb, sector_t block)
 {
-	return __find_get_block(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
+	return __find_get_block(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline struct buffer_head *
 sb_find_get_block_nonatomic(struct super_block *sb, sector_t block)
 {
-	return __find_get_block_nonatomic(__safec_bh_sb_bdev(sb), block, sb->s_blocksize);
+	return __find_get_block_nonatomic(__ksc_bh_sb_bdev(sb), block, sb->s_blocksize);
 }
 
 static inline void
@@ -496,7 +496,7 @@ map_bh(struct buffer_head *bh, struct super_block *sb, sector_t block)
 {
 	set_buffer_mapped(bh);
 #ifdef __SAFE_C__
-	__unsafe { bh->b_bdev = __safec_bh_sb_bdev(sb); }
+	__unsafe { bh->b_bdev = __ksc_bh_sb_bdev(sb); }
 #else
 	bh->b_bdev = sb->s_bdev;
 #endif

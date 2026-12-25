@@ -46,13 +46,13 @@ static void show_all_irqs(struct seq_file *p)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_seq_printf_cpu(struct seq_file *p, int cpu)
+__ksc_seq_printf_cpu(struct seq_file *p, int cpu)
 {
 	seq_printf(p, "cpu%d", cpu);
 }
 
 __unsafe static __always_inline void
-__safec_seq_printf_stats(struct seq_file *p, u64 ctxt,
+__ksc_seq_printf_stats(struct seq_file *p, u64 ctxt,
 			 unsigned long long boottime_sec,
 			 unsigned long forks, unsigned int running,
 			 unsigned int iowait)
@@ -141,7 +141,7 @@ static int show_stat(struct seq_file *p, void *v)
 		guest		= cpustat[CPUTIME_GUEST];
 		guest_nice	= cpustat[CPUTIME_GUEST_NICE];
 #ifdef __SAFE_C__
-		__safec_seq_printf_cpu(p, i);
+		__ksc_seq_printf_cpu(p, i);
 #else
 		seq_printf(p, "cpu%d", i);
 #endif
@@ -162,7 +162,7 @@ static int show_stat(struct seq_file *p, void *v)
 	show_all_irqs(p);
 
 #ifdef __SAFE_C__
-	__safec_seq_printf_stats(p, nr_context_switches(),
+	__ksc_seq_printf_stats(p, nr_context_switches(),
 				 (unsigned long long)boottime.tv_sec,
 				 total_forks, nr_running(), nr_iowait());
 #else

@@ -31,7 +31,7 @@ __unsafe static DEFINE_MUTEX(io_range_mutex);
 #endif
 
 __unsafe static int
-__safec_register_io_range_locked(struct logic_pio_hwaddr *new_range)
+__ksc_register_io_range_locked(struct logic_pio_hwaddr *new_range)
 {
 	struct logic_pio_hwaddr *range;
 	resource_size_t start = new_range->hw_start;
@@ -76,7 +76,7 @@ __safec_register_io_range_locked(struct logic_pio_hwaddr *new_range)
 }
 
 __unsafe static struct logic_pio_hwaddr *__safec_nullable
-__safec_find_io_range_by_fwnode(const struct fwnode_handle *fwnode)
+__ksc_find_io_range_by_fwnode(const struct fwnode_handle *fwnode)
 {
 	struct logic_pio_hwaddr *range;
 
@@ -88,7 +88,7 @@ __safec_find_io_range_by_fwnode(const struct fwnode_handle *fwnode)
 }
 
 __unsafe static struct logic_pio_hwaddr *_Unchecked __safec_nullable
-__safec_find_io_range_by_pio(unsigned long pio)
+__ksc_find_io_range_by_pio(unsigned long pio)
 {
 	struct logic_pio_hwaddr *range;
 
@@ -100,7 +100,7 @@ __safec_find_io_range_by_pio(unsigned long pio)
 }
 
 __unsafe static unsigned long
-__safec_find_cpuaddr_rcu(resource_size_t addr)
+__ksc_find_cpuaddr_rcu(resource_size_t addr)
 {
 	struct logic_pio_hwaddr *range;
 
@@ -133,7 +133,7 @@ int logic_pio_register_range(struct logic_pio_hwaddr *new_range)
 		return -EINVAL;
 
 	mutex_lock(&io_range_mutex);
-	ret = __safec_register_io_range_locked(new_range);
+	ret = __ksc_register_io_range_locked(new_range);
 	mutex_unlock(&io_range_mutex);
 	return ret;
 }
@@ -165,7 +165,7 @@ struct logic_pio_hwaddr *find_io_range_by_fwnode(const struct fwnode_handle *fwn
 	struct logic_pio_hwaddr *__safec_nullable found_range;
 
 	rcu_read_lock();
-	found_range = __safec_find_io_range_by_fwnode(fwnode);
+	found_range = __ksc_find_io_range_by_fwnode(fwnode);
 	rcu_read_unlock();
 
 	return found_range;
@@ -178,7 +178,7 @@ find_io_range(unsigned long pio)
 	struct logic_pio_hwaddr *_Unchecked __safec_nullable found_range;
 
 	rcu_read_lock();
-	found_range = __safec_find_io_range_by_pio(pio);
+	found_range = __ksc_find_io_range_by_pio(pio);
 	rcu_read_unlock();
 
 	if (!found_range)
@@ -240,7 +240,7 @@ unsigned long logic_pio_trans_cpuaddr(resource_size_t addr)
 	unsigned long cpuaddr;
 
 	rcu_read_lock();
-	cpuaddr = __safec_find_cpuaddr_rcu(addr);
+	cpuaddr = __ksc_find_cpuaddr_rcu(addr);
 	rcu_read_unlock();
 
 	return cpuaddr;

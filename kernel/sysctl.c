@@ -447,7 +447,7 @@ static int strtoul_lenient(const char *cp, char **endp, unsigned int base,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_strtoul_off(const char *__bidi_indexable tmp, size_t off,
+__ksc_strtoul_off(const char *__bidi_indexable tmp, size_t off,
 		    size_t *parsed_off, unsigned long *val)
 {
 	const char *__null_terminated p_str =
@@ -483,7 +483,7 @@ static int proc_get_long(const char *__bidi_indexable buf, size_t *size,
 	if (!isdigit(tmp[off]))
 		return -EINVAL;
 
-	if (__safec_strtoul_off(tmp, off, &parsed_off, val))
+	if (__ksc_strtoul_off(tmp, off, &parsed_off, val))
 		return -EINVAL;
 
 	len = off + parsed_off;
@@ -566,7 +566,7 @@ static int proc_get_long(char **buf, size_t *size,
  * written.
  */
 __unsafe static __always_inline int
-__safec_fmt_long(char *__bidi_indexable tmp, size_t size,
+__ksc_fmt_long(char *__bidi_indexable tmp, size_t size,
 		 bool neg, unsigned long val)
 {
 	if (neg)
@@ -582,7 +582,7 @@ static char *__bidi_indexable proc_put_long(char *__bidi_indexable buf,
 	int len;
 	char tmp[TMPBUFLEN];
 
-	len = __safec_fmt_long(tmp, sizeof(tmp), neg, val);
+	len = __ksc_fmt_long(tmp, sizeof(tmp), neg, val);
 	if (len > *size)
 		len = *size;
 	if (len)
@@ -1730,7 +1730,7 @@ int proc_dointvec_conv(const struct ctl_table *table, int dir, void *buffer,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long *__bidi_indexable
-__safec_forge_bitmap(unsigned long *__single raw, unsigned long bitmap_len)
+__ksc_forge_bitmap(unsigned long *__single raw, unsigned long bitmap_len)
 {
 	return __unsafe_forge_bidi_indexable(unsigned long *, raw,
 					     BITS_TO_LONGS(bitmap_len) * sizeof(unsigned long));
@@ -1744,7 +1744,7 @@ sysctl_alloc_bitmap(unsigned long bitmap_len)
 
 	if (!raw_tmp)
 		return NULL;
-	return __safec_forge_bitmap(raw_tmp, bitmap_len);
+	return __ksc_forge_bitmap(raw_tmp, bitmap_len);
 }
 
 __unsafe static __always_inline void
@@ -1777,7 +1777,7 @@ int proc_do_large_bitmap(const struct ctl_table *table, int dir,
 		*lenp = 0;
 		return 0;
 	}
-	bitmap = __safec_forge_bitmap(bitmap_raw, bitmap_len);
+	bitmap = __ksc_forge_bitmap(bitmap_raw, bitmap_len);
 #else
 	if (!bitmap || !bitmap_len || !left || (*ppos && SYSCTL_KERN_TO_USER(dir))) {
 		*lenp = 0;

@@ -121,7 +121,7 @@ int generic_ptrace_pokedata(struct task_struct *tsk, unsigned long addr,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct task_struct *__safec_nullable
-__safec_ptrace_parent(struct task_struct *task)
+__ksc_ptrace_parent(struct task_struct *task)
 {
 	return rcu_dereference(task->parent);
 }
@@ -129,7 +129,7 @@ __safec_ptrace_parent(struct task_struct *task)
 static inline struct task_struct *__safec_nullable ptrace_parent(struct task_struct *task)
 {
 	if (unlikely(task->ptrace))
-		return __safec_ptrace_parent(task);
+		return __ksc_ptrace_parent(task);
 	return (struct task_struct *__safec_nullable)0;
 }
 #else
@@ -193,7 +193,7 @@ static inline void ptrace_event(int event, unsigned long message)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_ptrace_event_pid_msg(struct pid *pid)
+__ksc_ptrace_event_pid_msg(struct pid *pid)
 {
 	unsigned long message = 0;
 	struct pid_namespace *ns;
@@ -216,7 +216,7 @@ static inline void ptrace_event_pid(int event, struct pid *pid)
 	 * the ptracer will get a bogus pid from PTRACE_GETEVENTMSG.
 	 */
 #ifdef __SAFE_C__
-	unsigned long message = __safec_ptrace_event_pid_msg(pid);
+	unsigned long message = __ksc_ptrace_event_pid_msg(pid);
 #else
 	unsigned long message = 0;
 	struct pid_namespace *ns;
@@ -233,7 +233,7 @@ static inline void ptrace_event_pid(int event, struct pid *pid)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_ptrace_link_current(struct task_struct *child, bool ptrace)
+__ksc_ptrace_link_current(struct task_struct *child, bool ptrace)
 {
 	if (unlikely(ptrace) && current->ptrace) {
 		child->ptrace = current->ptrace;
@@ -245,7 +245,7 @@ __safec_ptrace_link_current(struct task_struct *child, bool ptrace)
 }
 
 __unsafe static __always_inline void
-__safec_ptrace_bug_on(bool cond)
+__ksc_ptrace_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
@@ -270,7 +270,7 @@ static inline void ptrace_init_task(struct task_struct *child, bool ptrace)
 #ifdef __SAFE_C__
 	__unsafe { child->parent = child->real_parent; }
 
-	if (__safec_ptrace_link_current(child, ptrace)) {
+	if (__ksc_ptrace_link_current(child, ptrace)) {
 		if (child->ptrace & PT_SEIZED)
 			task_set_jobctl_pending(child, JOBCTL_TRAP_STOP);
 		else
@@ -302,9 +302,9 @@ static inline void ptrace_init_task(struct task_struct *child, bool ptrace)
 static inline void ptrace_release_task(struct task_struct *task)
 {
 #ifdef __SAFE_C__
-	__safec_ptrace_bug_on(!list_empty(&task->ptraced));
+	__ksc_ptrace_bug_on(!list_empty(&task->ptraced));
 	ptrace_unlink(task);
-	__safec_ptrace_bug_on(!list_empty(&task->ptrace_entry));
+	__ksc_ptrace_bug_on(!list_empty(&task->ptrace_entry));
 #else
 	BUG_ON(!list_empty(&task->ptraced));
 	ptrace_unlink(task);

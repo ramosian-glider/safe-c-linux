@@ -329,7 +329,7 @@ static void serial8250_remove_port(struct platform_device *dev, int i)
 }
 
 __unsafe static __always_inline void
-__safec_serial8250_suspend_one(struct platform_device *dev, int i)
+__ksc_serial8250_suspend_one(struct platform_device *dev, int i)
 {
 	struct uart_8250_port *up = serial8250_get_port(i);
 
@@ -339,7 +339,7 @@ __safec_serial8250_suspend_one(struct platform_device *dev, int i)
 
 static void serial8250_suspend_one(struct platform_device *dev, int i)
 {
-	__safec_serial8250_suspend_one(dev, i);
+	__ksc_serial8250_suspend_one(dev, i);
 }
 
 static void serial8250_resume_one(struct platform_device *dev, int i)
@@ -418,7 +418,7 @@ __unsafe static void serial8250_unregister_isa_driver(void)
 }
 
 __unsafe static __always_inline void
-__safec_serial8250_register_isa_ports(void)
+__ksc_serial8250_register_isa_ports(void)
 {
 	serial8250_register_ports(&serial8250_reg, &serial8250_isa.devs->dev);
 }
@@ -464,7 +464,7 @@ static int __init serial8250_init(void)
 	if (ret)
 		goto put_dev;
 
-	__safec_serial8250_register_isa_ports();
+	__ksc_serial8250_register_isa_ports();
 
 	ret = serial8250_register_isa_driver();
 	if (ret == 0)

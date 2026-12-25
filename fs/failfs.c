@@ -18,7 +18,7 @@ void failfs_get_root(struct path *path)
 }
 
 __unsafe static __always_inline bool
-__safec_failfs_mnt(const struct vfsmount *mnt)
+__ksc_failfs_mnt(const struct vfsmount *mnt)
 {
 	struct vfsmount *__safec_nullable root_mnt = failfs_root_path.mnt;
 
@@ -27,7 +27,7 @@ __safec_failfs_mnt(const struct vfsmount *mnt)
 
 bool failfs_mnt(const struct vfsmount *mnt)
 {
-	return __safec_failfs_mnt(mnt);
+	return __ksc_failfs_mnt(mnt);
 }
 
 static int failfs_permission(const struct mnt_idmap *idmap, struct inode *inode,
@@ -91,7 +91,7 @@ static const struct super_operations failfs_super_operations = {
 };
 
 __unsafe static __always_inline void
-__safec_failfs_setup_sb(struct super_block *s)
+__ksc_failfs_setup_sb(struct super_block *s)
 {
 	s->s_op			= &failfs_super_operations;
 	s->s_export_op		= NULL;
@@ -99,7 +99,7 @@ __safec_failfs_setup_sb(struct super_block *s)
 }
 
 __unsafe static __always_inline int
-__safec_failfs_setup_root_inode(struct super_block *s)
+__ksc_failfs_setup_root_inode(struct super_block *s)
 {
 	struct inode *inode = new_inode(s);
 
@@ -130,11 +130,11 @@ static int failfs_fill_super(struct super_block *s, struct fs_context *fc)
 	s->s_blocksize		= PAGE_SIZE;
 	s->s_blocksize_bits	= PAGE_SHIFT;
 	s->s_magic		= FAIL_FS_MAGIC;
-	__safec_failfs_setup_sb(s);
+	__ksc_failfs_setup_sb(s);
 	s->s_time_gran		= 1;
 	s->s_d_flags		= 0;
 
-	return __safec_failfs_setup_root_inode(s);
+	return __ksc_failfs_setup_root_inode(s);
 }
 
 static int failfs_get_tree(struct fs_context *fc)
@@ -156,7 +156,7 @@ static int failfs_init_fs_context(struct fs_context *fc)
 }
 
 __unsafe static __always_inline void
-__safec_set_current_fs_pwd(const struct path *path)
+__ksc_set_current_fs_pwd(const struct path *path)
 {
 	set_fs_pwd(current->fs, path);
 }
@@ -166,7 +166,7 @@ int failfs_current_chdir(void)
 	struct path path;
 
 	failfs_get_root(&path);
-	__safec_set_current_fs_pwd(&path);
+	__ksc_set_current_fs_pwd(&path);
 	path_put(&path);
 	return 0;
 }
@@ -177,7 +177,7 @@ __unsafe static struct file_system_type failfs_fs_type = {
 	.kill_sb		= kill_anon_super,
 };
 
-__unsafe static __always_inline void __safec_failfs_mount_init(void)
+__unsafe static __always_inline void __ksc_failfs_mount_init(void)
 {
 	struct vfsmount *mnt;
 
@@ -192,5 +192,5 @@ __unsafe static __always_inline void __safec_failfs_mount_init(void)
 
 void __init failfs_init(void)
 {
-	__safec_failfs_mount_init();
+	__ksc_failfs_mount_init();
 }

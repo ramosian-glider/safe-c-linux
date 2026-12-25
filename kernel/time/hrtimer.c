@@ -682,7 +682,7 @@ hrtimer_bases_first(struct hrtimer_cpu_base *cpu_base, unsigned int active,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline ktime_t
-__safec_pick_next_event(struct hrtimer_cpu_base *cpu_base, unsigned int active_mask)
+__ksc_pick_next_event(struct hrtimer_cpu_base *cpu_base, unsigned int active_mask)
 {
 	struct hrtimer *__single __safec_nullable next_timer = NULL;
 	ktime_t expires_next = KTIME_MAX;
@@ -711,7 +711,7 @@ static ktime_t __hrtimer_get_next_event(struct hrtimer_cpu_base *cpu_base, unsig
 	ktime_t expires_next;
 
 	lockdep_assert_held(&cpu_base->lock);
-	expires_next = __safec_pick_next_event(cpu_base, active_mask);
+	expires_next = __ksc_pick_next_event(cpu_base, active_mask);
 	return max(expires_next, 0);
 #else
 	struct hrtimer *__single __safec_nullable next_timer = NULL;
@@ -903,7 +903,7 @@ static inline void hrtimer_switch_to_hres(void) { }
  * #ifdeffery.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_retrigger_next_event(void)
+__unsafe static __always_inline void __ksc_retrigger_next_event(void)
 {
 	struct hrtimer_cpu_base *base = this_cpu_ptr(&hrtimer_bases);
 
@@ -917,7 +917,7 @@ __unsafe static __always_inline void __safec_retrigger_next_event(void)
 }
 
 __unsafe static __always_inline void
-__safec_hrtimer_reprogram_on_cpu(struct hrtimer *timer,
+__ksc_hrtimer_reprogram_on_cpu(struct hrtimer *timer,
 				 ktime_t expires, bool reprogram)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
@@ -957,7 +957,7 @@ __safec_hrtimer_reprogram_on_cpu(struct hrtimer *timer,
 static void retrigger_next_event(void *__safec_nullable arg)
 {
 #ifdef __SAFE_C__
-	__safec_retrigger_next_event();
+	__ksc_retrigger_next_event();
 #else
 	struct hrtimer_cpu_base *base = this_cpu_ptr(&hrtimer_bases);
 
@@ -1001,7 +1001,7 @@ static void hrtimer_reprogram(struct hrtimer *timer, bool reprogram)
 
 	WARN_ON_ONCE(expires < 0);
 
-	__safec_hrtimer_reprogram_on_cpu(timer, expires, reprogram);
+	__ksc_hrtimer_reprogram_on_cpu(timer, expires, reprogram);
 #else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	struct hrtimer_clock_base *base = timer->base;
@@ -1135,7 +1135,7 @@ static bool update_needs_ipi(struct hrtimer_cpu_base *cpu_base, unsigned int act
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_check_cpu_ipi(int cpu, u64 bases, struct cpumask *mask)
+__ksc_check_cpu_ipi(int cpu, u64 bases, struct cpumask *mask)
 {
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 	unsigned long flags;
@@ -1147,7 +1147,7 @@ __safec_check_cpu_ipi(int cpu, u64 bases, struct cpumask *mask)
 }
 
 __unsafe static __always_inline void
-__safec_smp_call_many(struct cpumask *mask)
+__ksc_smp_call_many(struct cpumask *mask)
 {
 	preempt_disable();
 	smp_call_function_many(mask, retrigger_next_event, NULL, 1);
@@ -1179,8 +1179,8 @@ void clock_was_set(unsigned int bases)
 		int cpu;
 
 		for_each_online_cpu(cpu)
-			__safec_check_cpu_ipi(cpu, bases, mask);
-		__safec_smp_call_many(mask);
+			__ksc_check_cpu_ipi(cpu, bases, mask);
+		__ksc_smp_call_many(mask);
 	}
 	cpus_read_unlock();
 #else
@@ -1324,7 +1324,7 @@ u64 hrtimer_forward(struct hrtimer *timer, ktime_t now, ktime_t interval)
 EXPORT_SYMBOL_GPL(hrtimer_forward);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_set_base_active_bit(struct hrtimer_clock_base *base)
+__unsafe static __always_inline void __ksc_set_base_active_bit(struct hrtimer_clock_base *base)
 {
 	base->cpu_base->active_bases |= 1 << base->index;
 }
@@ -1348,7 +1348,7 @@ static bool enqueue_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *ba
 	__unsafe {
 		WARN_ON_ONCE(!base->cpu_base->online);
 	}
-	__safec_set_base_active_bit(base);
+	__ksc_set_base_active_bit(base);
 #else
 	WARN_ON_ONCE(!base->cpu_base->online);
 
@@ -1382,7 +1382,7 @@ static inline void base_update_next_timer(struct hrtimer_clock_base *base)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_remove_hrtimer_finish(struct hrtimer *timer, struct hrtimer_clock_base *base,
+__ksc_remove_hrtimer_finish(struct hrtimer *timer, struct hrtimer_clock_base *base,
 			      bool newstate)
 {
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
@@ -1407,7 +1407,7 @@ __safec_remove_hrtimer_finish(struct hrtimer *timer, struct hrtimer_clock_base *
 }
 
 __unsafe static __always_inline void
-__safec_remove_hrtimer_reprogram(struct hrtimer *timer, struct hrtimer_clock_base *base,
+__ksc_remove_hrtimer_reprogram(struct hrtimer *timer, struct hrtimer_clock_base *base,
 				 bool newstate, bool reprogram)
 {
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
@@ -1445,9 +1445,9 @@ static void __remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *b
 {
 #ifdef __SAFE_C__
 	if (!reprogram)
-		__safec_remove_hrtimer_finish(timer, base, newstate);
+		__ksc_remove_hrtimer_finish(timer, base, newstate);
 	else
-		__safec_remove_hrtimer_reprogram(timer, base, newstate, reprogram);
+		__ksc_remove_hrtimer_reprogram(timer, base, newstate, reprogram);
 #else
 	struct hrtimer_cpu_base *cpu_base = base->cpu_base;
 	bool was_first;
@@ -1492,7 +1492,7 @@ static void __remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_base *b
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_is_local_base(const struct hrtimer_clock_base *base)
+__ksc_is_local_base(const struct hrtimer_clock_base *base)
 {
 	return base->cpu_base == this_cpu_ptr(&hrtimer_bases);
 }
@@ -1517,7 +1517,7 @@ static inline bool remove_hrtimer(struct hrtimer *timer, struct hrtimer_clock_ba
 		 * rare case and less expensive than a smp call.
 		 */
 #ifdef __SAFE_C__
-		reprogram = __safec_is_local_base(base);
+		reprogram = __ksc_is_local_base(base);
 #else
 		reprogram = base->cpu_base == this_cpu_ptr(&hrtimer_bases);
 #endif
@@ -1590,7 +1590,7 @@ remove_and_enqueue_same_base(struct hrtimer *timer, struct hrtimer_clock_base *b
 
 	debug_activate(timer, mode, timer->is_queued);
 #ifdef __SAFE_C__
-	__safec_set_base_active_bit(base);
+	__ksc_set_base_active_bit(base);
 #else
 	base->cpu_base->active_bases |= 1 << base->index;
 #endif
@@ -1711,7 +1711,7 @@ enum {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
+__ksc_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delta_ns,
 		       const enum hrtimer_mode mode, struct hrtimer_clock_base *base)
 {
 	struct hrtimer_cpu_base *this_cpu_base = this_cpu_ptr(&hrtimer_bases);
@@ -1771,7 +1771,7 @@ static int __hrtimer_start_range_ns(struct hrtimer *timer, ktime_t tim, u64 delt
 				    const enum hrtimer_mode mode, struct hrtimer_clock_base *base)
 {
 #ifdef __SAFE_C__
-	return __safec_start_range_ns(timer, tim, delta_ns, mode, base);
+	return __ksc_start_range_ns(timer, tim, delta_ns, mode, base);
 #else
 	struct hrtimer_cpu_base *this_cpu_base = this_cpu_ptr(&hrtimer_bases);
 	bool is_pinned, first, was_first, keep_base = false;
@@ -2358,7 +2358,7 @@ static ktime_t __hrtimer_cb_get_time(clockid_t clock_id)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_setup_timer_base(struct hrtimer *timer, int base)
+__ksc_setup_timer_base(struct hrtimer *timer, int base)
 {
 	struct hrtimer_cpu_base *cpu_base = raw_cpu_ptr(&hrtimer_bases);
 
@@ -2366,7 +2366,7 @@ __safec_setup_timer_base(struct hrtimer *timer, int base)
 }
 
 __unsafe static __always_inline void
-__safec_zero_hrtimer(struct hrtimer *timer)
+__ksc_zero_hrtimer(struct hrtimer *timer)
 {
 	memset(__unsafe_forge_bidi_indexable(void *, timer, sizeof(struct hrtimer)), 0,
 	       sizeof(struct hrtimer));
@@ -2407,7 +2407,7 @@ static void __hrtimer_setup(struct hrtimer *timer, enum hrtimer_restart (*fn)(st
 		softtimer = true;
 
 #ifdef __SAFE_C__
-	__safec_zero_hrtimer(timer);
+	__ksc_zero_hrtimer(timer);
 #else
 	memset(timer, 0, sizeof(struct hrtimer));
 
@@ -2428,7 +2428,7 @@ static void __hrtimer_setup(struct hrtimer *timer, enum hrtimer_restart (*fn)(st
 	timer->is_hard = !!(mode & HRTIMER_MODE_HARD);
 	timer->is_lazy = !!(mode & HRTIMER_MODE_LAZY_REARM);
 #ifdef __SAFE_C__
-	__safec_setup_timer_base(timer, base);
+	__ksc_setup_timer_base(timer, base);
 #else
 	timer->base = &cpu_base->clock_base[base];
 #endif
@@ -2493,7 +2493,7 @@ EXPORT_SYMBOL_GPL(hrtimer_setup_on_stack);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_hrtimer_active(const struct hrtimer *timer)
+__ksc_hrtimer_active(const struct hrtimer *timer)
 {
 	struct hrtimer_clock_base *base;
 	unsigned int seq;
@@ -2514,7 +2514,7 @@ __safec_hrtimer_active(const struct hrtimer *timer)
 bool hrtimer_active(const struct hrtimer *timer)
 {
 #ifdef __SAFE_C__
-	return __safec_hrtimer_active(timer);
+	return __ksc_hrtimer_active(timer);
 #else
 	struct hrtimer_clock_base *base;
 	unsigned int seq;
@@ -2552,7 +2552,7 @@ EXPORT_SYMBOL_GPL(hrtimer_active);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_base_set_running(struct hrtimer_clock_base *base,
+__ksc_base_set_running(struct hrtimer_clock_base *base,
 			 struct hrtimer *__safec_nullable timer)
 {
 	WRITE_ONCE(base->running, timer);
@@ -2571,7 +2571,7 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_cloc
 
 	debug_hrtimer_deactivate(timer);
 #ifdef __SAFE_C__
-	__safec_base_set_running(base, timer);
+	__ksc_base_set_running(base, timer);
 #else
 	WRITE_ONCE(base->running, timer);
 #endif
@@ -2634,7 +2634,7 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_cloc
 
 	WARN_ON_ONCE(base->running != timer);
 #ifdef __SAFE_C__
-	__safec_base_set_running(base, NULL);
+	__ksc_base_set_running(base, NULL);
 #else
 	WRITE_ONCE(base->running, NULL);
 #endif
@@ -2642,7 +2642,7 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base, struct hrtimer_cloc
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_run_queues_active(struct hrtimer_cpu_base *cpu_base, ktime_t now,
+__ksc_run_queues_active(struct hrtimer_cpu_base *cpu_base, ktime_t now,
 			  unsigned long flags, unsigned int active_mask)
 {
 	unsigned int active = cpu_base->active_bases & active_mask;
@@ -2668,7 +2668,7 @@ static void __hrtimer_run_queues(struct hrtimer_cpu_base *cpu_base, ktime_t now,
 				 unsigned long flags, unsigned int active_mask)
 {
 #ifdef __SAFE_C__
-	__safec_run_queues_active(cpu_base, now, flags, active_mask);
+	__ksc_run_queues_active(cpu_base, now, flags, active_mask);
 #else
 	unsigned int active = cpu_base->active_bases & active_mask;
 	struct hrtimer_clock_base *base;
@@ -2702,7 +2702,7 @@ static void __hrtimer_run_queues(struct hrtimer_cpu_base *cpu_base, ktime_t now,
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_hrtimer_run_softirq(void)
+__unsafe static __always_inline void __ksc_hrtimer_run_softirq(void)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
@@ -2725,7 +2725,7 @@ __unsafe static __always_inline void __safec_hrtimer_run_softirq(void)
 static __latent_entropy void hrtimer_run_softirq(void)
 {
 #ifdef __SAFE_C__
-	__safec_hrtimer_run_softirq();
+	__ksc_hrtimer_run_softirq();
 #else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
@@ -2872,7 +2872,7 @@ retry:
 #endif /* !CONFIG_HIGH_RES_TIMERS */
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_hrtimer_run_queues(void)
+__unsafe static __always_inline void __ksc_hrtimer_run_queues(void)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
@@ -2906,7 +2906,7 @@ __unsafe static __always_inline void __safec_hrtimer_run_queues(void)
 void hrtimer_run_queues(void)
 {
 #ifdef __SAFE_C__
-	__safec_hrtimer_run_queues();
+	__ksc_hrtimer_run_queues();
 #else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 	unsigned long flags;
@@ -2945,7 +2945,7 @@ void hrtimer_run_queues(void)
  * Sleep related functions:
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_sleeper_wakeup(struct hrtimer *timer)
+__unsafe static __always_inline void __ksc_sleeper_wakeup(struct hrtimer *timer)
 {
 	struct hrtimer_sleeper *t = container_of(timer, struct hrtimer_sleeper, timer);
 	struct task_struct *task = hrtimer_sleeper_task_get(t);
@@ -2959,7 +2959,7 @@ __unsafe static __always_inline void __safec_sleeper_wakeup(struct hrtimer *time
 static enum hrtimer_restart hrtimer_wakeup(struct hrtimer *timer)
 {
 #ifdef __SAFE_C__
-	__safec_sleeper_wakeup(timer);
+	__ksc_sleeper_wakeup(timer);
 #else
 	struct hrtimer_sleeper *t = container_of(timer, struct hrtimer_sleeper, timer);
 	struct task_struct *task = hrtimer_sleeper_task_get(t);
@@ -2973,23 +2973,23 @@ static enum hrtimer_restart hrtimer_wakeup(struct hrtimer *timer)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_set_current_state_val(unsigned int state)
+__unsafe static __always_inline void __ksc_set_current_state_val(unsigned int state)
 {
 	__set_current_state(state);
 }
 
-__unsafe static __always_inline void __safec_set_current_state_smp(unsigned int state)
+__unsafe static __always_inline void __ksc_set_current_state_smp(unsigned int state)
 {
 	set_current_state(state);
 }
 
-__unsafe static __always_inline void __safec_sleeper_set_current(struct hrtimer_sleeper *sl)
+__unsafe static __always_inline void __ksc_sleeper_set_current(struct hrtimer_sleeper *sl)
 {
 	hrtimer_sleeper_task_set(sl, current);
 }
 
 __unsafe static __always_inline int
-__safec_nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
+__ksc_nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
 {
 	switch (restart->nanosleep.type) {
 #ifdef CONFIG_COMPAT_32BIT_TIME
@@ -3008,23 +3008,23 @@ __safec_nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
 	return -ERESTART_RESTARTBLOCK;
 }
 
-__unsafe static __always_inline u64 __safec_current_timer_slack(void)
+__unsafe static __always_inline u64 __ksc_current_timer_slack(void)
 {
 	return current->timer_slack_ns;
 }
 
-__unsafe static __always_inline bool __safec_signal_pending_current(void)
+__unsafe static __always_inline bool __ksc_signal_pending_current(void)
 {
 	return signal_pending(current);
 }
 
-__unsafe static __always_inline enum timespec_type __safec_current_restart_type(void)
+__unsafe static __always_inline enum timespec_type __ksc_current_restart_type(void)
 {
 	return current->restart_block.nanosleep.type;
 }
 
 __unsafe static __always_inline int
-__safec_current_nanosleep_copyout(struct timespec64 *rmt)
+__ksc_current_nanosleep_copyout(struct timespec64 *rmt)
 {
 	return nanosleep_copyout(&current->restart_block, rmt);
 }
@@ -3054,7 +3054,7 @@ void hrtimer_sleeper_start_expires(struct hrtimer_sleeper *sl, enum hrtimer_mode
 	if (!hrtimer_start_expires_user(&sl->timer, mode)) {
 		hrtimer_sleeper_task_set(sl, 0);
 #ifdef __SAFE_C__
-		__safec_set_current_state_val(TASK_RUNNING);
+		__ksc_set_current_state_val(TASK_RUNNING);
 #else
 		__set_current_state(TASK_RUNNING);
 #endif
@@ -3091,7 +3091,7 @@ static void __hrtimer_setup_sleeper(struct hrtimer_sleeper *sl, clockid_t clock_
 
 	__hrtimer_setup(&sl->timer, hrtimer_wakeup, clock_id, mode);
 #ifdef __SAFE_C__
-	__safec_sleeper_set_current(sl);
+	__ksc_sleeper_set_current(sl);
 #else
 	hrtimer_sleeper_task_set(sl, current);
 #endif
@@ -3114,7 +3114,7 @@ EXPORT_SYMBOL_GPL(hrtimer_setup_sleeper_on_stack);
 int nanosleep_copyout(struct restart_block *restart, struct timespec64 *ts)
 {
 #ifdef __SAFE_C__
-	return __safec_nanosleep_copyout(restart, ts);
+	return __ksc_nanosleep_copyout(restart, ts);
 #else
 	switch(restart->nanosleep.type) {
 #ifdef CONFIG_COMPAT_32BIT_TIME
@@ -3142,7 +3142,7 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 
 	do {
 #ifdef __SAFE_C__
-		__safec_set_current_state_smp(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
+		__ksc_set_current_state_smp(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
 #else
 		set_current_state(TASK_INTERRUPTIBLE|TASK_FREEZABLE);
 #endif
@@ -3155,9 +3155,9 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 		mode = HRTIMER_MODE_ABS;
 
 #ifdef __SAFE_C__
-	} while (hrtimer_sleeper_task_get(t) && !__safec_signal_pending_current());
+	} while (hrtimer_sleeper_task_get(t) && !__ksc_signal_pending_current());
 
-	__safec_set_current_state_val(TASK_RUNNING);
+	__ksc_set_current_state_val(TASK_RUNNING);
 #else
 	} while (hrtimer_sleeper_task_get(t) && !signal_pending(current));
 
@@ -3169,7 +3169,7 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 
 #ifdef __SAFE_C__
 	{
-		enum timespec_type rtype = __safec_current_restart_type();
+		enum timespec_type rtype = __ksc_current_restart_type();
 
 		if (rtype != TT_NONE) {
 			ktime_t rem = hrtimer_expires_remaining(&t->timer);
@@ -3179,7 +3179,7 @@ static int __sched do_nanosleep(struct hrtimer_sleeper *t, enum hrtimer_mode mod
 				return 0;
 			rmt = ktime_to_timespec64(rem);
 
-			return __safec_current_nanosleep_copyout(&rmt);
+			return __ksc_current_nanosleep_copyout(&rmt);
 		}
 	}
 #else
@@ -3214,7 +3214,7 @@ static long __sched hrtimer_nanosleep_restart(struct restart_block *restart)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_set_nanosleep_restart(struct hrtimer *timer)
+__ksc_set_nanosleep_restart(struct hrtimer *timer)
 {
 	struct restart_block *restart = &current->restart_block;
 
@@ -3234,7 +3234,7 @@ long hrtimer_nanosleep(ktime_t rqtp, const enum hrtimer_mode mode, const clockid
 
 	hrtimer_setup_sleeper_on_stack(&t, clockid, mode);
 #ifdef __SAFE_C__
-	hrtimer_set_expires_range_ns(&t.timer, rqtp, __safec_current_timer_slack());
+	hrtimer_set_expires_range_ns(&t.timer, rqtp, __ksc_current_timer_slack());
 #else
 	hrtimer_set_expires_range_ns(&t.timer, rqtp, current->timer_slack_ns);
 #endif
@@ -3249,7 +3249,7 @@ long hrtimer_nanosleep(ktime_t rqtp, const enum hrtimer_mode mode, const clockid
 	}
 
 #ifdef __SAFE_C__
-	__safec_set_nanosleep_restart(&t.timer);
+	__ksc_set_nanosleep_restart(&t.timer);
 #else
 	restart = &current->restart_block;
 	restart->nanosleep.clockid = t.timer.base->clockid;
@@ -3265,7 +3265,7 @@ out:
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_setup_nanosleep_native(struct __kernel_timespec __user *__safec_nullable rmtp)
+__ksc_setup_nanosleep_native(struct __kernel_timespec __user *__safec_nullable rmtp)
 {
 	current->restart_block.fn = do_no_restart_syscall;
 	current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
@@ -3285,7 +3285,7 @@ SYSCALL_DEFINE2(nanosleep, struct __kernel_timespec __user *, rqtp,
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__safec_setup_nanosleep_native(rmtp);
+	__ksc_setup_nanosleep_native(rmtp);
 #else
 	current->restart_block.fn = do_no_restart_syscall;
 	current->restart_block.nanosleep.type = rmtp ? TT_NATIVE : TT_NONE;
@@ -3300,7 +3300,7 @@ SYSCALL_DEFINE2(nanosleep, struct __kernel_timespec __user *, rqtp,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_setup_nanosleep_compat(struct old_timespec32 __user *__safec_nullable rmtp)
+__ksc_setup_nanosleep_compat(struct old_timespec32 __user *__safec_nullable rmtp)
 {
 	current->restart_block.fn = do_no_restart_syscall;
 	current->restart_block.nanosleep.type = rmtp ? TT_COMPAT : TT_NONE;
@@ -3320,7 +3320,7 @@ SYSCALL_DEFINE2(nanosleep_time32, struct old_timespec32 __user *, rqtp,
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	__safec_setup_nanosleep_compat(rmtp);
+	__ksc_setup_nanosleep_compat(rmtp);
 #else
 	current->restart_block.fn = do_no_restart_syscall;
 	current->restart_block.nanosleep.type = rmtp ? TT_COMPAT : TT_NONE;
@@ -3331,7 +3331,7 @@ SYSCALL_DEFINE2(nanosleep_time32, struct old_timespec32 __user *, rqtp,
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_prepare_cpu(unsigned int cpu)
+__unsafe static __always_inline int __ksc_prepare_cpu(unsigned int cpu)
 {
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 
@@ -3348,7 +3348,7 @@ __unsafe static __always_inline int __safec_prepare_cpu(unsigned int cpu)
 	return 0;
 }
 
-__unsafe static __always_inline int __safec_cpu_starting(void)
+__unsafe static __always_inline int __ksc_cpu_starting(void)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 
@@ -3371,7 +3371,7 @@ __unsafe static __always_inline int __safec_cpu_starting(void)
 int hrtimers_prepare_cpu(unsigned int cpu)
 {
 #ifdef __SAFE_C__
-	return __safec_prepare_cpu(cpu);
+	return __ksc_prepare_cpu(cpu);
 #else
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 
@@ -3392,7 +3392,7 @@ int hrtimers_prepare_cpu(unsigned int cpu)
 int hrtimers_cpu_starting(unsigned int cpu)
 {
 #ifdef __SAFE_C__
-	return __safec_cpu_starting();
+	return __ksc_cpu_starting();
 #else
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
 

@@ -435,7 +435,7 @@ static inline void folio_migrate_lru_refs(struct folio *new, const struct folio 
 
 #ifdef __SAFE_C__
 static __always_inline struct list_head *
-__safec_folio_lru(struct folio *folio)
+__ksc_folio_lru(struct folio *folio)
 {
 	struct list_head *folio_lru;
 
@@ -458,7 +458,7 @@ void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
 			folio_nr_pages(folio));
 	if (lru != LRU_UNEVICTABLE) {
 #ifdef __SAFE_C__
-		list_add(__safec_folio_lru(folio), &lruvec->lists[lru]);
+		list_add(__ksc_folio_lru(folio), &lruvec->lists[lru]);
 #else
 		list_add(&folio->lru, &lruvec->lists[lru]);
 #endif
@@ -479,7 +479,7 @@ void lruvec_add_folio_tail(struct lruvec *lruvec, struct folio *folio)
 			folio_nr_pages(folio));
 	/* This is not expected to be used on LRU_UNEVICTABLE */
 #ifdef __SAFE_C__
-	list_add_tail(__safec_folio_lru(folio), &lruvec->lists[lru]);
+	list_add_tail(__ksc_folio_lru(folio), &lruvec->lists[lru]);
 #else
 	list_add_tail(&folio->lru, &lruvec->lists[lru]);
 #endif
@@ -497,7 +497,7 @@ void lruvec_del_folio(struct lruvec *lruvec, struct folio *folio)
 
 	if (lru != LRU_UNEVICTABLE) {
 #ifdef __SAFE_C__
-		list_del(__safec_folio_lru(folio));
+		list_del(__ksc_folio_lru(folio));
 #else
 		list_del(&folio->lru);
 #endif

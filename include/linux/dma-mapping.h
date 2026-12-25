@@ -435,7 +435,7 @@ void __dma_sync_sg_for_device(struct device *dev, struct scatterlist *sg,
 bool __dma_need_sync(struct device *dev, dma_addr_t dma_addr);
 
 __unsafe static __always_inline bool
-__safec_dma_dev_skip_sync(const struct device *dev)
+__ksc_dma_dev_skip_sync(const struct device *dev)
 {
 	return dev_dma_skip_sync(dev);
 }
@@ -443,7 +443,7 @@ __safec_dma_dev_skip_sync(const struct device *dev)
 static inline bool dma_dev_need_sync(const struct device *dev)
 {
 	/* Always call DMA sync operations when debugging is enabled */
-	return !__safec_dma_dev_skip_sync(dev) || IS_ENABLED(CONFIG_DMA_API_DEBUG);
+	return !__ksc_dma_dev_skip_sync(dev) || IS_ENABLED(CONFIG_DMA_API_DEBUG);
 }
 
 static inline void dma_sync_single_for_cpu(struct device *dev, dma_addr_t addr,
@@ -525,7 +525,7 @@ static inline void *__safec_nullable dma_alloc_noncoherent(struct device *dev, s
 }
 
 __unsafe static __always_inline struct page *
-__safec_dma_virt_to_page(const void *addr)
+__ksc_dma_virt_to_page(const void *addr)
 {
 	return virt_to_page(addr);
 }
@@ -533,7 +533,7 @@ __safec_dma_virt_to_page(const void *addr)
 static inline void dma_free_noncoherent(struct device *dev, size_t size,
 		void *vaddr, dma_addr_t dma_handle, enum dma_data_direction dir)
 {
-	struct page *page = __safec_dma_virt_to_page(vaddr);
+	struct page *page = __ksc_dma_virt_to_page(vaddr);
 
 	dma_free_pages(dev, size, page, dma_handle, dir);
 }
@@ -548,7 +548,7 @@ static inline dma_addr_t dma_map_single_attrs(struct device *dev, void *ptr,
 			  "rejecting DMA map of vmalloc memory\n"))
 		return DMA_MAPPING_ERROR;
 	debug_dma_map_single(dev, ptr, size);
-	page = __safec_dma_virt_to_page(ptr);
+	page = __ksc_dma_virt_to_page(ptr);
 	return dma_map_page_attrs(dev, page, offset_in_page(ptr),
 			size, dir, attrs);
 }
@@ -657,26 +657,26 @@ static inline void dma_free_coherent(struct device *dev, size_t size,
 
 
 __unsafe static __always_inline const u64 *__safec_nullable
-__safec_dma_get_mask_ptr(const struct device *dev)
+__ksc_dma_get_mask_ptr(const struct device *dev)
 {
 	return dev->dma_mask;
 }
 
 __unsafe static __always_inline void
-__safec_dma_set_coherent_mask_ptr(struct device *dev)
+__ksc_dma_set_coherent_mask_ptr(struct device *dev)
 {
 	dev->dma_mask = &dev->coherent_dma_mask;
 }
 
 __unsafe static __always_inline struct device_dma_parameters *__safec_nullable
-__safec_dma_get_parms(struct device *dev)
+__ksc_dma_get_parms(struct device *dev)
 {
 	return dev->dma_parms;
 }
 
 static inline u64 dma_get_mask(struct device *dev)
 {
-	const u64 *__safec_nullable mask = __safec_dma_get_mask_ptr(dev);
+	const u64 *__safec_nullable mask = __ksc_dma_get_mask_ptr(dev);
 
 	if (mask && *mask)
 		return *mask;
@@ -703,14 +703,14 @@ static inline int dma_set_mask_and_coherent(struct device *dev, u64 mask)
  */
 static inline int dma_coerce_mask_and_coherent(struct device *dev, u64 mask)
 {
-	__safec_dma_set_coherent_mask_ptr(dev);
+	__ksc_dma_set_coherent_mask_ptr(dev);
 	return dma_set_mask_and_coherent(dev, mask);
 }
 
 static inline unsigned int dma_get_max_seg_size(struct device *dev)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (dma_parms && dma_parms->max_segment_size)
 		return dma_parms->max_segment_size;
@@ -720,7 +720,7 @@ static inline unsigned int dma_get_max_seg_size(struct device *dev)
 static inline void dma_set_max_seg_size(struct device *dev, unsigned int size)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (!dma_parms) {
 		WARN_ON_ONCE(1);
@@ -732,7 +732,7 @@ static inline void dma_set_max_seg_size(struct device *dev, unsigned int size)
 static inline unsigned long dma_get_seg_boundary(struct device *dev)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (dma_parms && dma_parms->segment_boundary_mask)
 		return dma_parms->segment_boundary_mask;
@@ -761,7 +761,7 @@ static inline unsigned long dma_get_seg_boundary_nr_pages(struct device *dev,
 static inline void dma_set_seg_boundary(struct device *dev, unsigned long mask)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (!dma_parms) {
 		WARN_ON_ONCE(1);
@@ -773,7 +773,7 @@ static inline void dma_set_seg_boundary(struct device *dev, unsigned long mask)
 static inline unsigned int dma_get_min_align_mask(struct device *dev)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (dma_parms)
 		return dma_parms->min_align_mask;
@@ -784,7 +784,7 @@ static inline void dma_set_min_align_mask(struct device *dev,
 		unsigned int min_align_mask)
 {
 	struct device_dma_parameters *__safec_nullable dma_parms =
-		__safec_dma_get_parms(dev);
+		__ksc_dma_get_parms(dev);
 
 	if (!dma_parms) {
 		WARN_ON_ONCE(1);

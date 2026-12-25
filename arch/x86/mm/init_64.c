@@ -214,8 +214,10 @@ __unsafe static inline void init64_set_high_memory(unsigned long phys)
  * on	PROT_READ does not imply PROT_EXEC for 32-bit processes (default)
  * off	PROT_READ implies PROT_EXEC
  */
-static int __init nonx32_setup(char *str)
+static int __init nonx32_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	if (init64_streq(str, "on"))
 		force_personality32 &= ~READ_IMPLIES_EXEC;
 	else if (init64_streq(str, "off"))
@@ -343,7 +345,7 @@ void arch_sync_kernel_mappings(unsigned long start, unsigned long end)
  * NOTE: This function is marked __ref because it calls __init function
  * (alloc_bootmem_pages). It's safe to do it ONLY when after_bootmem == 0.
  */
-__unsafe static __always_inline void *_Static __safec_spp_getpage(void)
+__unsafe static __always_inline void *_Static __ksc_spp_getpage(void)
 {
 	void *_Static __single __safec_nullable ptr;
 	const char *__null_terminated phase;
@@ -366,7 +368,7 @@ __unsafe static __always_inline void *_Static __safec_spp_getpage(void)
 
 static __ref void *_Static spp_getpage(void)
 {
-	return __safec_spp_getpage();
+	return __ksc_spp_getpage();
 }
 
 static p4d_t *fill_p4d(pgd_t *pgd, unsigned long vaddr)

@@ -26,13 +26,13 @@
  * line size aligned.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_clwb_addr(unsigned long p)
+__unsafe static __always_inline void __ksc_clwb_addr(unsigned long p)
 {
 	clwb(__unsafe_forge_single(volatile void *, p));
 }
 
 __unsafe static __always_inline unsigned long
-__safec_copy_to_nontemp(void *dst, const void __user *src, size_t size)
+__ksc_copy_to_nontemp(void *dst, const void __user *src, size_t size)
 {
 	unsigned long rc;
 
@@ -43,7 +43,7 @@ __safec_copy_to_nontemp(void *dst, const void __user *src, size_t size)
 }
 
 __unsafe static __always_inline void
-__safec_memcpy_ul(unsigned long dest, unsigned long source, size_t len)
+__ksc_memcpy_ul(unsigned long dest, unsigned long source, size_t len)
 {
 	memcpy(__unsafe_forge_bidi_indexable(void *, dest, len),
 	       __unsafe_forge_bidi_indexable(const void *, source, len),
@@ -51,7 +51,7 @@ __safec_memcpy_ul(unsigned long dest, unsigned long source, size_t len)
 }
 
 __unsafe static __always_inline void
-__safec_movnti_32(unsigned long dest, unsigned long source)
+__ksc_movnti_32(unsigned long dest, unsigned long source)
 {
 	asm("movq    (%0), %%r8\n"
 	    "movq   8(%0), %%r9\n"
@@ -66,7 +66,7 @@ __safec_movnti_32(unsigned long dest, unsigned long source)
 }
 
 __unsafe static __always_inline void
-__safec_movnti_8(unsigned long dest, unsigned long source)
+__ksc_movnti_8(unsigned long dest, unsigned long source)
 {
 	asm("movq    (%0), %%r8\n"
 	    "movnti  %%r8,   (%1)\n"
@@ -75,7 +75,7 @@ __safec_movnti_8(unsigned long dest, unsigned long source)
 }
 
 __unsafe static __always_inline void
-__safec_movnti_4(unsigned long dest, unsigned long source)
+__ksc_movnti_4(unsigned long dest, unsigned long source)
 {
 	asm("movl    (%0), %%r8d\n"
 	    "movnti  %%r8d,   (%1)\n"
@@ -94,7 +94,7 @@ static void clean_cache_range(unsigned long start, size_t size)
 	for (p = start & ~clflush_mask;
 	     p < vend; p += x86_clflush_size)
 #ifdef __SAFE_C__
-		__safec_clwb_addr(p);
+		__ksc_clwb_addr(p);
 #else
 		clwb((void *)p);
 #endif
@@ -112,7 +112,7 @@ size_t copy_user_flushcache(void *dst, const void __user *src, size_t size)
 	unsigned long rc;
 
 #ifdef __SAFE_C__
-	rc = __safec_copy_to_nontemp(dst, src, size);
+	rc = __ksc_copy_to_nontemp(dst, src, size);
 #else
 	src = masked_user_access_begin(src);
 	rc = copy_to_nontemporal(dst, (__force const void *)src, size);
@@ -155,7 +155,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 		size_t len = min_t(size_t, rem, ALIGN(dest, 8) - dest);
 
 #ifdef __SAFE_C__
-		__safec_memcpy_ul(dest, source, len);
+		__ksc_memcpy_ul(dest, source, len);
 #else
 		memcpy((void *) dest, (void *) source, len);
 #endif
@@ -170,7 +170,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 	/* 4x8 movnti loop */
 	while (rem >= 32) {
 #ifdef __SAFE_C__
-		__safec_movnti_32(dest, source);
+		__ksc_movnti_32(dest, source);
 #else
 		__unsafe {
 			asm("movq    (%0), %%r8\n"
@@ -193,7 +193,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 	/* 1x8 movnti loop */
 	while (rem >= 8) {
 #ifdef __SAFE_C__
-		__safec_movnti_8(dest, source);
+		__ksc_movnti_8(dest, source);
 #else
 		__unsafe {
 			asm("movq    (%0), %%r8\n"
@@ -210,7 +210,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 	/* 1x4 movnti loop */
 	while (rem >= 4) {
 #ifdef __SAFE_C__
-		__safec_movnti_4(dest, source);
+		__ksc_movnti_4(dest, source);
 #else
 		__unsafe {
 			asm("movl    (%0), %%r8d\n"
@@ -227,7 +227,7 @@ void __memcpy_flushcache(void *__safec_sized_by(size) _dst, const void *__safec_
 	/* cache copy for remaining bytes */
 	if (rem) {
 #ifdef __SAFE_C__
-		__safec_memcpy_ul(dest, source, rem);
+		__ksc_memcpy_ul(dest, source, rem);
 #else
 		memcpy((void *) dest, (void *) source, rem);
 #endif

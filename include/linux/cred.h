@@ -399,7 +399,7 @@ static inline bool cap_ambient_invariant_ok(const struct cred *cred)
  * Returns: @cred when the references are acquired, NULL otherwise.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct cred *__safec_cred_unconst(const struct cred *cred)
+__unsafe static inline struct cred *__ksc_cred_unconst(const struct cred *cred)
 {
 	return (struct cred *)cred;
 }
@@ -408,7 +408,7 @@ __unsafe static inline struct cred *__safec_cred_unconst(const struct cred *cred
 static inline const struct cred *get_cred_many(const struct cred *cred, int nr)
 {
 #ifdef __SAFE_C__
-	struct cred *nonconst_cred = __safec_cred_unconst(cred);
+	struct cred *nonconst_cred = __ksc_cred_unconst(cred);
 #else
 	struct cred *nonconst_cred = (struct cred *) cred;
 #endif
@@ -439,7 +439,7 @@ static inline const struct cred *__safec_nullable get_cred_rcu(const struct cred
 	struct cred *nonconst_cred;
 	if (!cred)
 		return NULL;
-	nonconst_cred = __safec_cred_unconst(cred);
+	nonconst_cred = __ksc_cred_unconst(cred);
 	if (!atomic_long_inc_not_zero(&nonconst_cred->usage))
 		return NULL;
 	nonconst_cred->non_rcu = 0;
@@ -474,7 +474,7 @@ static inline const struct cred *get_cred_rcu(const struct cred *cred)
 static inline void put_cred_many(const struct cred *__safec_nullable _cred, int nr)
 {
 	if (_cred) {
-		struct cred *cred = __safec_cred_unconst(_cred);
+		struct cred *cred = __ksc_cred_unconst(_cred);
 
 		if (atomic_long_sub_and_test(nr, &cred->usage))
 			__put_cred(cred);

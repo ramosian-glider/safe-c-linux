@@ -169,8 +169,10 @@ PMU_EVENT_GROUP(events, cstate_core_c3);
 PMU_EVENT_GROUP(events, cstate_core_c6);
 PMU_EVENT_GROUP(events, cstate_core_c7);
 
-__unsafe static bool test_msr(int idx, void *data)
+__unsafe static bool test_msr(int idx, void *__safec_nullable data)
 {
+	if (!data)
+		return false;
 	return test_bit(idx, (unsigned long *) data);
 }
 

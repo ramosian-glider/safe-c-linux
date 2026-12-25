@@ -374,24 +374,24 @@ __unsafe static struct device_driver serial_port_driver = {
 	.pm = pm_ptr(&serial_port_pm),
 };
 
-__unsafe static __always_inline int __safec_serial_port_register(void)
+__unsafe static __always_inline int __ksc_serial_port_register(void)
 {
 	return serial_base_driver_register(&serial_port_driver);
 }
 
-__unsafe static __always_inline void __safec_serial_port_unregister(void)
+__unsafe static __always_inline void __ksc_serial_port_unregister(void)
 {
 	serial_base_driver_unregister(&serial_port_driver);
 }
 
 int serial_base_port_init(void)
 {
-	return __safec_serial_port_register();
+	return __ksc_serial_port_register();
 }
 
 void serial_base_port_exit(void)
 {
-	__safec_serial_port_unregister();
+	__ksc_serial_port_unregister();
 }
 
 MODULE_AUTHOR("Tony Lindgren <tony@atomide.com>");

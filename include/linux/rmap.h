@@ -1071,7 +1071,7 @@ struct rmap_walk_control {
 	bool (*rmap_one)(struct folio *folio, struct vm_area_struct *vma,
 					unsigned long addr, void *arg);
 	int (*__safec_nullable done)(struct folio *folio);
-	struct anon_vma *(*__safec_nullable anon_lock)(const struct folio *folio,
+	struct anon_vma *__safec_nullable (*__safec_nullable anon_lock)(const struct folio *folio,
 				      struct rmap_walk_control *rwc);
 	bool (*__safec_nullable invalid_vma)(struct vm_area_struct *vma, void *arg);
 };

@@ -1167,7 +1167,7 @@ DEFINE_IDTENTRY_RAW(exc_int3)
  * to switch to the normal thread stack if the interrupted code was in
  * user mode. The actual stack switch is done in entry_64.S
  */
-__unsafe static __always_inline struct pt_regs *__safec_sync_regs(struct pt_regs *eregs)
+__unsafe static __always_inline struct pt_regs *__ksc_sync_regs(struct pt_regs *eregs)
 {
 	struct pt_regs *regs;
 
@@ -1180,7 +1180,7 @@ __unsafe static __always_inline struct pt_regs *__safec_sync_regs(struct pt_regs
 
 asmlinkage __visible noinstr struct pt_regs *sync_regs(struct pt_regs *eregs)
 {
-	return __safec_sync_regs(eregs);
+	return __ksc_sync_regs(eregs);
 }
 
 #ifdef CONFIG_AMD_MEM_ENCRYPT
@@ -1226,7 +1226,7 @@ sync:
 }
 #endif
 
-__unsafe static __always_inline struct pt_regs *__safec_fixup_bad_iret(struct pt_regs *bad_regs)
+__unsafe static __always_inline struct pt_regs *__ksc_fixup_bad_iret(struct pt_regs *bad_regs)
 {
 	struct pt_regs tmp, *new_stack;
 	const void *bad_sp_ptr;
@@ -1260,7 +1260,7 @@ __unsafe static __always_inline struct pt_regs *__safec_fixup_bad_iret(struct pt
 
 asmlinkage __visible noinstr struct pt_regs *fixup_bad_iret(struct pt_regs *bad_regs)
 {
-	return __safec_fixup_bad_iret(bad_regs);
+	return __ksc_fixup_bad_iret(bad_regs);
 }
 #endif
 

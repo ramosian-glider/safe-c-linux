@@ -12,7 +12,7 @@
 
 #define MAX_PHDR_CNT 256
 
-__unsafe static __always_inline void __safec_zero_freader(struct freader *r)
+__unsafe static __always_inline void __ksc_zero_freader(struct freader *r)
 {
 	memset(r, 0, sizeof(*r));
 }
@@ -20,7 +20,7 @@ __unsafe static __always_inline void __safec_zero_freader(struct freader *r)
 void freader_init_from_file(struct freader *r, void *buf, u32 buf_sz,
 			    struct file *file, bool may_fault)
 {
-	__safec_zero_freader(r);
+	__ksc_zero_freader(r);
 	__unsafe {
 		r->buf = buf;
 		r->file = file;
@@ -31,7 +31,7 @@ void freader_init_from_file(struct freader *r, void *buf, u32 buf_sz,
 
 void freader_init_from_mem(struct freader *r, const char *data, u64 data_sz)
 {
-	__safec_zero_freader(r);
+	__ksc_zero_freader(r);
 	__unsafe {
 		r->data = data;
 		r->data_sz = data_sz;
@@ -111,45 +111,45 @@ __unsafe static int freader_get_folio(struct freader *r, loff_t file_off)
 }
 
 #ifdef __SAFE_C__
-static __always_inline bool __safec_freader_has_buf(const struct freader *r)
+static __always_inline bool __ksc_freader_has_buf(const struct freader *r)
 {
 	return r->buf != NULL;
 }
 
 __unsafe static __always_inline const void *
-__safec_freader_data_at(struct freader *r, loff_t file_off)
+__ksc_freader_data_at(struct freader *r, loff_t file_off)
 {
 	return __unsafe_forge_single(const void *,
 		(const void *)((uintptr_t)r->data + file_off));
 }
 
 __unsafe static __always_inline const void *
-__safec_freader_buf_ptr(struct freader *r)
+__ksc_freader_buf_ptr(struct freader *r)
 {
 	return __unsafe_forge_single(const void *, r->buf);
 }
 
 __unsafe static __always_inline const void *
-__safec_freader_raddr_at(struct freader *r, u64 off)
+__ksc_freader_raddr_at(struct freader *r, u64 off)
 {
 	return __unsafe_forge_single(const void *,
 		(const void *)((uintptr_t)r->addr + off));
 }
 
 __unsafe static __always_inline bool
-__safec_is_secretmem(struct file *rfile)
+__ksc_is_secretmem(struct file *rfile)
 {
 	return secretmem_mapping(rfile->f_mapping);
 }
 
 __unsafe static __always_inline u8 *__bidi_indexable
-__safec_freader_buf_bidi(struct freader *r, u32 rbuf_sz)
+__ksc_freader_buf_bidi(struct freader *r, u32 rbuf_sz)
 {
 	return __unsafe_forge_bidi_indexable(u8 *, r->buf, rbuf_sz);
 }
 
 __unsafe static __always_inline void
-__safec_freader_copy_raddr(struct freader *r, u64 dst_off, u64 src_off, u64 part_sz)
+__ksc_freader_copy_raddr(struct freader *r, u64 dst_off, u64 src_off, u64 part_sz)
 {
 	u8 *__bidi_indexable dst =
 		__unsafe_forge_bidi_indexable(u8 *, r->buf, r->buf_sz);
@@ -178,7 +178,7 @@ const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz)
 	__unsafe {
 		rbuf_sz = r->buf_sz;
 		may_fault = r->may_fault;
-		has_buf = __safec_freader_has_buf(r);
+		has_buf = __ksc_freader_has_buf(r);
 	}
 
 	/* provided internal temporary buffer should be sized correctly */
@@ -201,12 +201,12 @@ const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz)
 			r->err = -ERANGE;
 			return NULL;
 		}
-		return __safec_freader_data_at(r, file_off);
+		return __ksc_freader_data_at(r, file_off);
 	}
 
 	__unsafe { rfile = r->file; }
 	/* reject secretmem folios created with memfd_secret() */
-	if (__safec_is_secretmem(rfile)) {
+	if (__ksc_is_secretmem(rfile)) {
 		r->err = -EFAULT;
 		return NULL;
 	}
@@ -214,14 +214,14 @@ const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz)
 	/* use __kernel_read() for sleepable context */
 	if (may_fault) {
 		ssize_t ret;
-		u8 *__bidi_indexable rbuf = __safec_freader_buf_bidi(r, rbuf_sz);
+		u8 *__bidi_indexable rbuf = __ksc_freader_buf_bidi(r, rbuf_sz);
 
 		ret = __kernel_read(rfile, rbuf, sz, &file_off);
 		if (ret != sz) {
 			r->err = (ret < 0) ? ret : -EIO;
 			return NULL;
 		}
-		return __safec_freader_buf_ptr(r);
+		return __ksc_freader_buf_ptr(r);
 	}
 
 	/* fetch or reuse folio for given file offset */
@@ -241,7 +241,7 @@ const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz)
 	if (file_off + sz > rfolio_off + folio_sz) {
 		u64 part_sz = rfolio_off + folio_sz - file_off, off;
 
-		__safec_freader_copy_raddr(r, 0, file_off - rfolio_off, part_sz);
+		__ksc_freader_copy_raddr(r, 0, file_off - rfolio_off, part_sz);
 		off = part_sz;
 
 		while (off < sz) {
@@ -255,15 +255,15 @@ const void *freader_fetch(struct freader *r, loff_t file_off, size_t sz)
 			}
 			folio_sz = folio_size(rfolio);
 			part_sz = min_t(u64, sz - off, folio_sz);
-			__safec_freader_copy_raddr(r, off, 0, part_sz);
+			__ksc_freader_copy_raddr(r, off, 0, part_sz);
 			off += part_sz;
 		}
 
-		return __safec_freader_buf_ptr(r);
+		return __ksc_freader_buf_ptr(r);
 	}
 
 	/* if data fits in a single folio, just return direct pointer */
-	return __safec_freader_raddr_at(r, file_off - rfolio_off);
+	return __ksc_freader_raddr_at(r, file_off - rfolio_off);
 #else
 	/* provided internal temporary buffer should be sized correctly */
 	if (WARN_ON(r->buf && sz > r->buf_sz)) {
@@ -361,20 +361,20 @@ void freader_cleanup(struct freader *r)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned char *__bidi_indexable
-__safec_forge_build_id_buf(unsigned char *build_id)
+__ksc_forge_build_id_buf(unsigned char *build_id)
 {
 	return __unsafe_forge_bidi_indexable(unsigned char *, build_id,
 					     BUILD_ID_SIZE_MAX);
 }
 
 __unsafe static __always_inline const Elf32_Nhdr *__single
-__safec_forge_nhdr(const void *raw)
+__ksc_forge_nhdr(const void *raw)
 {
 	return __unsafe_forge_single(const Elf32_Nhdr *, raw);
 }
 
 __unsafe static __always_inline bool
-__safec_nhdr_name_eq(const Elf32_Nhdr *nhdr, const char *note_name,
+__ksc_nhdr_name_eq(const Elf32_Nhdr *nhdr, const char *note_name,
 		     size_t note_name_sz)
 {
 	const u8 *__bidi_indexable nbuf =
@@ -387,7 +387,7 @@ __safec_nhdr_name_eq(const Elf32_Nhdr *nhdr, const char *note_name,
 }
 
 __unsafe static __always_inline void
-__safec_copy_build_id_desc(unsigned char *__bidi_indexable bid,
+__ksc_copy_build_id_desc(unsigned char *__bidi_indexable bid,
 			   const void *data, u32 desc_sz)
 {
 	const u8 *__bidi_indexable dbuf =
@@ -397,25 +397,25 @@ __safec_copy_build_id_desc(unsigned char *__bidi_indexable bid,
 }
 
 __unsafe static __always_inline const Elf32_Ehdr *__single
-__safec_forge_ehdr32(const void *raw)
+__ksc_forge_ehdr32(const void *raw)
 {
 	return __unsafe_forge_single(const Elf32_Ehdr *, raw);
 }
 
 __unsafe static __always_inline const Elf32_Phdr *__single
-__safec_forge_phdr32(const void *raw)
+__ksc_forge_phdr32(const void *raw)
 {
 	return __unsafe_forge_single(const Elf32_Phdr *, raw);
 }
 
 __unsafe static __always_inline const Elf64_Ehdr *__single
-__safec_forge_ehdr64(const void *raw)
+__ksc_forge_ehdr64(const void *raw)
 {
 	return __unsafe_forge_single(const Elf64_Ehdr *, raw);
 }
 
 __unsafe static __always_inline const Elf64_Phdr *__single
-__safec_forge_phdr64(const void *raw)
+__ksc_forge_phdr64(const void *raw)
 {
 	return __unsafe_forge_single(const Elf64_Phdr *, raw);
 }
@@ -430,7 +430,7 @@ static int parse_build_id(struct freader *r, unsigned char *build_id, __u32 *siz
 #ifdef __SAFE_C__
 	const Elf32_Nhdr *__single nhdr;
 	const void *__single data;
-	unsigned char *__bidi_indexable bid = __safec_forge_build_id_buf(build_id);
+	unsigned char *__bidi_indexable bid = __ksc_forge_build_id_buf(build_id);
 #else
 	const Elf32_Nhdr *nhdr;
 	const char *data;
@@ -448,7 +448,7 @@ static int parse_build_id(struct freader *r, unsigned char *build_id, __u32 *siz
 		raw = freader_fetch(r, note_off, sizeof(Elf32_Nhdr) + note_name_sz);
 		if (!raw)
 			return r->err;
-		nhdr = __safec_forge_nhdr(raw);
+		nhdr = __ksc_forge_nhdr(raw);
 #else
 		nhdr = freader_fetch(r, note_off, sizeof(Elf32_Nhdr) + note_name_sz);
 		if (!nhdr)
@@ -465,7 +465,7 @@ static int parse_build_id(struct freader *r, unsigned char *build_id, __u32 *siz
 			break;
 
 #ifdef __SAFE_C__
-		name_match = __safec_nhdr_name_eq(nhdr, note_name, note_name_sz);
+		name_match = __ksc_nhdr_name_eq(nhdr, note_name, note_name_sz);
 #else
 		name_match = memcmp(nhdr + 1, note_name, note_name_sz) == 0;
 #endif
@@ -482,7 +482,7 @@ static int parse_build_id(struct freader *r, unsigned char *build_id, __u32 *siz
 				return r->err;
 
 #ifdef __SAFE_C__
-			__safec_copy_build_id_desc(bid, data, desc_sz);
+			__ksc_copy_build_id_desc(bid, data, desc_sz);
 #else
 			memcpy(bid, data, desc_sz);
 #endif
@@ -512,7 +512,7 @@ static int get_build_id_32(struct freader *r, unsigned char *build_id, __u32 *si
 		raw = freader_fetch(r, 0, sizeof(Elf32_Ehdr));
 		if (!raw)
 			return r->err;
-		ehdr = __safec_forge_ehdr32(raw);
+		ehdr = __ksc_forge_ehdr32(raw);
 	}
 #else
 	ehdr = freader_fetch(r, 0, sizeof(Elf32_Ehdr));
@@ -539,7 +539,7 @@ static int get_build_id_32(struct freader *r, unsigned char *build_id, __u32 *si
 		raw = freader_fetch(r, phoff + i * sizeof(Elf32_Phdr), sizeof(Elf32_Phdr));
 		if (!raw)
 			return r->err;
-		phdr = __safec_forge_phdr32(raw);
+		phdr = __ksc_forge_phdr32(raw);
 #else
 		phdr = freader_fetch(r, phoff + i * sizeof(Elf32_Phdr), sizeof(Elf32_Phdr));
 		if (!phdr)
@@ -569,7 +569,7 @@ static int get_build_id_64(struct freader *r, unsigned char *build_id, __u32 *si
 		raw = freader_fetch(r, 0, sizeof(Elf64_Ehdr));
 		if (!raw)
 			return r->err;
-		ehdr = __safec_forge_ehdr64(raw);
+		ehdr = __ksc_forge_ehdr64(raw);
 	}
 #else
 	ehdr = freader_fetch(r, 0, sizeof(Elf64_Ehdr));
@@ -596,7 +596,7 @@ static int get_build_id_64(struct freader *r, unsigned char *build_id, __u32 *si
 		raw = freader_fetch(r, phoff + i * sizeof(Elf64_Phdr), sizeof(Elf64_Phdr));
 		if (!raw)
 			return r->err;
-		phdr = __safec_forge_phdr64(raw);
+		phdr = __ksc_forge_phdr64(raw);
 #else
 		phdr = freader_fetch(r, phoff + i * sizeof(Elf64_Phdr), sizeof(Elf64_Phdr));
 		if (!phdr)
@@ -635,7 +635,7 @@ static int __build_id_parse(struct file *file, unsigned char *build_id,
 			ret = r.err;
 			goto out;
 		}
-		ehdr = __safec_forge_ehdr32(raw);
+		ehdr = __ksc_forge_ehdr32(raw);
 	}
 #else
 	ehdr = freader_fetch(&r, 0, offsetofend(Elf32_Ehdr, e_type));
@@ -676,14 +676,14 @@ out:
  * Return: 0 on success; negative error, otherwise
  */
 static __always_inline struct file *__safec_nullable
-__safec_vma_file(const struct vm_area_struct *vma)
+__ksc_vma_file(const struct vm_area_struct *vma)
 {
 	__unsafe { return vma->vm_file; }
 }
 
 int build_id_parse_nofault(struct vm_area_struct *vma, unsigned char *build_id, __u32 *size)
 {
-	struct file *__safec_nullable vm_file = __safec_vma_file(vma);
+	struct file *__safec_nullable vm_file = __ksc_vma_file(vma);
 
 	if (!vm_file)
 		return -EINVAL;
@@ -704,7 +704,7 @@ int build_id_parse_nofault(struct vm_area_struct *vma, unsigned char *build_id, 
  */
 int build_id_parse(struct vm_area_struct *vma, unsigned char *build_id, __u32 *size)
 {
-	struct file *__safec_nullable vm_file = __safec_vma_file(vma);
+	struct file *__safec_nullable vm_file = __ksc_vma_file(vma);
 
 	if (!vm_file)
 		return -EINVAL;
@@ -738,7 +738,7 @@ int build_id_parse_file(struct file *file, unsigned char *build_id, __u32 *size)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_freader_init_mem_raw(struct freader *r, const void *buf, u32 buf_size)
+__ksc_freader_init_mem_raw(struct freader *r, const void *buf, u32 buf_size)
 {
 	freader_init_from_mem(r, __unsafe_forge_null_terminated(const char *, buf),
 			      buf_size);
@@ -751,7 +751,7 @@ int build_id_parse_buf(const void *buf, unsigned char *build_id, u32 buf_size)
 	int err;
 
 #ifdef __SAFE_C__
-	__safec_freader_init_mem_raw(&r, buf, buf_size);
+	__ksc_freader_init_mem_raw(&r, buf, buf_size);
 #else
 	freader_init_from_mem(&r, buf, buf_size);
 #endif

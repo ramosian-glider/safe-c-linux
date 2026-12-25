@@ -134,7 +134,7 @@ enum print_line_t {
 enum print_line_t trace_handle_return(struct trace_seq *s);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline pid_t __safec_trace_current_pid(void)
+__unsafe static __always_inline pid_t __ksc_trace_current_pid(void)
 {
 	return current->pid;
 }
@@ -146,7 +146,7 @@ static inline void tracing_generic_entry_update(struct trace_entry *entry,
 {
 	entry->preempt_count		= trace_ctx & 0xff;
 #ifdef __SAFE_C__
-	entry->pid			= __safec_trace_current_pid();
+	entry->pid			= __ksc_trace_current_pid();
 #else
 	entry->pid			= current->pid;
 #endif

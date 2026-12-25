@@ -20,7 +20,7 @@ struct dst_ops {
 	struct dst_entry *	(*check)(struct dst_entry *, __u32 cookie);
 	unsigned int		(*default_advmss)(const struct dst_entry *);
 	unsigned int		(*mtu)(const struct dst_entry *);
-	u32 *			(*cow_metrics)(struct dst_entry *, unsigned long);
+	u32 *__safec_nullable	(*cow_metrics)(struct dst_entry *, unsigned long);
 	void			(*destroy)(struct dst_entry *);
 	void			(*ifdown)(struct dst_entry *,
 					  struct net_device *dev);
@@ -32,7 +32,8 @@ struct dst_ops {
 	void			(*redirect)(struct dst_entry *dst, struct sock *sk,
 					    struct sk_buff *skb);
 	int			(*local_out)(struct net *net, struct sock *sk, struct sk_buff *skb);
-	struct neighbour *	(*neigh_lookup)(const struct dst_entry *dst,
+	struct neighbour *__safec_nullable
+				(*neigh_lookup)(const struct dst_entry *dst,
 						struct sk_buff *skb,
 						const void *daddr);
 	void			(*confirm_neigh)(const struct dst_entry *dst,

@@ -61,7 +61,7 @@ static const unsigned int pt_regs_offset[PERF_REG_X86_MAX] = {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct x86_perf_regs *
-__safec_x86_perf_regs(struct pt_regs *regs)
+__ksc_x86_perf_regs(struct pt_regs *regs)
 {
 	return container_of(regs, struct x86_perf_regs, regs);
 }
@@ -83,7 +83,7 @@ DEFINE_PERF_REGS_READER(ymmh_regs)
 DEFINE_PERF_REGS_READER(zmmh_regs)
 
 __unsafe static __always_inline u64
-__safec_perf_regs_ssp(const struct x86_perf_regs *perf_regs)
+__ksc_perf_regs_ssp(const struct x86_perf_regs *perf_regs)
 {
 	return perf_regs->ssp ? *perf_regs->ssp : 0;
 }
@@ -96,7 +96,7 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 
 	if (idx > PERF_REG_X86_R15) {
 #ifdef __SAFE_C__
-		perf_regs = __safec_x86_perf_regs(regs);
+		perf_regs = __ksc_x86_perf_regs(regs);
 #else
 		perf_regs = container_of(regs, struct x86_perf_regs, regs);
 #endif
@@ -116,7 +116,7 @@ u64 perf_reg_value(struct pt_regs *regs, int idx)
 			}
 			if (idx == PERF_REG_X86_SSP) {
 #ifdef __SAFE_C__
-				return __safec_perf_regs_ssp(perf_regs);
+				return __ksc_perf_regs_ssp(perf_regs);
 #else
 				if (!perf_regs->ssp)
 					return 0;
@@ -150,7 +150,7 @@ u64 perf_simd_reg_value(struct pt_regs *regs, int idx,
 			u16 qwords_idx, bool pred)
 {
 #ifdef __SAFE_C__
-	struct x86_perf_regs *perf_regs = __safec_x86_perf_regs(regs);
+	struct x86_perf_regs *perf_regs = __ksc_x86_perf_regs(regs);
 #else
 	struct x86_perf_regs *perf_regs =
 			container_of(regs, struct x86_perf_regs, regs);
@@ -340,7 +340,7 @@ static DEFINE_PER_CPU(struct pt_regs, nmi_user_regs);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
+__ksc_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
 {
 	struct pt_regs *regs_user_copy = this_cpu_ptr(&nmi_user_regs);
 	struct pt_regs *user_regs = task_pt_regs(current);
@@ -390,7 +390,7 @@ __safec_perf_get_regs_user(struct perf_regs *regs_user, struct pt_regs *regs)
 void perf_get_regs_user(struct perf_regs *regs_user,
 			struct pt_regs *regs)
 {
-	__safec_perf_get_regs_user(regs_user, regs);
+	__ksc_perf_get_regs_user(regs_user, regs);
 }
 #else
 void perf_get_regs_user(struct perf_regs *regs_user,

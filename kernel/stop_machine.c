@@ -215,14 +215,18 @@ safec_void_to_msdata(void *data)
 }
 
 /* This is the cpu_stop function which stops the CPU. */
-static int multi_cpu_stop(void *data)
+static int multi_cpu_stop(void *__safec_nullable data)
 {
-	struct multi_stop_data *msdata = safec_void_to_msdata(data);
+	struct multi_stop_data *msdata;
 	enum multi_stop_state newstate, curstate = MULTI_STOP_NONE;
 	int cpu = smp_processor_id(), err = 0;
 	const struct cpumask *cpumask;
 	unsigned long flags;
 	bool is_active;
+
+	if (unlikely(!data))
+		return -EINVAL;
+	msdata = safec_void_to_msdata(data);
 
 	/*
 	 * When called from stop_machine_from_inactive_cpu(), irq might

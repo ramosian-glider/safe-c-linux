@@ -790,7 +790,7 @@ void tlb_gather_mmu_fullmm(struct mmu_gather *tlb, struct mm_struct *mm)
 void tlb_gather_mmu_vma(struct mmu_gather *tlb, struct vm_area_struct *vma)
 {
 #ifdef __SAFE_C__
-	tlb_gather_mmu(tlb, __safec_vma_mm(vma));
+	tlb_gather_mmu(tlb, __ksc_vma_mm(vma));
 #else
 	tlb_gather_mmu(tlb, vma->vm_mm);
 #endif

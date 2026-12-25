@@ -301,7 +301,7 @@ static int __control_devkmsg(const char *__safec_nullable str)
 	return -EINVAL;
 }
 
-static int __init control_devkmsg(char *str)
+static int __init control_devkmsg(char *__safec_nullable str)
 {
 	const char *__safec_nullable __null_terminated s =
 		pk_forge_nt_nullable(str);
@@ -422,19 +422,19 @@ EXPORT_SYMBOL(console_list_unlock);
  * Context: Any context.
  * Return: A cookie to pass to console_srcu_read_unlock().
  */
-__unsafe static __always_inline int __safec_console_srcu_read_lock(void)
+__unsafe static __always_inline int __ksc_console_srcu_read_lock(void)
 	__acquires(&console_srcu)
 {
 	return srcu_read_lock_nmisafe(&console_srcu);
 }
 
-__unsafe static __always_inline void __safec_console_srcu_read_unlock(int cookie)
+__unsafe static __always_inline void __ksc_console_srcu_read_unlock(int cookie)
 	__releases(&console_srcu)
 {
 	srcu_read_unlock_nmisafe(&console_srcu, cookie);
 }
 
-__unsafe static __always_inline void __safec_console_synchronize_srcu(void)
+__unsafe static __always_inline void __ksc_console_synchronize_srcu(void)
 {
 	synchronize_srcu(&console_srcu);
 }
@@ -442,7 +442,7 @@ __unsafe static __always_inline void __safec_console_synchronize_srcu(void)
 int console_srcu_read_lock(void)
 	__acquires(&console_srcu)
 {
-	return __safec_console_srcu_read_lock();
+	return __ksc_console_srcu_read_lock();
 }
 EXPORT_SYMBOL(console_srcu_read_lock);
 
@@ -456,7 +456,7 @@ EXPORT_SYMBOL(console_srcu_read_lock);
 void console_srcu_read_unlock(int cookie)
 	__releases(&console_srcu)
 {
-	__safec_console_srcu_read_unlock(cookie);
+	__ksc_console_srcu_read_unlock(cookie);
 }
 EXPORT_SYMBOL(console_srcu_read_unlock);
 
@@ -1060,7 +1060,7 @@ struct devkmsg_user {
 	struct printk_buffers pbufs;
 };
 
-__unsafe static inline struct devkmsg_user *__safec_file_devkmsg(struct file *file)
+__unsafe static inline struct devkmsg_user *__ksc_file_devkmsg(struct file *file)
 {
 	return (struct devkmsg_user *)file->private_data;
 }
@@ -1158,7 +1158,7 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 	int level = default_message_loglevel;
 	int facility = 1;	/* LOG_USER */
 	struct file *file = pk_kiocb_file(iocb);
-	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
+	struct devkmsg_user *__single user = __ksc_file_devkmsg(file);
 	size_t len = pk_iov_iter_count(from);
 	size_t line_sz;
 	ssize_t ret = len;
@@ -1217,7 +1217,7 @@ static ssize_t devkmsg_write(struct kiocb *iocb, struct iov_iter *from)
 static ssize_t devkmsg_read(struct file *file, char __user *buf,
 			    size_t count, loff_t *ppos)
 {
-	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
+	struct devkmsg_user *__single user = __ksc_file_devkmsg(file);
 	char *outbuf = &user->pbufs.outbuf[0];
 	struct printk_message pmsg = {};
 	ssize_t ret;
@@ -1285,7 +1285,7 @@ out:
  */
 static loff_t devkmsg_llseek(struct file *file, loff_t offset, int whence)
 {
-	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
+	struct devkmsg_user *__single user = __ksc_file_devkmsg(file);
 	loff_t ret = 0;
 
 	if (offset)
@@ -1316,12 +1316,12 @@ static loff_t devkmsg_llseek(struct file *file, loff_t offset, int whence)
 
 static __poll_t devkmsg_poll(struct file *file, poll_table *wait)
 {
-	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
+	struct devkmsg_user *__single user = __ksc_file_devkmsg(file);
 	struct printk_info info;
 	__poll_t ret = 0;
 
 	poll_wait(file, &log_wait, wait);
-	user = __safec_file_devkmsg(file);
+	user = __ksc_file_devkmsg(file);
 
 	if (pk_prb_read_valid_info(atomic64_read(&user->seq), &info, NULL)) {
 		/* return error when data has vanished underneath us */
@@ -1369,7 +1369,7 @@ static int devkmsg_open(struct inode *inode, struct file *file)
 
 static int devkmsg_release(struct inode *inode, struct file *file)
 {
-	struct devkmsg_user *__single user = __safec_file_devkmsg(file);
+	struct devkmsg_user *__single user = __ksc_file_devkmsg(file);
 
 	ratelimit_state_exit(&user->rs);
 
@@ -1479,7 +1479,7 @@ static void __init log_buf_len_update(u64 size)
 }
 
 /* save requested log_buf_len since it's too early to process it */
-static int __init log_buf_len_setup(char *str)
+static int __init log_buf_len_setup(char *__safec_nullable str)
 {
 	u64 size;
 
@@ -1532,7 +1532,7 @@ static void __init set_percpu_data_ready(void)
 	__printk_percpu_data_ready = true;
 }
 
-__unsafe static unsigned int __safec_add_to_rb(struct printk_ringbuffer *rb,
+__unsafe static unsigned int __ksc_add_to_rb(struct printk_ringbuffer *rb,
 					       struct printk_record *r)
 {
 	struct prb_reserved_entry e;
@@ -1567,7 +1567,7 @@ __unsafe static unsigned int __safec_add_to_rb(struct printk_ringbuffer *rb,
 __unsafe static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
 					      struct printk_record *r)
 {
-	return __safec_add_to_rb(rb, r);
+	return __ksc_add_to_rb(rb, r);
 }
 
 __unsafe static char setup_text_buf[PRINTKRB_RECORD_MAX] __initdata;
@@ -1739,7 +1739,7 @@ out:
 
 __unsafe static bool __read_mostly ignore_loglevel;
 
-static int __init ignore_loglevel_setup(char *str)
+static int __init ignore_loglevel_setup(char *__safec_nullable str)
 {
 	ignore_loglevel = true;
 	pr_info("debug: ignoring loglevel setting.\n");
@@ -3170,9 +3170,14 @@ static int __add_preferred_console(const char *__safec_nullable name,
 	return 0;
 }
 
-static int __init console_msg_format_setup(char *str)
+static int __init console_msg_format_setup(char *__safec_nullable str)
 {
-	const char *__null_terminated s = pk_forge_nt(str);
+	const char *__null_terminated s;
+
+	if (!str)
+		return 0;
+
+	s = pk_forge_nt(str);
 
 	if (!strcmp(s, "syslog"))
 		console_msg_format = MSG_FORMAT_SYSLOG;
@@ -3279,8 +3284,10 @@ __unsafe static __always_inline int __console_setup(char *str)
  * Set up a console.  Called via do_early_param() in init/main.c
  * for each "console=" parameter in the boot command line.
  */
-static int __init console_setup(char *str)
+static int __init console_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return __console_setup(str);
 }
 __setup("console=", console_setup);
@@ -3351,7 +3358,7 @@ EXPORT_SYMBOL_GPL(match_devname_and_update_preferred_console);
 bool console_suspend_enabled = true;
 EXPORT_SYMBOL(console_suspend_enabled);
 
-static int __init console_suspend_disable(char *str)
+static int __init console_suspend_disable(char *__safec_nullable str)
 {
 	console_suspend_enabled = false;
 	return 1;
@@ -3410,7 +3417,7 @@ void console_suspend_all(void)
 	 * is guaranteed that all printing has stopped when this function
 	 * completes.
 	 */
-	__safec_console_synchronize_srcu();
+	__ksc_console_synchronize_srcu();
 }
 
 void console_resume_all(void)
@@ -3437,7 +3444,7 @@ void console_resume_all(void)
 		 * contexts must be able to see they are no longer suspended so
 		 * that they are guaranteed to wake up and resume printing.
 		 */
-		__safec_console_synchronize_srcu();
+		__ksc_console_synchronize_srcu();
 	}
 
 	printk_get_console_flush_type(&ft);
@@ -4232,7 +4239,7 @@ void console_suspend(struct console *console)
 	 * the caller can suspend the port without risk of another context
 	 * using the port.
 	 */
-	__safec_console_synchronize_srcu();
+	__ksc_console_synchronize_srcu();
 }
 EXPORT_SYMBOL(console_suspend);
 
@@ -4251,7 +4258,7 @@ void console_resume(struct console *console)
 	 * printing context must be able to see it is enabled so that
 	 * it is guaranteed to wake up and resume printing.
 	 */
-	__safec_console_synchronize_srcu();
+	__ksc_console_synchronize_srcu();
 
 	printk_get_console_flush_type(&ft);
 	if (is_nbcon && ft.nbcon_offload)
@@ -4517,7 +4524,7 @@ subsys_initcall(printk_set_kthreads_ready);
 
 __unsafe static int __read_mostly keep_bootcon;
 
-static int __init keep_bootcon_setup(char *str)
+static int __init keep_bootcon_setup(char *__safec_nullable str)
 {
 	keep_bootcon = 1;
 	pr_info("debug: skip boot console de-registration.\n");
@@ -4974,7 +4981,7 @@ static int unregister_console_locked(struct console *console)
 	 * must not be able to see this console in the list so that any
 	 * exit/cleanup routines can be performed safely.
 	 */
-	__safec_console_synchronize_srcu();
+	__ksc_console_synchronize_srcu();
 
 	/*
 	 * With this console gone, the global flags tracking registered
@@ -5056,7 +5063,7 @@ void console_force_preferred_locked(struct console *con)
 	 * can be added to the beginning of the console list and its forward
 	 * list pointer can be re-initialized.
 	 */
-	__safec_console_synchronize_srcu();
+	__ksc_console_synchronize_srcu();
 
 	con->flags |= CON_CONSDEV;
 	WARN_ON(!con->device);

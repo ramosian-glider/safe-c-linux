@@ -82,18 +82,18 @@ void complete_all(struct completion *x)
 }
 EXPORT_SYMBOL(complete_all);
 
-__unsafe static __always_inline int __safec_comp_signal_pending_state(int state)
+__unsafe static __always_inline int __ksc_comp_signal_pending_state(int state)
 {
 	return signal_pending_state(state, current);
 }
 
-__unsafe static __always_inline void __safec_comp_set_state_raw(int state)
+__unsafe static __always_inline void __ksc_comp_set_state_raw(int state)
 {
 	__set_current_state(state);
 }
 
 __unsafe static __always_inline void
-__safec_comp_init_swait(struct swait_queue *wait)
+__ksc_comp_init_swait(struct swait_queue *wait)
 {
 	wait->task = current;
 	INIT_LIST_HEAD(&wait->task_list);
@@ -108,15 +108,15 @@ do_wait_for_common(struct completion *x,
 			.task_list = LIST_HEAD_INIT(wait.task_list),
 		};
 
-		__safec_comp_init_swait(&wait);
+		__ksc_comp_init_swait(&wait);
 
 		do {
-			if (__safec_comp_signal_pending_state(state)) {
+			if (__ksc_comp_signal_pending_state(state)) {
 				timeout = -ERESTARTSYS;
 				break;
 			}
 			__prepare_to_swait(&x->wait, &wait);
-			__safec_comp_set_state_raw(state);
+			__ksc_comp_set_state_raw(state);
 			raw_spin_unlock_irq(&x->wait.lock);
 			timeout = action(timeout);
 			raw_spin_lock_irq(&x->wait.lock);

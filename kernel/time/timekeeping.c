@@ -772,7 +772,7 @@ static __always_inline u64 timekeeping_get_ns(const struct tk_read_base *tkr)
 static void update_fast_timekeeper(const struct tk_read_base *tkr,
 				   struct tk_fast *tkf);
 
-__unsafe static __always_inline void __safec_tk_copy_latch_base(struct tk_read_base *base)
+__unsafe static __always_inline void __ksc_tk_copy_latch_base(struct tk_read_base *base)
 {
 	struct tk_read_base *__bidi_indexable arr =
 		__unsafe_forge_bidi_indexable(struct tk_read_base *, base,
@@ -780,14 +780,14 @@ __unsafe static __always_inline void __safec_tk_copy_latch_base(struct tk_read_b
 	tk_copy_read_base(&arr[1], &arr[0]);
 }
 
-__unsafe static __always_inline u64 __safec_ktime_get_fast_mono_ns(void);
-__unsafe static __always_inline u64 __safec_ktime_get_fast_raw_ns(void);
-__unsafe static __always_inline void __safec_update_fast_timekeepers(struct timekeeper *tk);
-__unsafe static __always_inline void __safec_tk_core_restore_shadow(void);
-__unsafe static __always_inline int __safec_tk_core_inject_offset(const struct timespec64 *ts);
-__unsafe static __always_inline void __safec_tk_core_update_from_shadow(unsigned int action);
-__unsafe static __always_inline void __safec_tk_core_basic_setup(void);
-__unsafe static __always_inline bool __safec_tk_core_advance(enum timekeeping_adv_mode mode);
+__unsafe static __always_inline u64 __ksc_ktime_get_fast_mono_ns(void);
+__unsafe static __always_inline u64 __ksc_ktime_get_fast_raw_ns(void);
+__unsafe static __always_inline void __ksc_update_fast_timekeepers(struct timekeeper *tk);
+__unsafe static __always_inline void __ksc_tk_core_restore_shadow(void);
+__unsafe static __always_inline int __ksc_tk_core_inject_offset(const struct timespec64 *ts);
+__unsafe static __always_inline void __ksc_tk_core_update_from_shadow(unsigned int action);
+__unsafe static __always_inline void __ksc_tk_core_basic_setup(void);
+__unsafe static __always_inline bool __ksc_tk_core_advance(enum timekeeping_adv_mode mode);
 
 static void update_fast_timekeeper(const struct tk_read_base *tkr,
 				   struct tk_fast *tkf)
@@ -804,7 +804,7 @@ static void update_fast_timekeeper(const struct tk_read_base *tkr,
 	write_seqcount_latch(&tkf->seq);
 
 	/* Update base[1] */
-	__safec_tk_copy_latch_base(base);
+	__ksc_tk_copy_latch_base(base);
 
 	write_seqcount_latch_end(&tkf->seq);
 }
@@ -857,17 +857,17 @@ static __always_inline u64 __ktime_get_fast_ns(struct tk_fast *tkf)
  * of the following timestamps. Callers need to be aware of that and
  * deal with it.
  */
-__unsafe static __always_inline u64 __safec_ktime_get_fast_mono_ns(void)
+__unsafe static __always_inline u64 __ksc_ktime_get_fast_mono_ns(void)
 {
 	return __ktime_get_fast_ns(&tk_fast_mono);
 }
 
-__unsafe static __always_inline u64 __safec_ktime_get_fast_raw_ns(void)
+__unsafe static __always_inline u64 __ksc_ktime_get_fast_raw_ns(void)
 {
 	return __ktime_get_fast_ns(&tk_fast_raw);
 }
 
-__unsafe static __always_inline void __safec_update_fast_timekeepers(struct timekeeper *tk)
+__unsafe static __always_inline void __ksc_update_fast_timekeepers(struct timekeeper *tk)
 {
 	update_fast_timekeeper(&tk->tkr_mono, &tk_fast_mono);
 	update_fast_timekeeper(&tk->tkr_raw,  &tk_fast_raw);
@@ -875,7 +875,7 @@ __unsafe static __always_inline void __safec_update_fast_timekeepers(struct time
 
 u64 notrace ktime_get_mono_fast_ns(void)
 {
-	return __safec_ktime_get_fast_mono_ns();
+	return __ksc_ktime_get_fast_mono_ns();
 }
 EXPORT_SYMBOL_GPL(ktime_get_mono_fast_ns);
 
@@ -887,7 +887,7 @@ EXPORT_SYMBOL_GPL(ktime_get_mono_fast_ns);
  */
 u64 notrace ktime_get_raw_fast_ns(void)
 {
-	return __safec_ktime_get_fast_raw_ns();
+	return __ksc_ktime_get_fast_raw_ns();
 }
 EXPORT_SYMBOL_GPL(ktime_get_raw_fast_ns);
 
@@ -993,27 +993,27 @@ __unsafe static void halt_fast_timekeeper(const struct timekeeper *tk)
 __unsafe static RAW_NOTIFIER_HEAD(pvclock_gtod_chain);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void *__safec_tk_to_arg(struct timekeeper *tk)
+__unsafe static __always_inline void *__ksc_tk_to_arg(struct timekeeper *tk)
 {
 	return tk;
 }
-__unsafe static __always_inline void *__safec_cs_to_arg(struct clocksource *cs)
+__unsafe static __always_inline void *__ksc_cs_to_arg(struct clocksource *cs)
 {
 	return cs;
 }
-__unsafe static __always_inline struct clocksource *__safec_arg_to_cs(void *data)
+__unsafe static __always_inline struct clocksource *__ksc_arg_to_cs(void *data)
 {
 	return data;
 }
 #else
-#define __safec_tk_to_arg(tk) ((void *)(tk))
-#define __safec_cs_to_arg(cs) ((void *)(cs))
-#define __safec_arg_to_cs(data) ((struct clocksource *)(data))
+#define __ksc_tk_to_arg(tk) ((void *)(tk))
+#define __ksc_cs_to_arg(cs) ((void *)(cs))
+#define __ksc_arg_to_cs(data) ((struct clocksource *)(data))
 #endif
 
 static void update_pvclock_gtod(struct timekeeper *tk, bool was_set)
 {
-	raw_notifier_call_chain(&pvclock_gtod_chain, was_set, __safec_tk_to_arg(tk));
+	raw_notifier_call_chain(&pvclock_gtod_chain, was_set, __ksc_tk_to_arg(tk));
 }
 
 /**
@@ -1178,7 +1178,7 @@ static void timekeeping_update_from_shadow(struct tk_data *tkd, unsigned int act
 		update_vsyscall(tk);
 		update_pvclock_gtod(tk, action & TK_CLOCK_WAS_SET);
 
-		__safec_update_fast_timekeepers(tk);
+		__ksc_update_fast_timekeepers(tk);
 	} else if (tk_is_aux(tk)) {
 		vdso_time_update_aux(tk);
 	}
@@ -2078,14 +2078,14 @@ int do_settimeofday64(const struct timespec64 *ts)
 		ts_delta = timespec64_sub(*ts, xt);
 
 		if (timespec64_compare(&tks->wall_to_monotonic, &ts_delta) > 0) {
-			__safec_tk_core_restore_shadow();
+			__ksc_tk_core_restore_shadow();
 			raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 			return -EINVAL;
 		}
 
 		tk_set_wall_to_mono(tks, timespec64_sub(tks->wall_to_monotonic, ts_delta));
 		tk_set_xtime(tks, ts);
-		__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
+		__ksc_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	}
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -2154,17 +2154,17 @@ static int __timekeeping_inject_offset(struct tk_data *tkd, const struct timespe
 	return 0;
 }
 
-__unsafe static __always_inline void __safec_tk_core_restore_shadow(void)
+__unsafe static __always_inline void __ksc_tk_core_restore_shadow(void)
 {
 	timekeeping_restore_shadow(&tk_core);
 }
 
-__unsafe static __always_inline int __safec_tk_core_inject_offset(const struct timespec64 *ts)
+__unsafe static __always_inline int __ksc_tk_core_inject_offset(const struct timespec64 *ts)
 {
 	return __timekeeping_inject_offset(&tk_core, ts);
 }
 
-__unsafe static __always_inline void __safec_tk_core_update_from_shadow(unsigned int action)
+__unsafe static __always_inline void __ksc_tk_core_update_from_shadow(unsigned int action)
 {
 	timekeeping_update_from_shadow(&tk_core, action);
 }
@@ -2175,7 +2175,7 @@ static int timekeeping_inject_offset(const struct timespec64 *ts)
 	int ret;
 
 	raw_spin_lock_irqsave(&tk_core.lock, flags);
-	ret = __safec_tk_core_inject_offset(ts);
+	ret = __ksc_tk_core_inject_offset(ts);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
 	/* Signal hrtimers about time change */
@@ -2232,15 +2232,23 @@ static void __timekeeping_set_tai_offset(struct timekeeper *tk, s32 tai_offset)
  *
  * Accumulates current time interval and initializes new clocksource
  */
-static int change_clocksource(void *data)
+static int change_clocksource(void *__safec_nullable data)
 {
 #ifdef __SAFE_C__
-	struct clocksource *__single new = __safec_arg_to_cs(data);
+	struct clocksource *__single new;
 	struct clocksource *_Unchecked __safec_nullable old = 0;
 #else
-	struct clocksource *new = data, *old = NULL;
+	struct clocksource *new, *old = NULL;
 #endif
 	unsigned long flags;
+
+	if (unlikely(!data))
+		return 0;
+#ifdef __SAFE_C__
+	new = __ksc_arg_to_cs(data);
+#else
+	new = data;
+#endif
 
 	/*
 	 * If the clocksource is in a module, get a module reference.
@@ -2263,7 +2271,7 @@ static int change_clocksource(void *data)
 		timekeeping_forward_now(tks);
 		old = tk_tkr_clock(&tks->tkr_mono);
 		tk_setup_internals(tks, new);
-		__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
+		__ksc_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	}
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -2294,7 +2302,7 @@ int timekeeping_notify(struct clocksource *clock)
 	/* Disable inlined reads accross the clocksource switch */
 	clocksource_disable_inline_read();
 
-	stop_machine(change_clocksource, __safec_cs_to_arg(clock), NULL);
+	stop_machine(change_clocksource, __ksc_cs_to_arg(clock), NULL);
 
 	/*
 	 * If the clocksource has been selected and supports inlined reads
@@ -2469,7 +2477,7 @@ tk_init_default_clock(struct timekeeper *tks)
 /*
  * timekeeping_init - Initializes the clocksource and common timekeeping values
  */
-__unsafe static __always_inline void __safec_tk_core_basic_setup(void)
+__unsafe static __always_inline void __ksc_tk_core_basic_setup(void)
 {
 	tkd_basic_setup(&tk_core, TIMEKEEPER_CORE, true);
 }
@@ -2480,7 +2488,7 @@ void __init timekeeping_init(void)
 	struct timekeeper *tks = &tk_core.shadow_timekeeper;
 	unsigned long flags;
 
-	__safec_tk_core_basic_setup();
+	__ksc_tk_core_basic_setup();
 	tk_aux_setup();
 
 	read_persistent_wall_and_boot_offset(&wall_time, &boot_offset);
@@ -2527,7 +2535,7 @@ void __init timekeeping_init(void)
 	 * cs_tick_adj via ntp_clear(). Clearing NTP here is otherwise
 	 * redundant as ntp_init() already initialised it above.
 	 */
-	__safec_tk_core_update_from_shadow(TK_UPDATE_ALL);
+	__ksc_tk_core_update_from_shadow(TK_UPDATE_ALL);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 }
 
@@ -2676,7 +2684,7 @@ void timekeeping_resume(void)
 
 	tk_core.shadow_timekeeper.ntp_error = 0;
 	timekeeping_suspended = 0;
-	__safec_tk_core_update_from_shadow(TK_CLOCK_WAS_SET);
+	__ksc_tk_core_update_from_shadow(TK_CLOCK_WAS_SET);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
 	touch_softlockup_watchdog();
@@ -2749,7 +2757,7 @@ int timekeeping_suspend(void)
 		}
 	}
 
-	__safec_tk_core_update_from_shadow(0);
+	__ksc_tk_core_update_from_shadow(0);
 	halt_fast_timekeeper(tks);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 
@@ -3103,7 +3111,7 @@ static bool __timekeeping_advance(struct tk_data *tkd, enum timekeeping_adv_mode
 	return !!clock_set;
 }
 
-__unsafe static __always_inline bool __safec_tk_core_advance(enum timekeeping_adv_mode mode)
+__unsafe static __always_inline bool __ksc_tk_core_advance(enum timekeeping_adv_mode mode)
 {
 	return __timekeeping_advance(&tk_core, mode);
 }
@@ -3114,7 +3122,7 @@ static bool timekeeping_advance(enum timekeeping_adv_mode mode)
 	bool ret;
 
 	raw_spin_lock_irqsave(&tk_core.lock, flags);
-	ret = __safec_tk_core_advance(mode);
+	ret = __ksc_tk_core_advance(mode);
 	raw_spin_unlock_irqrestore(&tk_core.lock, flags);
 	return ret;
 }
@@ -3510,7 +3518,7 @@ static int __do_adjtimex(struct tk_data *tkd, struct __kernel_timex *txc,
  * do_adjtimex() - Accessor function to NTP __do_adjtimex function
  * @txc:	Pointer to kernel_timex structure containing NTP parameters
  */
-__unsafe static __always_inline int __safec_tk_core_do_adjtimex(struct __kernel_timex *txc,
+__unsafe static __always_inline int __ksc_tk_core_do_adjtimex(struct __kernel_timex *txc,
 								struct adjtimex_result *result)
 {
 	return __do_adjtimex(&tk_core, txc, result);
@@ -3521,7 +3529,7 @@ int do_adjtimex(struct __kernel_timex *txc)
 	struct adjtimex_result result = { };
 	int ret;
 
-	ret = __safec_tk_core_do_adjtimex(txc, &result);
+	ret = __ksc_tk_core_do_adjtimex(txc, &result);
 	if (ret < 0)
 		return ret;
 

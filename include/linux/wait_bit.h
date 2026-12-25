@@ -41,7 +41,7 @@ int wake_bit_function(struct wait_queue_entry *wq_entry, unsigned mode, int sync
 	struct wait_bit_queue_entry name = {					\
 		.key = __WAIT_BIT_KEY_INITIALIZER(word, bit),			\
 		.wq_entry = {							\
-			.private	= __safec_wait_priv_task(current),	\
+			.private	= __ksc_wait_priv_task(current),	\
 			.func		= wake_bit_function,			\
 			.entry		=					\
 				LIST_HEAD_INIT((name).wq_entry.entry),		\

@@ -387,7 +387,7 @@ locks_inode_context(const struct inode *inode)
 /* for walking lists of file_locks linked by fl_list */
 #define for_each_file_lock(_fl, _head)	list_for_each_entry(_fl, _head, c.flc_list)
 
-__unsafe static inline int __safec_locks_lock_file_wait(struct file *filp,
+__unsafe static inline int __ksc_locks_lock_file_wait(struct file *filp,
 							struct file_lock *fl)
 {
 	return locks_lock_inode_wait(file_inode(filp), fl);
@@ -395,7 +395,7 @@ __unsafe static inline int __safec_locks_lock_file_wait(struct file *filp,
 
 static inline int locks_lock_file_wait(struct file *filp, struct file_lock *fl)
 {
-	return __safec_locks_lock_file_wait(filp, fl);
+	return __ksc_locks_lock_file_wait(filp, fl);
 }
 
 #ifdef CONFIG_FILE_LOCKING
@@ -549,14 +549,14 @@ static inline int try_break_deleg(struct inode *inode, unsigned int flags,
 	return 0;
 }
 
-__unsafe static inline void __safec_filelock_bug(void)
+__unsafe static inline void __ksc_filelock_bug(void)
 {
 	BUG();
 }
 
 static inline int break_deleg_wait(struct delegated_inode *delegated_inode)
 {
-	__safec_filelock_bug();
+	__ksc_filelock_bug();
 	return 0;
 }
 

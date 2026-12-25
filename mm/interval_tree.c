@@ -14,12 +14,12 @@
 #ifdef __SAFE_C__
 #undef rb_parent
 __unsafe static inline struct rb_node *__safec_nullable
-__safec_rb_parent(const struct rb_node *r)
+__ksc_rb_parent(const struct rb_node *r)
 {
 	return __unsafe_forge_single(struct rb_node *__safec_nullable,
 				     r->__rb_parent_color & ~3);
 }
-#define rb_parent(r) __safec_rb_parent(r)
+#define rb_parent(r) __ksc_rb_parent(r)
 
 #undef __RB_INST
 #define __RB_INST(n, RBNAME, RBSTRUCT, RBFIELD, val, aug, fold)		\

@@ -47,12 +47,12 @@ faux_remove_obj_groups(struct device *dev, const struct faux_object *faux_obj)
 		(const struct attribute_group *const *)faux_obj->groups);
 }
 
-__unsafe static __always_inline int __safec_faux_add_groups(struct device *dev)
+__unsafe static __always_inline int __ksc_faux_add_groups(struct device *dev)
 {
 	return faux_add_obj_groups(dev, to_faux_object(dev));
 }
 
-__unsafe static __always_inline void __safec_faux_remove_groups(struct device *dev)
+__unsafe static __always_inline void __ksc_faux_remove_groups(struct device *dev)
 {
 	faux_remove_obj_groups(dev, to_faux_object(dev));
 }
@@ -90,7 +90,7 @@ static int faux_probe(struct device *dev)
 	 * initialized correctly
 	 */
 	if (faux_obj->groups) {
-		ret = __safec_faux_add_groups(dev);
+		ret = __ksc_faux_add_groups(dev);
 		if (ret && faux_ops && faux_ops->remove)
 			faux_ops->remove(&to_faux_object(dev)->faux_dev);
 	}
@@ -107,7 +107,7 @@ static void faux_remove(struct device *dev)
 		faux_ops = faux_obj->faux_ops;
 	}
 	if (faux_obj->groups)
-		__safec_faux_remove_groups(dev);
+		__ksc_faux_remove_groups(dev);
 
 	if (faux_ops && faux_ops->remove)
 		faux_ops->remove(&to_faux_object(dev)->faux_dev);
@@ -313,7 +313,7 @@ faux_register_root(int *err)
 	return *err ? NULL : root;
 }
 
-__unsafe static __always_inline int __safec_faux_driver_register(void)
+__unsafe static __always_inline int __ksc_faux_driver_register(void)
 {
 	return driver_register(&faux_driver);
 }
@@ -331,7 +331,7 @@ int __init faux_bus_init(void)
 	if (ret)
 		goto err_deregister_root;
 
-	ret = __safec_faux_driver_register();
+	ret = __ksc_faux_driver_register();
 	if (ret)
 		goto err_deregister_bus;
 

@@ -13,7 +13,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static inline spinlock_t *_Unchecked __unsafe_indexable __safec_nullable
-__safec_alloc_bucket_locks(unsigned int size, gfp_t gfp)
+__ksc_alloc_bucket_locks(unsigned int size, gfp_t gfp)
 {
 	void *_Unchecked __safec_nullable raw =
 		kvmalloc(size_mul(sizeof(spinlock_t), size), gfp);
@@ -22,7 +22,7 @@ __safec_alloc_bucket_locks(unsigned int size, gfp_t gfp)
 }
 
 __unsafe static inline void
-__safec_init_bucket_lock(spinlock_t *_Unchecked __unsafe_indexable tlocks,
+__ksc_init_bucket_lock(spinlock_t *_Unchecked __unsafe_indexable tlocks,
 			 unsigned int i, const char *name,
 			 struct lock_class_key *key)
 {
@@ -33,7 +33,7 @@ __safec_init_bucket_lock(spinlock_t *_Unchecked __unsafe_indexable tlocks,
 }
 
 __unsafe static inline void
-__safec_store_bucket_locks(spinlock_t *_Unchecked __safec_nullable *locks,
+__ksc_store_bucket_locks(spinlock_t *_Unchecked __safec_nullable *locks,
 			   spinlock_t *_Unchecked __unsafe_indexable __safec_nullable tlocks)
 {
 	*locks = __unsafe_forge_single(spinlock_t *, tlocks);
@@ -62,11 +62,11 @@ int __alloc_bucket_spinlocks(spinlock_t *_Unchecked __safec_nullable *locks,
 
 	if (sizeof(spinlock_t) != 0) {
 #ifdef __SAFE_C__
-		tlocks = __safec_alloc_bucket_locks(size, gfp);
+		tlocks = __ksc_alloc_bucket_locks(size, gfp);
 		if (!tlocks)
 			return -ENOMEM;
 		for (i = 0; i < size; i++)
-			__safec_init_bucket_lock(tlocks, i, name, key);
+			__ksc_init_bucket_lock(tlocks, i, name, key);
 #else
 		tlocks = kvmalloc_objs(spinlock_t, size, gfp);
 		if (!tlocks)
@@ -79,7 +79,7 @@ int __alloc_bucket_spinlocks(spinlock_t *_Unchecked __safec_nullable *locks,
 	}
 
 #ifdef __SAFE_C__
-	__safec_store_bucket_locks(locks, tlocks);
+	__ksc_store_bucket_locks(locks, tlocks);
 #else
 	*locks = tlocks;
 #endif

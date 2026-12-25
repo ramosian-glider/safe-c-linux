@@ -27,26 +27,26 @@ struct acpi_device;
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const void *__safec_nullable
-__safec_of_node_data(const struct device_node *__safec_nullable np)
+__ksc_of_node_data(const struct device_node *__safec_nullable np)
 {
 	return np;
 }
 
 __unsafe static __always_inline const void *__safec_nullable
-__safec_fwnode_data(const struct fwnode_handle *__safec_nullable fwnode)
+__ksc_fwnode_data(const struct fwnode_handle *__safec_nullable fwnode)
 {
 	return fwnode;
 }
 
 __unsafe static __always_inline const void *__safec_nullable
-__safec_acpi_dev_data(const struct acpi_device *__safec_nullable adev)
+__ksc_acpi_dev_data(const struct acpi_device *__safec_nullable adev)
 {
 	return adev;
 }
 #else
-#define __safec_of_node_data(np) (np)
-#define __safec_fwnode_data(fwnode) (fwnode)
-#define __safec_acpi_dev_data(adev) (adev)
+#define __ksc_of_node_data(np) (np)
+#define __ksc_fwnode_data(fwnode) (fwnode)
+#define __ksc_acpi_dev_data(adev) (adev)
 #endif
 
 int __must_check companion_bus_register(const struct bus_type *bus);
@@ -131,7 +131,7 @@ static inline struct device *__safec_nullable
 bus_find_device_by_of_node(const struct bus_type *bus,
 			   const struct device_node *__safec_nullable np)
 {
-	return bus_find_device(bus, NULL, __safec_of_node_data(np),
+	return bus_find_device(bus, NULL, __ksc_of_node_data(np),
 			       device_match_of_node);
 }
 
@@ -145,7 +145,7 @@ static inline struct device *__safec_nullable
 bus_find_device_by_fwnode(const struct bus_type *bus,
 			   const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return bus_find_device(bus, NULL, __safec_fwnode_data(fwnode),
+	return bus_find_device(bus, NULL, __ksc_fwnode_data(fwnode),
 			       device_match_fwnode);
 }
 
@@ -187,7 +187,7 @@ static inline struct device *__safec_nullable
 bus_find_device_by_acpi_dev(const struct bus_type *bus,
 			     const struct acpi_device *__safec_nullable adev)
 {
-	return bus_find_device(bus, NULL, __safec_acpi_dev_data(adev),
+	return bus_find_device(bus, NULL, __ksc_acpi_dev_data(adev),
 			       device_match_acpi_dev);
 }
 #else

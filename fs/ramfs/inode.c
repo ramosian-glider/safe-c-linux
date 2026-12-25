@@ -55,14 +55,14 @@ static const struct super_operations ramfs_ops;
 static const struct inode_operations ramfs_dir_inode_operations;
 
 __unsafe static __always_inline void
-__safec_ramfs_inode_init_owner(struct inode *inode, const struct inode *__safec_nullable dir,
+__ksc_ramfs_inode_init_owner(struct inode *inode, const struct inode *__safec_nullable dir,
 			       umode_t mode)
 {
 	inode_init_owner(&nop_mnt_idmap, inode, dir, mode);
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_init_mapping(struct inode *inode)
+__ksc_ramfs_init_mapping(struct inode *inode)
 {
 	inode->i_mapping->a_ops = &ram_aops;
 	mapping_set_gfp_mask(inode->i_mapping, GFP_HIGHUSER);
@@ -70,7 +70,7 @@ __safec_ramfs_init_mapping(struct inode *inode)
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_init_mode(struct inode *inode, umode_t mode, dev_t dev)
+__ksc_ramfs_init_mode(struct inode *inode, umode_t mode, dev_t dev)
 {
 	switch (mode & S_IFMT) {
 	default:
@@ -101,22 +101,22 @@ struct inode *ramfs_get_inode(struct super_block *sb,
 
 	if (inode) {
 		inode->i_ino = get_next_ino();
-		__safec_ramfs_inode_init_owner(inode, dir, mode);
-		__safec_ramfs_init_mapping(inode);
+		__ksc_ramfs_inode_init_owner(inode, dir, mode);
+		__ksc_ramfs_init_mapping(inode);
 		simple_inode_init_ts(inode);
-		__safec_ramfs_init_mode(inode, mode, dev);
+		__ksc_ramfs_init_mode(inode, mode, dev);
 	}
 	return inode;
 }
 
 __unsafe static __always_inline struct super_block *
-__safec_ramfs_inode_sb(const struct inode *inode)
+__ksc_ramfs_inode_sb(const struct inode *inode)
 {
 	return inode->i_sb;
 }
 
 __unsafe static __always_inline struct timespec64
-__safec_ramfs_inode_set_mtime(struct inode *inode, struct timespec64 ts)
+__ksc_ramfs_inode_set_mtime(struct inode *inode, struct timespec64 ts)
 {
 	return inode_set_mtime_to_ts(inode, ts);
 }
@@ -128,11 +128,11 @@ __safec_ramfs_inode_set_mtime(struct inode *inode, struct timespec64 ts)
 __unsafe static __always_inline struct inode *__safec_nullable
 ramfs_get_inode_dir(struct inode *dir, umode_t mode, dev_t dev)
 {
-	return ramfs_get_inode(__safec_ramfs_inode_sb(dir), dir, mode, dev);
+	return ramfs_get_inode(__ksc_ramfs_inode_sb(dir), dir, mode, dev);
 }
 
 __unsafe static __always_inline struct inode *__safec_nullable
-__safec_ramfs_init_sec_dentry_dir(struct inode *dir,
+__ksc_ramfs_init_sec_dentry_dir(struct inode *dir,
 				  struct dentry *dentry, umode_t mode,
 				  dev_t dev, int *error_out)
 {
@@ -155,7 +155,7 @@ __safec_ramfs_init_sec_dentry_dir(struct inode *dir,
 }
 
 __unsafe static __always_inline struct inode *__safec_nullable
-__safec_ramfs_tmpfile_inode(struct inode *dir, struct file *file, umode_t mode,
+__ksc_ramfs_tmpfile_inode(struct inode *dir, struct file *file, umode_t mode,
 			    int *err)
 {
 	struct inode *inode = ramfs_get_inode(dir->i_sb, dir, mode, 0);
@@ -180,19 +180,19 @@ ramfs_mknod(const struct mnt_idmap *idmap, struct inode *dir,
 {
 	int error = 0;
 	struct inode *__single __safec_nullable inode =
-		__safec_ramfs_init_sec_dentry_dir(dir, dentry, mode, dev,
+		__ksc_ramfs_init_sec_dentry_dir(dir, dentry, mode, dev,
 						  &error);
 
 	if (inode) {
 		d_make_persistent(dentry, inode);
-		__safec_ramfs_inode_set_mtime(dir,
+		__ksc_ramfs_inode_set_mtime(dir,
 					      inode_set_ctime_current(dir));
 	}
 	return error;
 }
 
 __unsafe static __always_inline int
-__safec_ramfs_mknod_nop(struct inode *dir, struct dentry *dentry,
+__ksc_ramfs_mknod_nop(struct inode *dir, struct dentry *dentry,
 			umode_t mode, dev_t dev)
 {
 	return ramfs_mknod(&nop_mnt_idmap, dir, dentry, mode, dev);
@@ -211,7 +211,7 @@ __unsafe static struct dentry *ramfs_mkdir(const struct mnt_idmap *idmap,
 static int ramfs_create(const struct mnt_idmap *idmap, struct inode *dir,
 			struct dentry *dentry, umode_t mode)
 {
-	return __safec_ramfs_mknod_nop(dir, dentry, mode | S_IFREG, 0);
+	return __ksc_ramfs_mknod_nop(dir, dentry, mode | S_IFREG, 0);
 }
 
 static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
@@ -219,7 +219,7 @@ static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 {
 	int error = 0;
 	struct inode *__single __safec_nullable inode =
-		__safec_ramfs_init_sec_dentry_dir(dir, dentry,
+		__ksc_ramfs_init_sec_dentry_dir(dir, dentry,
 						  S_IFLNK|S_IRWXUGO, 0,
 						  &error);
 
@@ -229,7 +229,7 @@ static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 		error = page_symlink(inode, symname, l);
 		if (!error) {
 			d_make_persistent(dentry, inode);
-			__safec_ramfs_inode_set_mtime(dir,
+			__ksc_ramfs_inode_set_mtime(dir,
 						      inode_set_ctime_current(dir));
 		} else
 			iput(inode);
@@ -238,7 +238,7 @@ static int ramfs_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 }
 
 __unsafe static __always_inline int
-__safec_ramfs_init_sec_file(struct inode *inode, struct inode *dir,
+__ksc_ramfs_init_sec_file(struct inode *inode, struct inode *dir,
 			    struct file *file)
 {
 	return security_inode_init_security(inode, dir,
@@ -247,7 +247,7 @@ __safec_ramfs_init_sec_file(struct inode *inode, struct inode *dir,
 }
 
 __unsafe static __always_inline int
-__safec_ramfs_finish_open_simple(struct file *file, int error)
+__ksc_ramfs_finish_open_simple(struct file *file, int error)
 {
 	return finish_open_simple(file, error);
 }
@@ -258,10 +258,10 @@ static int ramfs_tmpfile(const struct mnt_idmap *idmap,
 	struct inode *__safec_nullable inode;
 	int error = 0;
 
-	inode = __safec_ramfs_tmpfile_inode(dir, file, mode, &error);
+	inode = __ksc_ramfs_tmpfile_inode(dir, file, mode, &error);
 	if (inode)
 		d_tmpfile(file, inode);
-	return __safec_ramfs_finish_open_simple(file, error);
+	return __ksc_ramfs_finish_open_simple(file, error);
 }
 
 static const struct inode_operations ramfs_dir_inode_operations = {
@@ -278,13 +278,13 @@ static const struct inode_operations ramfs_dir_inode_operations = {
 };
 
 __unsafe static __always_inline struct ramfs_fs_info *__single
-__safec_ramfs_dentry_info(const struct dentry *root)
+__ksc_ramfs_dentry_info(const struct dentry *root)
 {
 	return root->d_sb->s_fs_info;
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_show_mode(struct seq_file *m, umode_t mode)
+__ksc_ramfs_show_mode(struct seq_file *m, umode_t mode)
 {
 	seq_printf(m, ",mode=%o", mode);
 }
@@ -294,10 +294,10 @@ __safec_ramfs_show_mode(struct seq_file *m, umode_t mode)
  */
 static int ramfs_show_options(struct seq_file *m, struct dentry *root)
 {
-	struct ramfs_fs_info *__single fsi = __safec_ramfs_dentry_info(root);
+	struct ramfs_fs_info *__single fsi = __ksc_ramfs_dentry_info(root);
 
 	if (fsi->mount_opts.mode != RAMFS_DEFAULT_MODE)
-		__safec_ramfs_show_mode(m, fsi->mount_opts.mode);
+		__ksc_ramfs_show_mode(m, fsi->mount_opts.mode);
 	return 0;
 }
 
@@ -313,7 +313,7 @@ enum ramfs_param {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const void *_Unchecked
-__safec_ramfs_oct_data(void)
+__ksc_ramfs_oct_data(void)
 {
 	return __unsafe_forge_single(const void *, 8);
 }
@@ -328,7 +328,7 @@ static int ramfs_param_is_u32oct(struct p_log *log,
 		.type = p->type,
 		.opt = p->opt,
 		.flags = p->flags,
-		.data = __safec_ramfs_oct_data(),
+		.data = __ksc_ramfs_oct_data(),
 	};
 
 	return fs_param_is_u32(log, &oct_p, param, result);
@@ -346,7 +346,7 @@ const struct fs_parameter_spec ramfs_fs_parameters[] = {
 #endif
 
 __unsafe static __always_inline struct ramfs_fs_info *__safec_nullable __single
-__safec_ramfs_fc_info(const struct fs_context *fc)
+__ksc_ramfs_fc_info(const struct fs_context *fc)
 {
 	return fc->s_fs_info;
 }
@@ -357,7 +357,7 @@ static int ramfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 	struct ramfs_fs_info *__safec_nullable __single fsi;
 	int opt;
 
-	if (!__safec_ramfs_fc_info(fc))
+	if (!__ksc_ramfs_fc_info(fc))
 		return -EINVAL;
 
 	opt = fs_parse(fc, ramfs_fs_parameters, param, &result);
@@ -376,7 +376,7 @@ static int ramfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 	if (opt < 0)
 		return opt;
 
-	fsi = __safec_ramfs_fc_info(fc);
+	fsi = __ksc_ramfs_fc_info(fc);
 	if (!fsi)
 		return -EINVAL;
 
@@ -390,7 +390,7 @@ static int ramfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 }
 
 __unsafe static __always_inline int
-__safec_ramfs_setup_sb(struct super_block *sb)
+__ksc_ramfs_setup_sb(struct super_block *sb)
 {
 	struct ramfs_fs_info *__single fsi = sb->s_fs_info;
 	struct inode *inode;
@@ -413,7 +413,7 @@ __safec_ramfs_setup_sb(struct super_block *sb)
 
 static int ramfs_fill_super(struct super_block *sb, struct fs_context *fc)
 {
-	return __safec_ramfs_setup_sb(sb);
+	return __ksc_ramfs_setup_sb(sb);
 }
 
 static int ramfs_get_tree(struct fs_context *fc)
@@ -422,7 +422,7 @@ static int ramfs_get_tree(struct fs_context *fc)
 }
 
 static __always_inline void
-__safec_ramfs_free_fc_info(struct fs_context *fc)
+__ksc_ramfs_free_fc_info(struct fs_context *fc)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -435,7 +435,7 @@ __safec_ramfs_free_fc_info(struct fs_context *fc)
 
 static void ramfs_free_fc(struct fs_context *fc)
 {
-	__safec_ramfs_free_fc_info(fc);
+	__ksc_ramfs_free_fc_info(fc);
 }
 
 static const struct fs_context_operations ramfs_context_ops = {
@@ -445,13 +445,13 @@ static const struct fs_context_operations ramfs_context_ops = {
 };
 
 __unsafe static __always_inline void
-__safec_ramfs_fc_set_info(struct fs_context *fc, struct ramfs_fs_info *_Owned fsi)
+__ksc_ramfs_fc_set_info(struct fs_context *fc, struct ramfs_fs_info *_Owned fsi)
 {
 	fc->s_fs_info = fsi;
 }
 
 __unsafe static __always_inline void
-__safec_ramfs_sb_free_info(struct super_block *sb)
+__ksc_ramfs_sb_free_info(struct super_block *sb)
 {
 	kfree(sb->s_fs_info);
 }
@@ -465,14 +465,14 @@ int ramfs_init_fs_context(struct fs_context *fc)
 		return -ENOMEM;
 
 	fsi->mount_opts.mode = RAMFS_DEFAULT_MODE;
-	__safec_ramfs_fc_set_info(fc, fsi);
+	__ksc_ramfs_fc_set_info(fc, fsi);
 	fc->ops = &ramfs_context_ops;
 	return 0;
 }
 
 void ramfs_kill_sb(struct super_block *sb)
 {
-	__safec_ramfs_sb_free_info(sb);
+	__ksc_ramfs_sb_free_info(sb);
 	kill_anon_super(sb);
 }
 
@@ -484,13 +484,13 @@ __unsafe static struct file_system_type ramfs_fs_type = {
 	.fs_flags	= FS_USERNS_MOUNT,
 };
 
-__unsafe static __always_inline int __safec_init_ramfs_fs(void)
+__unsafe static __always_inline int __ksc_init_ramfs_fs(void)
 {
 	return register_filesystem(&ramfs_fs_type);
 }
 
 static int __init init_ramfs_fs(void)
 {
-	return __safec_init_ramfs_fs();
+	return __ksc_init_ramfs_fs();
 }
 fs_initcall(init_ramfs_fs);

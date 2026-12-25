@@ -303,7 +303,7 @@ static void attribute_container_release(struct device *classdev)
  * which is not relinquished until the release of the classdev.
  */
 __unsafe static __always_inline void
-__safec_ac_add_device_impl(struct device *dev,
+__ksc_ac_add_device_impl(struct device *dev,
 			   int (*fn)(struct attribute_container *,
 				     struct device *,
 				     struct device *))
@@ -343,7 +343,7 @@ attribute_container_add_device(struct device *dev,
 					 struct device *,
 					 struct device *))
 {
-	__safec_ac_add_device_impl(dev, fn);
+	__ksc_ac_add_device_impl(dev, fn);
 }
 
 

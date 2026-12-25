@@ -804,16 +804,16 @@ struct cpu_hw_events {
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct event_constraint *
-__safec_ec_next(struct event_constraint *e)
+__ksc_ec_next(struct event_constraint *e)
 {
 	struct event_constraint *__unsafe_indexable p = e;
 
 	return __unsafe_forge_single(struct event_constraint *, p + 1);
 }
 #define for_each_event_constraint(e, c)	\
-	for ((e) = (c); (e)->weight != -1; (e) = __safec_ec_next(e))
+	for ((e) = (c); (e)->weight != -1; (e) = __ksc_ec_next(e))
 #else
-#define __safec_ec_next(e) ((e) + 1)
+#define __ksc_ec_next(e) ((e) + 1)
 #define for_each_event_constraint(e, c)	\
 	for ((e) = (c); (e)->weight != -1; (e)++)
 #endif

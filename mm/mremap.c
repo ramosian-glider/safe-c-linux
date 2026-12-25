@@ -574,7 +574,7 @@ static int move_ptes(struct pagetable_move_control *pmc,
 	if (pmc->need_rmap_locks)
 		take_rmap_locks(vma);
 #ifdef __SAFE_C__
-	mm = __safec_vma_mm(vma);
+	mm = __ksc_vma_mm(vma);
 #else
 	mm = vma->vm_mm;
 #endif
@@ -670,7 +670,7 @@ static int move_ptes(struct pagetable_move_control *pmc,
 			force_flush = true;
 		}
 #ifdef __SAFE_C__
-		mm = __safec_vma_mm(vma);
+		mm = __ksc_vma_mm(vma);
 #endif
 		pte = get_and_clear_ptes(mm, old_addr, old_ptep, nr_ptes);
 		pte = move_pte(pte, old_addr, new_addr);
@@ -690,7 +690,7 @@ static int move_ptes(struct pagetable_move_control *pmc,
 					if (userfaultfd_rwp(vma) && pte_uffd(pte)) {
 						pte = pte_modify(pte, vma->vm_page_prot);
 #ifdef __SAFE_C__
-						mm = __safec_vma_mm(vma);
+						mm = __ksc_vma_mm(vma);
 #endif
 					}
 					pte = pte_clear_uffd(pte);
@@ -699,7 +699,7 @@ static int move_ptes(struct pagetable_move_control *pmc,
 				}
 			}
 #ifdef __SAFE_C__
-			mm = __safec_vma_mm(vma);
+			mm = __ksc_vma_mm(vma);
 #endif
 			set_ptes(mm, new_addr, new_ptep, pte, nr_ptes);
 		}
@@ -783,7 +783,7 @@ static bool move_normal_pmd(struct pagetable_move_control *pmc,
 		return false;
 #ifdef __SAFE_C__
 	vma = __mremap_pmc_old(pmc);
-	mm = __safec_vma_mm(vma);
+	mm = __ksc_vma_mm(vma);
 #endif
 	/*
 	 * The destination pmd shouldn't be established, free_pgtables()
@@ -876,7 +876,7 @@ static bool move_normal_pud(struct pagetable_move_control *pmc,
 		return false;
 #ifdef __SAFE_C__
 	vma = __mremap_pmc_old(pmc);
-	mm = __safec_vma_mm(vma);
+	mm = __ksc_vma_mm(vma);
 #endif
 	/*
 	 * The destination pud shouldn't be established, free_pgtables()
@@ -935,7 +935,7 @@ static bool move_huge_pud(struct pagetable_move_control *pmc,
 	spinlock_t *__single old_ptl;
 	spinlock_t *__single new_ptl;
 	struct vm_area_struct *vma = __mremap_pmc_old(pmc);
-	struct mm_struct *mm = __safec_vma_mm(vma);
+	struct mm_struct *mm = __ksc_vma_mm(vma);
 #else
 	spinlock_t *old_ptl, *new_ptl;
 	struct vm_area_struct *vma = pmc->old;
@@ -1326,7 +1326,7 @@ unsigned long move_page_tables(struct pagetable_move_control *pmc)
 	pmd_t *old_pmd, *new_pmd;
 	pud_t *old_pud, *new_pud;
 #ifdef __SAFE_C__
-	struct mm_struct *mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+	struct mm_struct *mm = __ksc_vma_mm(__mremap_pmc_old(pmc));
 #else
 	struct mm_struct *mm = pmc->old->vm_mm;
 #endif
@@ -1367,7 +1367,7 @@ unsigned long move_page_tables(struct pagetable_move_control *pmc)
 		extent = get_extent(NORMAL_PUD, pmc);
 
 #ifdef __SAFE_C__
-		mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+		mm = __ksc_vma_mm(__mremap_pmc_old(pmc));
 #endif
 		old_pud = get_old_pud(mm, pmc->old_addr);
 		if (!old_pud)
@@ -1396,7 +1396,7 @@ unsigned long move_page_tables(struct pagetable_move_control *pmc)
 
 		extent = get_extent(NORMAL_PMD, pmc);
 #ifdef __SAFE_C__
-		mm = __safec_vma_mm(__mremap_pmc_old(pmc));
+		mm = __ksc_vma_mm(__mremap_pmc_old(pmc));
 #endif
 		old_pmd = get_old_pmd(mm, pmc->old_addr);
 		if (!old_pmd)
@@ -1431,7 +1431,7 @@ again:
 		if (pmd_none(*old_pmd))
 			continue;
 #ifdef __SAFE_C__
-		if (pte_alloc(__safec_vma_mm(__mremap_pmc_new(pmc)), new_pmd))
+		if (pte_alloc(__ksc_vma_mm(__mremap_pmc_new(pmc)), new_pmd))
 #else
 		if (pte_alloc(pmc->new->vm_mm, new_pmd))
 #endif
@@ -1819,7 +1819,7 @@ static unsigned long prep_move_vma(struct vma_remap_struct *vrm)
 #ifdef __SAFE_C__
 		struct vma_iterator vmi;
 
-		__mremap_vma_iter_init(&vmi, __safec_vma_mm(vma), old_addr);
+		__mremap_vma_iter_init(&vmi, __ksc_vma_mm(vma), old_addr);
 #else
 		VMA_ITERATOR(vmi, vma->vm_mm, old_addr);
 #endif
@@ -2433,7 +2433,7 @@ static int vma_expandable(struct vm_area_struct *vma, unsigned long delta)
 	if (end < vma->vm_end) /* overflow */
 		return 0;
 #ifdef __SAFE_C__
-	if (find_vma_intersection(__safec_vma_mm(vma), vma->vm_end, end))
+	if (find_vma_intersection(__ksc_vma_mm(vma), vma->vm_end, end))
 #else
 	if (find_vma_intersection(vma->vm_mm, vma->vm_end, end))
 #endif

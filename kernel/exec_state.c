@@ -14,13 +14,13 @@
 static unsigned long task_exec_state_cachep_addr __unsafe;
 
 static __always_inline void
-__safec_set_exec_state_cachep(struct kmem_cache *__safec_nullable s)
+__ksc_set_exec_state_cachep(struct kmem_cache *__safec_nullable s)
 {
 	__unsafe { task_exec_state_cachep_addr = (unsigned long)s; }
 }
 
 __unsafe static __always_inline void
-__safec_free_exec_state(struct task_exec_state *p)
+__ksc_free_exec_state(struct task_exec_state *p)
 {
 	struct kmem_cache *__safec_nullable s =
 		__unsafe_forge_single(struct kmem_cache *__safec_nullable,
@@ -31,7 +31,7 @@ __safec_free_exec_state(struct task_exec_state *p)
 }
 
 __unsafe static __always_inline struct task_exec_state *__safec_nullable
-__safec_alloc_exec_state(struct user_namespace *user_ns)
+__ksc_alloc_exec_state(struct user_namespace *user_ns)
 {
 	struct kmem_cache *__safec_nullable s =
 		__unsafe_forge_single(struct kmem_cache *__safec_nullable,
@@ -50,14 +50,14 @@ __safec_alloc_exec_state(struct user_namespace *user_ns)
 }
 #else
 static struct kmem_cache *task_exec_state_cachep;
-#define __safec_set_exec_state_cachep(s) (task_exec_state_cachep = (s))
-#define __safec_free_exec_state(p)					\
+#define __ksc_set_exec_state_cachep(s) (task_exec_state_cachep = (s))
+#define __ksc_free_exec_state(p)					\
 	do {								\
 		if (likely(task_exec_state_cachep))			\
 			kmem_cache_free(task_exec_state_cachep, (p));	\
 	} while (0)
 static __always_inline struct task_exec_state *
-__safec_alloc_exec_state(struct user_namespace *user_ns)
+__ksc_alloc_exec_state(struct user_namespace *user_ns)
 {
 	struct task_exec_state *exec_state;
 
@@ -74,13 +74,13 @@ __safec_alloc_exec_state(struct user_namespace *user_ns)
 #endif
 
 __unsafe static __always_inline struct task_exec_state *
-__safec_rcu_to_exec_state(struct rcu_head *rcu)
+__ksc_rcu_to_exec_state(struct rcu_head *rcu)
 {
 	return container_of(rcu, struct task_exec_state, rcu);
 }
 
 __unsafe static __always_inline struct task_exec_state *
-__safec_exec_state_rcu_check(const struct task_struct *tsk)
+__ksc_exec_state_rcu_check(const struct task_struct *tsk)
 {
 	struct task_exec_state *exec_state;
 
@@ -94,36 +94,36 @@ __safec_exec_state_rcu_check(const struct task_struct *tsk)
 }
 
 __unsafe static __always_inline struct task_exec_state *
-__safec_exec_state_replace(struct task_struct *tsk,
+__ksc_exec_state_replace(struct task_struct *tsk,
 			   struct task_exec_state *exec_state)
 {
 	return rcu_replace_pointer(tsk->exec_state, exec_state, true);
 }
 
 __unsafe static __always_inline struct task_exec_state *__safec_nullable
-__safec_exec_state_deref_protected(struct task_struct *tsk)
+__ksc_exec_state_deref_protected(struct task_struct *tsk)
 {
 	return rcu_dereference_protected(tsk->exec_state, true);
 }
 
 __unsafe static __always_inline void
-__safec_exec_state_assign(struct task_struct *tsk, struct task_exec_state *dst)
+__ksc_exec_state_assign(struct task_struct *tsk, struct task_exec_state *dst)
 {
 	rcu_assign_pointer(tsk->exec_state, dst);
 }
 
 __unsafe static __always_inline struct task_exec_state *__safec_nullable
-__safec_exec_state_deref(struct task_struct *task)
+__ksc_exec_state_deref(struct task_struct *task)
 {
 	return rcu_dereference(task->exec_state);
 }
 
 static void __free_task_exec_state(struct rcu_head *rcu)
 {
-	struct task_exec_state *exec_state = __safec_rcu_to_exec_state(rcu);
+	struct task_exec_state *exec_state = __ksc_rcu_to_exec_state(rcu);
 
 	__unsafe { put_user_ns(exec_state->user_ns); }
-	__safec_free_exec_state(exec_state);
+	__ksc_free_exec_state(exec_state);
 }
 
 void put_task_exec_state(struct task_exec_state *exec_state)
@@ -134,12 +134,12 @@ void put_task_exec_state(struct task_exec_state *exec_state)
 
 struct task_exec_state *__safec_nullable alloc_task_exec_state(struct user_namespace *user_ns)
 {
-	return __safec_alloc_exec_state(user_ns);
+	return __ksc_alloc_exec_state(user_ns);
 }
 
 struct task_exec_state *task_exec_state_rcu(const struct task_struct *tsk)
 {
-	return __safec_exec_state_rcu_check(tsk);
+	return __ksc_exec_state_rcu_check(tsk);
 }
 
 struct task_exec_state *task_exec_state_replace(struct task_struct *tsk,
@@ -152,7 +152,7 @@ struct task_exec_state *task_exec_state_replace(struct task_struct *tsk,
 	lockdep_assert_held(&tsk->alloc_lock);
 	lockdep_assert_held_write(&tsk->signal->exec_update_lock);
 
-	return __safec_exec_state_replace(tsk, exec_state);
+	return __ksc_exec_state_replace(tsk, exec_state);
 }
 
 /*
@@ -162,28 +162,28 @@ struct task_exec_state *task_exec_state_replace(struct task_struct *tsk,
  * path and execve() ever allocate.
  */
 __unsafe static __always_inline int
-__safec_copy_current_exec_state(struct task_struct *tsk)
+__ksc_copy_current_exec_state(struct task_struct *tsk)
 {
 	struct task_exec_state *__safec_nullable src;
 	struct task_exec_state *__safec_nullable dst;
 
-	src = __safec_exec_state_deref_protected(current);
+	src = __ksc_exec_state_deref_protected(current);
 	if (!src)
 		return -ENOMEM;
 	dst = alloc_task_exec_state(src->user_ns);
 	if (!dst)
 		return -ENOMEM;
 	dst->dumpable = READ_ONCE(src->dumpable);
-	__safec_exec_state_assign(tsk, dst);
+	__ksc_exec_state_assign(tsk, dst);
 	return 0;
 }
 
 __unsafe static __always_inline void
-__safec_set_current_dumpable(enum task_dumpable value)
+__ksc_set_current_dumpable(enum task_dumpable value)
 {
 	struct task_exec_state *__safec_nullable __single exec_state;
 
-	exec_state = __safec_exec_state_deref_protected(current);
+	exec_state = __ksc_exec_state_deref_protected(current);
 	/* mm-less tasks share init_task's exec_state; never mutate it */
 	if (!exec_state || WARN_ON_ONCE(exec_state == &init_task_exec_state))
 		return;
@@ -192,7 +192,7 @@ __safec_set_current_dumpable(enum task_dumpable value)
 
 int task_exec_state_copy(struct task_struct *tsk)
 {
-	return __safec_copy_current_exec_state(tsk);
+	return __ksc_copy_current_exec_state(tsk);
 }
 
 /*
@@ -206,7 +206,7 @@ void task_exec_state_set_dumpable(enum task_dumpable value)
 	if (WARN_ON_ONCE(value > TASK_DUMPABLE_ROOT))
 		value = TASK_DUMPABLE_OFF;
 
-	__safec_set_current_dumpable(value);
+	__ksc_set_current_dumpable(value);
 }
 
 enum task_dumpable task_exec_state_get_dumpable(struct task_struct *task)
@@ -215,7 +215,7 @@ enum task_dumpable task_exec_state_get_dumpable(struct task_struct *task)
 	enum task_dumpable dumpable;
 
 	rcu_read_lock();
-	exec_state = __safec_exec_state_deref(task);
+	exec_state = __ksc_exec_state_deref(task);
 	dumpable = exec_state ? READ_ONCE(exec_state->dumpable) : TASK_DUMPABLE_OFF;
 	rcu_read_unlock();
 	return dumpable;
@@ -223,7 +223,7 @@ enum task_dumpable task_exec_state_get_dumpable(struct task_struct *task)
 
 void __init exec_state_init(void)
 {
-	__safec_set_exec_state_cachep(kmem_cache_create("task_exec_state",
+	__ksc_set_exec_state_cachep(kmem_cache_create("task_exec_state",
 			sizeof(struct task_exec_state), 0,
 			SLAB_HWCACHE_ALIGN | SLAB_PANIC | SLAB_ACCOUNT,
 			NULL));

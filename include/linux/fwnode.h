@@ -240,7 +240,7 @@ struct fwnode_operations {
 				      size_t nval);
 	const char *(*__safec_nullable get_name)(const struct fwnode_handle *fwnode);
 	const char *(*__safec_nullable get_name_prefix)(const struct fwnode_handle *fwnode);
-	struct fwnode_handle *(*__safec_nullable get_parent)(const struct fwnode_handle *fwnode);
+	struct fwnode_handle *__safec_nullable (*__safec_nullable get_parent)(const struct fwnode_handle *fwnode);
 	struct fwnode_handle *
 	(*__safec_nullable get_next_child_node)(const struct fwnode_handle *fwnode,
 			       struct fwnode_handle *child);

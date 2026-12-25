@@ -366,7 +366,7 @@ static inline uint8_t INIT peek_old_byte(struct writer *wr,
 
 }
 
-__unsafe static __always_inline int __safec_lzma_write_byte(struct writer *wr, uint8_t byte)
+__unsafe static __always_inline int __ksc_lzma_write_byte(struct writer *wr, uint8_t byte)
 {
 	wr->buffer[wr->buffer_pos++] = wr->previous_byte = byte;
 	if (wr->flush && wr->buffer_pos == wr->header->dict_size) {
@@ -382,7 +382,7 @@ __unsafe static __always_inline int __safec_lzma_write_byte(struct writer *wr, u
 
 static inline int INIT write_byte(struct writer *wr, uint8_t byte)
 {
-	return __safec_lzma_write_byte(wr, byte);
+	return __ksc_lzma_write_byte(wr, byte);
 }
 
 
@@ -608,7 +608,7 @@ static inline int INIT process_bit1(struct writer *wr, struct rc *rc,
 
 
 #ifdef __SAFE_C__
-__unsafe static inline void __safec_unlzma_read_header(struct rc *rc,
+__unsafe static inline void __ksc_unlzma_read_header(struct rc *rc,
 						       struct lzma_header *header)
 {
 	int i;
@@ -620,25 +620,25 @@ __unsafe static inline void __safec_unlzma_read_header(struct rc *rc,
 	}
 }
 
-static inline void __safec_unlzma_set_outbuf(struct writer *wr,
+static inline void __ksc_unlzma_set_outbuf(struct writer *wr,
 					     unsigned char *output)
 {
 	wr->buffer = output;
 }
 
-__unsafe static inline void __safec_unlzma_alloc_outbuf(struct writer *wr)
+__unsafe static inline void __ksc_unlzma_alloc_outbuf(struct writer *wr)
 {
 	wr->buffer = large_malloc(wr->bufsize);
 }
 
 __unsafe static inline uint16_t *_Unchecked __unsafe_indexable __safec_nullable
-__safec_unlzma_alloc_probs(int num_probs)
+__ksc_unlzma_alloc_probs(int num_probs)
 {
 	return (uint16_t *)large_malloc(num_probs * sizeof(uint16_t));
 }
 
 __unsafe static inline void
-__safec_unlzma_init_probs(uint16_t *_Unchecked __unsafe_indexable p, int num_probs)
+__ksc_unlzma_init_probs(uint16_t *_Unchecked __unsafe_indexable p, int num_probs)
 {
 	int i;
 
@@ -647,7 +647,7 @@ __safec_unlzma_init_probs(uint16_t *_Unchecked __unsafe_indexable p, int num_pro
 }
 
 static inline int INIT
-__safec_unlzma_decode_step(struct writer *wr, struct rc *rc,
+__ksc_unlzma_decode_step(struct writer *wr, struct rc *rc,
 			   struct cstate *cst,
 			   uint16_t *_Unchecked __unsafe_indexable p,
 			   int pos_state, int lc, uint32_t literal_pos_mask)
@@ -670,7 +670,7 @@ __safec_unlzma_decode_step(struct writer *wr, struct rc *rc,
 	return 0;
 }
 
-__unsafe static inline int __safec_unlzma_finish(struct writer *wr, struct rc *rc, long *__safec_nullable posp)
+__unsafe static inline int __ksc_unlzma_finish(struct writer *wr, struct rc *rc, long *__safec_nullable posp)
 {
 	if (posp)
 		*posp = rc->ptr - rc->buffer;
@@ -680,18 +680,18 @@ __unsafe static inline int __safec_unlzma_finish(struct writer *wr, struct rc *r
 	return -1;
 }
 
-__unsafe static inline void __safec_unlzma_free_probs(uint16_t *_Unchecked __unsafe_indexable p)
+__unsafe static inline void __ksc_unlzma_free_probs(uint16_t *_Unchecked __unsafe_indexable p)
 {
 	large_free(__unsafe_forge_single(void *, p));
 }
 
-__unsafe static inline void __safec_unlzma_free_outbuf(struct writer *wr)
+__unsafe static inline void __ksc_unlzma_free_outbuf(struct writer *wr)
 {
 	large_free(__unsafe_forge_single(void *, wr->buffer));
 }
 
 __unsafe static inline void
-__safec_unlzma_free_inbuf(unsigned char *__safec_nullable _Owned p)
+__ksc_unlzma_free_inbuf(unsigned char *__safec_nullable _Owned p)
 {
 	if (p)
 		free(p);
@@ -742,7 +742,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	}
 
 #ifdef __SAFE_C__
-	__safec_unlzma_read_header(&rc, &header);
+	__ksc_unlzma_read_header(&rc, &header);
 #else
 	for (i = 0; i < sizeof(header); i++) {
 		if (rc.ptr >= rc.buffer_end)
@@ -779,10 +779,10 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 
 #ifdef __SAFE_C__
 	if (output)
-		__safec_unlzma_set_outbuf(&wr, output);
+		__ksc_unlzma_set_outbuf(&wr, output);
 	else {
 		wr.bufsize = MIN(header.dst_size, header.dict_size);
-		__safec_unlzma_alloc_outbuf(&wr);
+		__ksc_unlzma_alloc_outbuf(&wr);
 	}
 #else
 	if (output)
@@ -797,7 +797,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 
 	num_probs = LZMA_BASE_SIZE + (LZMA_LIT_SIZE << (lc + lp));
 #ifdef __SAFE_C__
-	p = __safec_unlzma_alloc_probs(num_probs);
+	p = __ksc_unlzma_alloc_probs(num_probs);
 #else
 	p = (uint16_t *) large_malloc(num_probs * sizeof(*p));
 #endif
@@ -805,7 +805,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 		goto exit_2;
 	num_probs = LZMA_LITERAL + (LZMA_LIT_SIZE << (lc + lp));
 #ifdef __SAFE_C__
-	__safec_unlzma_init_probs(p, num_probs);
+	__ksc_unlzma_init_probs(p, num_probs);
 #else
 	for (i = 0; i < num_probs; i++)
 		p[i] = (1 << RC_MODEL_TOTAL_BITS) >> 1;
@@ -816,7 +816,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	while (get_pos(&wr) < header.dst_size) {
 		int pos_state =	get_pos(&wr) & pos_state_mask;
 #ifdef __SAFE_C__
-		int step = __safec_unlzma_decode_step(&wr, &rc, &cst, p,
+		int step = __ksc_unlzma_decode_step(&wr, &rc, &cst, p,
 						      pos_state, lc,
 						      literal_pos_mask);
 		if (step < 0) {
@@ -848,7 +848,7 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 	}
 
 #ifdef __SAFE_C__
-	ret = __safec_unlzma_finish(&wr, &rc, posp);
+	ret = __ksc_unlzma_finish(&wr, &rc, posp);
 #else
 	if (posp)
 		*posp = rc.ptr-rc.buffer;
@@ -857,20 +857,20 @@ STATIC inline int INIT unlzma(unsigned char *buf, long in_len,
 #endif
 exit_3:
 #ifdef __SAFE_C__
-	__safec_unlzma_free_probs(p);
+	__ksc_unlzma_free_probs(p);
 #else
 	large_free(p);
 #endif
 exit_2:
 	if (!output)
 #ifdef __SAFE_C__
-		__safec_unlzma_free_outbuf(&wr);
+		__ksc_unlzma_free_outbuf(&wr);
 #else
 		large_free(wr.buffer);
 #endif
 exit_1:
 #ifdef __SAFE_C__
-	__safec_unlzma_free_inbuf(alloc_inbuf);
+	__ksc_unlzma_free_inbuf(alloc_inbuf);
 #else
 	if (alloc_inbuf)
 		free(alloc_inbuf);

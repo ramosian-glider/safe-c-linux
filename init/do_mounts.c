@@ -39,13 +39,13 @@ __unsafe static struct safec_do_mounts_state __initdata safec_do_mounts;
 #define root_fs_names	(safec_do_mounts.root_fs_names)
 
 __unsafe static __always_inline const char *__null_terminated
-__safec_cstr(const void *p)
+__ksc_cstr(const void *p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static __always_inline const char *__null_terminated __safec_nullable _Static
-__safec_root_fs_names(void)
+__ksc_root_fs_names(void)
 {
 	return root_fs_names ?
 		__unsafe_forge_null_terminated(const char *, root_fs_names) :
@@ -53,13 +53,13 @@ __safec_root_fs_names(void)
 }
 
 __unsafe static __always_inline const void *__safec_nullable _Static
-__safec_mount_data(void)
+__ksc_mount_data(void)
 {
 	return root_mount_data;
 }
 
 __unsafe static __always_inline int
-__safec_init_mount_null(const char *__null_terminated dev_name,
+__ksc_init_mount_null(const char *__null_terminated dev_name,
 			const char *__null_terminated dir_name,
 			const char *__null_terminated type,
 			unsigned long flags)
@@ -67,7 +67,7 @@ __safec_init_mount_null(const char *__null_terminated dev_name,
 	return init_mount(dev_name, dir_name, type, flags, NULL);
 }
 
-__unsafe static __always_inline void __safec_log_mounted_root(void)
+__unsafe static __always_inline void __ksc_log_mounted_root(void)
 {
 	struct super_block *s = current->fs->pwd.dentry->d_sb;
 	const char *__null_terminated ro_str = sb_rdonly(s) ? " readonly" : "";
@@ -79,13 +79,13 @@ __unsafe static __always_inline void __safec_log_mounted_root(void)
 }
 
 __unsafe static __always_inline void
-__safec_put_filesystem_c(const struct file_system_type *fs)
+__ksc_put_filesystem_c(const struct file_system_type *fs)
 {
 	put_filesystem((struct file_system_type *)fs);
 }
 
 __unsafe static __always_inline void
-__safec_kfree_owned(void *_Owned __safec_nullable p)
+__ksc_kfree_owned(void *_Owned __safec_nullable p)
 {
 	kfree(p);
 }
@@ -97,17 +97,17 @@ __unsafe static int root_wait;
 
 dev_t ROOT_DEV;
 
-static int __init readonly(char *str)
+static int __init readonly(char *__safec_nullable str)
 {
-	if (*str)
+	if (!str || *str)
 		return 0;
 	root_mountflags |= MS_RDONLY;
 	return 1;
 }
 
-static int __init readwrite(char *str)
+static int __init readwrite(char *__safec_nullable str)
 {
-	if (*str)
+	if (!str || *str)
 		return 0;
 	root_mountflags &= ~MS_RDONLY;
 	return 1;
@@ -116,10 +116,12 @@ static int __init readwrite(char *str)
 __setup("ro", readonly);
 __setup("rw", readwrite);
 
-static int __init root_dev_setup(char *line)
+static int __init root_dev_setup(char *__safec_nullable line)
 {
+	if (!line)
+		return 0;
 #ifdef __SAFE_C__
-	strscpy(saved_root_name, __safec_cstr(line), sizeof(saved_root_name));
+	strscpy(saved_root_name, __ksc_cstr(line), sizeof(saved_root_name));
 #else
 	strscpy(saved_root_name, line, sizeof(saved_root_name));
 #endif
@@ -128,9 +130,9 @@ static int __init root_dev_setup(char *line)
 
 __setup("root=", root_dev_setup);
 
-static int __init rootwait_setup(char *str)
+static int __init rootwait_setup(char *__safec_nullable str)
 {
-	if (*str)
+	if (!str || *str)
 		return 0;
 	root_wait = -1;
 	return 1;
@@ -138,13 +140,16 @@ static int __init rootwait_setup(char *str)
 
 __setup("rootwait", rootwait_setup);
 
-static int __init rootwait_timeout_setup(char *str)
+static int __init rootwait_timeout_setup(char *__safec_nullable str)
 {
 	int sec;
 	int val;
 
+	if (!str)
+		return 0;
+
 #ifdef __SAFE_C__
-	if (kstrtoint(__safec_cstr(str), 0, &sec) || sec < 0) {
+	if (kstrtoint(__ksc_cstr(str), 0, &sec) || sec < 0) {
 		pr_warn("ignoring invalid rootwait value\n");
 		goto ignore;
 	}
@@ -175,8 +180,10 @@ __setup("rootwait=", rootwait_timeout_setup);
 #ifndef __SAFE_C__
 static char *__safec_nullable __initdata root_mount_data;
 #endif
-static int __init root_data_setup(char *str)
+static int __init root_data_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	root_mount_data = str;
 	return 1;
 }
@@ -184,17 +191,21 @@ static int __init root_data_setup(char *str)
 #ifndef __SAFE_C__
 static char *__safec_nullable __initdata root_fs_names;
 #endif
-static int __init fs_names_setup(char *str)
+static int __init fs_names_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	root_fs_names = str;
 	return 1;
 }
 
 __unsafe static unsigned int __initdata root_delay;
-static int __init root_delay_setup(char *str)
+static int __init root_delay_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 #ifdef __SAFE_C__
-	if (kstrtouint(__safec_cstr(str), 0, &root_delay))
+	if (kstrtouint(__ksc_cstr(str), 0, &root_delay))
 		return 0;
 #else
 	if (kstrtouint(str, 0, &root_delay))
@@ -212,7 +223,7 @@ static int __init split_fs_names(char *__safec_sized_by(size) page, size_t size)
 {
 	int count = 1;
 #ifdef __SAFE_C__
-	const char *__null_terminated __safec_nullable rfn = __safec_root_fs_names();
+	const char *__null_terminated __safec_nullable rfn = __ksc_root_fs_names();
 	size_t i;
 
 	if (!rfn || !size)
@@ -258,7 +269,7 @@ static int __init do_mount_root(const char *__null_terminated name,
 
 		if (!buf)
 			return -ENOMEM;
-		strscpy_pad(buf, __safec_cstr(data), PAGE_SIZE);
+		strscpy_pad(buf, __ksc_cstr(data), PAGE_SIZE);
 		data_page = buf;
 #else
 		/* init_mount() requires a full page as fifth argument */
@@ -273,7 +284,7 @@ static int __init do_mount_root(const char *__null_terminated name,
 		ret = init_mount(name, "/root", fs, flags, data_page);
 	} else {
 #ifdef __SAFE_C__
-		ret = __safec_init_mount_null(name, "/root", fs, flags);
+		ret = __ksc_init_mount_null(name, "/root", fs, flags);
 #else
 		ret = init_mount(name, "/root", fs, flags, NULL);
 #endif
@@ -283,7 +294,7 @@ static int __init do_mount_root(const char *__null_terminated name,
 
 	init_chdir("/root");
 #ifdef __SAFE_C__
-	__safec_log_mounted_root();
+	__ksc_log_mounted_root();
 #else
 	s = current->fs->pwd.dentry->d_sb;
 	ROOT_DEV = s->s_dev;
@@ -300,7 +311,7 @@ static int __init do_mount_root(const char *__null_terminated name,
 out:
 	if (data_page)
 #ifdef __SAFE_C__
-		__safec_kfree_owned(data_page);
+		__ksc_kfree_owned(data_page);
 #else
 		kfree(data_page);
 #endif
@@ -309,7 +320,7 @@ out:
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_mount_root_generic_impl(char *name, char *pretty_name, int flags)
+__ksc_mount_root_generic_impl(char *name, char *pretty_name, int flags)
 {
 	char *__bidi_indexable _Owned __safec_nullable fs_names =
 		kmalloc(PAGE_SIZE, GFP_KERNEL);
@@ -322,8 +333,8 @@ __safec_mount_root_generic_impl(char *name, char *pretty_name, int flags)
 	if (!fs_names)
 		panic("VFS: Unable to mount root fs: not enough memory");
 
-	name_nt = __safec_cstr(name);
-	pretty_nt = __safec_cstr(pretty_name);
+	name_nt = __ksc_cstr(name);
+	pretty_nt = __ksc_cstr(pretty_name);
 
 	scnprintf(b, BDEVNAME_SIZE, "unknown-block(%u,%u)",
 		  MAJOR(ROOT_DEV), MINOR(ROOT_DEV));
@@ -337,13 +348,13 @@ retry:
 		size_t step;
 		int err;
 
-		p = __safec_cstr(&fs_names[off]);
+		p = __ksc_cstr(&fs_names[off]);
 		step = strlen(p) + 1;
 		if (!fs_names[off]) {
 			off += step;
 			continue;
 		}
-		err = do_mount_root(name_nt, p, flags, __safec_mount_data());
+		err = do_mount_root(name_nt, p, flags, __ksc_mount_data());
 		switch (err) {
 			case 0:
 				goto out;
@@ -368,7 +379,7 @@ retry:
 			pr_err("List of all bdev filesystems:\n");
 			for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
 				const char *__null_terminated pname =
-					__safec_cstr(&fs_names[off]);
+					__ksc_cstr(&fs_names[off]);
 
 				pr_err(" %s", pname);
 				off += strlen(pname) + 1;
@@ -388,7 +399,7 @@ retry:
 	printk("No filesystem could mount root, tried: ");
 	for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
 		const char *__null_terminated pname =
-			__safec_cstr(&fs_names[off]);
+			__ksc_cstr(&fs_names[off]);
 
 		printk(" %s", pname);
 		off += strlen(pname) + 1;
@@ -403,7 +414,7 @@ out:
 void __init mount_root_generic(char *name, char *pretty_name, int flags)
 {
 #ifdef __SAFE_C__
-	__safec_mount_root_generic_impl(name, pretty_name, flags);
+	__ksc_mount_root_generic_impl(name, pretty_name, flags);
 #else
 	char *fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	char *p;
@@ -563,7 +574,7 @@ static bool __init fs_is_nodev(const char *__null_terminated fstype)
 	if (fs) {
 		ret = !(fs->fs_flags & FS_REQUIRES_DEV);
 #ifdef __SAFE_C__
-		__safec_put_filesystem_c(fs);
+		__ksc_put_filesystem_c(fs);
 #else
 		put_filesystem(fs);
 #endif
@@ -584,11 +595,11 @@ static int __init mount_nodev_root(char *root_device_name)
 	fs_names = kmalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!fs_names)
 		return -EINVAL;
-	root_nt = __safec_cstr(root_device_name);
+	root_nt = __ksc_cstr(root_device_name);
 	num_fs = split_fs_names(fs_names, PAGE_SIZE);
 
 	for (i = 0, off = 0; i < num_fs && off < PAGE_SIZE; i++) {
-		const char *__null_terminated fstype = __safec_cstr(&fs_names[off]);
+		const char *__null_terminated fstype = __ksc_cstr(&fs_names[off]);
 		size_t step;
 
 		step = strlen(fstype) + 1;
@@ -597,13 +608,13 @@ static int __init mount_nodev_root(char *root_device_name)
 			continue;
 		}
 		err = do_mount_root(root_nt, fstype, root_mountflags,
-				    __safec_mount_data());
+				    __ksc_mount_data());
 		if (!err)
 			break;
 		off += step;
 	}
 
-	__safec_kfree_owned(fs_names);
+	__ksc_kfree_owned(fs_names);
 	return err;
 #else
 	char *fs_names, *fstype;
@@ -681,7 +692,7 @@ static void __init wait_for_root(char *root_device_name)
 	if (ROOT_DEV != 0)
 		return;
 
-	dev_nt = __safec_cstr(root_device_name);
+	dev_nt = __ksc_cstr(root_device_name);
 	pr_info("Waiting for root device %s...\n", dev_nt);
 
 	end = ktime_add_ms(ktime_get_raw(), root_wait);
@@ -717,7 +728,7 @@ static dev_t __init parse_root_device(char *root_device_name)
 	int error;
 	dev_t dev;
 #ifdef __SAFE_C__
-	const char *__null_terminated dev_nt = __safec_cstr(root_device_name);
+	const char *__null_terminated dev_nt = __ksc_cstr(root_device_name);
 
 	if (!strncmp(dev_nt, "mtd", 3) ||
 	    !strncmp(dev_nt, "ubi", 3))
@@ -827,7 +838,7 @@ void __init init_rootfs(void)
 		else if (root_fs_names) {
 #ifdef __SAFE_C__
 			const char *__null_terminated __safec_nullable rfn =
-				__safec_root_fs_names();
+				__ksc_root_fs_names();
 
 			if (rfn && !!strstr(rfn, "tmpfs"))
 				is_tmpfs = true;

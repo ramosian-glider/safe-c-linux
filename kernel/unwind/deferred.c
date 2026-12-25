@@ -114,12 +114,12 @@ static DEFINE_PER_CPU(u32, unwind_ctx_ctr);
  * request is made after the cookie was cleared and before reentering user
  * space.
  */
-__unsafe static __always_inline u32 __safec_unwind_ctx_ctr_next(u32 cnt)
+__unsafe static __always_inline u32 __ksc_unwind_ctx_ctr_next(u32 cnt)
 {
 	return cnt | (__this_cpu_read(unwind_ctx_ctr) + 2);
 }
 
-__unsafe static __always_inline void __safec_unwind_ctx_ctr_write(u32 cnt)
+__unsafe static __always_inline void __ksc_unwind_ctx_ctr_write(u32 cnt)
 {
 	__this_cpu_write(unwind_ctx_ctr, cnt);
 }
@@ -134,10 +134,10 @@ static u64 get_cookie(struct unwind_task_info *info)
 		return info->id.id;
 
 	/* LSB is always set to ensure 0 is an invalid value */
-	cnt = __safec_unwind_ctx_ctr_next(cnt);
+	cnt = __ksc_unwind_ctx_ctr_next(cnt);
 	if (try_assign_cnt(info, cnt)) {
 		/* Update the per cpu counter */
-		__safec_unwind_ctx_ctr_write(cnt);
+		__ksc_unwind_ctx_ctr_write(cnt);
 	}
 	/* Interrupts are disabled, the CPU will always be same */
 	info->id.cpu = smp_processor_id() + 1; /* Must be non zero */
@@ -146,7 +146,7 @@ static u64 get_cookie(struct unwind_task_info *info)
 }
 
 __unsafe static __always_inline int
-__safec_unwind_user_faultable_cur(struct unwind_stacktrace *trace)
+__ksc_unwind_user_faultable_cur(struct unwind_stacktrace *trace)
 {
 	struct unwind_task_info *info = &current->unwind_info;
 	struct unwind_cache *cache;
@@ -185,11 +185,11 @@ int unwind_user_faultable(struct unwind_stacktrace *trace)
 	/* Should always be called from faultable context */
 	might_fault();
 
-	return __safec_unwind_user_faultable_cur(trace);
+	return __ksc_unwind_user_faultable_cur(trace);
 }
 
 __unsafe static __always_inline void
-__safec_process_unwind_callbacks(struct unwind_task_info *info,
+__ksc_process_unwind_callbacks(struct unwind_task_info *info,
 				 struct unwind_stacktrace *trace,
 				 unsigned long bits, u64 cookie)
 {
@@ -236,48 +236,48 @@ static void process_unwind_deferred(struct task_struct *task)
 
 	cookie = info->id.id;
 
-	__safec_process_unwind_callbacks(info, &trace, bits, cookie);
+	__ksc_process_unwind_callbacks(info, &trace, bits, cookie);
 }
 
-__unsafe static __always_inline void __safec_unwind_deferred_cur(void)
+__unsafe static __always_inline void __ksc_unwind_deferred_cur(void)
 {
 	process_unwind_deferred(current);
 }
 
 static void unwind_deferred_task_work(struct callback_head *head)
 {
-	__safec_unwind_deferred_cur();
+	__ksc_unwind_deferred_cur();
 }
 
-__unsafe static __always_inline bool __safec_cur_unwind_pending(void)
+__unsafe static __always_inline bool __ksc_cur_unwind_pending(void)
 {
 	return unwind_pending(&current->unwind_info);
 }
 
 __unsafe static __always_inline void
-__safec_cur_unwind_cancel_tw(struct task_struct *task)
+__ksc_cur_unwind_cancel_tw(struct task_struct *task)
 {
 	task_work_cancel(task, &current->unwind_info.work);
 }
 
 void unwind_deferred_task_exit(struct task_struct *task)
 {
-	if (!__safec_cur_unwind_pending())
+	if (!__ksc_cur_unwind_pending())
 		return;
 
 	process_unwind_deferred(task);
 
-	__safec_cur_unwind_cancel_tw(task);
+	__ksc_cur_unwind_cancel_tw(task);
 }
 
-__unsafe static __always_inline bool __safec_cur_can_unwind_user(void)
+__unsafe static __always_inline bool __ksc_cur_can_unwind_user(void)
 {
 	return !(current->flags & (PF_KTHREAD | PF_EXITING)) &&
 	       user_mode(task_pt_regs(current));
 }
 
 __unsafe static __always_inline int
-__safec_cur_unwind_req_locked(unsigned long bit, int twa_mode, u64 *cookie)
+__ksc_cur_unwind_req_locked(unsigned long bit, int twa_mode, u64 *cookie)
 {
 	struct unwind_task_info *info = &current->unwind_info;
 	unsigned long old, bits, flags;
@@ -331,7 +331,7 @@ int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
 
 	*cookie = 0;
 
-	if (!__safec_cur_can_unwind_user())
+	if (!__ksc_cur_can_unwind_user())
 		return -EINVAL;
 
 	/*
@@ -353,11 +353,11 @@ int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
 	/* Only need the mask now */
 	bit = BIT(bit);
 
-	return __safec_cur_unwind_req_locked(bit, twa_mode, cookie);
+	return __ksc_cur_unwind_req_locked(bit, twa_mode, cookie);
 }
 
 __unsafe static __always_inline void
-__safec_unwind_clear_bit_all_threads(int bit)
+__ksc_unwind_clear_bit_all_threads(int bit)
 {
 	struct task_struct *g, *t;
 
@@ -372,7 +372,7 @@ __safec_unwind_clear_bit_all_threads(int bit)
 	rcu_read_unlock();
 }
 
-__unsafe static __always_inline void __safec_unwind_sync_srcu(void)
+__unsafe static __always_inline void __ksc_unwind_sync_srcu(void)
 {
 	synchronize_srcu(&unwind_srcu);
 }
@@ -398,35 +398,35 @@ void unwind_deferred_cancel(struct unwind_work *work)
 
 	__clear_bit(bit, &unwind_mask);
 
-	__safec_unwind_sync_srcu();
+	__ksc_unwind_sync_srcu();
 
-	__safec_unwind_clear_bit_all_threads(bit);
+	__ksc_unwind_clear_bit_all_threads(bit);
 	mutex_unlock(&callback_mutex);
 }
 
-__unsafe static __always_inline void __safec_zero_unwind_work(struct unwind_work *work)
+__unsafe static __always_inline void __ksc_zero_unwind_work(struct unwind_work *work)
 {
 	memset(work, 0, sizeof(*work));
 }
 
-__unsafe static __always_inline void __safec_zero_unwind_info(struct unwind_task_info *info)
+__unsafe static __always_inline void __ksc_zero_unwind_info(struct unwind_task_info *info)
 {
 	memset(info, 0, sizeof(*info));
 }
 
-static __always_inline void __safec_free_unwind_cache(struct unwind_task_info *info)
+static __always_inline void __ksc_free_unwind_cache(struct unwind_task_info *info)
 {
 	__unsafe { kfree(info->cache); }
 }
 
-__unsafe static __always_inline void __safec_task_unwind_cancel(struct task_struct *task)
+__unsafe static __always_inline void __ksc_task_unwind_cancel(struct task_struct *task)
 {
 	task_work_cancel(task, &task->unwind_info.work);
 }
 
 int unwind_deferred_init(struct unwind_work *work, unwind_callback_t func)
 {
-	__safec_zero_unwind_work(work);
+	__ksc_zero_unwind_work(work);
 
 	mutex_lock(&callback_mutex);
 
@@ -449,7 +449,7 @@ void unwind_task_init(struct task_struct *task)
 {
 	struct unwind_task_info *info = &task->unwind_info;
 
-	__safec_zero_unwind_info(info);
+	__ksc_zero_unwind_info(info);
 	init_task_work(&info->work, unwind_deferred_task_work);
 	atomic_long_set(&info->unwind_mask, 0);
 }
@@ -458,6 +458,6 @@ void unwind_task_free(struct task_struct *task)
 {
 	struct unwind_task_info *info = &task->unwind_info;
 
-	__safec_free_unwind_cache(info);
-	__safec_task_unwind_cancel(task);
+	__ksc_free_unwind_cache(info);
+	__ksc_task_unwind_cancel(task);
 }

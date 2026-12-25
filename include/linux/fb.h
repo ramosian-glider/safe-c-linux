@@ -547,13 +547,13 @@ extern int fb_new_modelist(struct fb_info *info);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline u8 *__bidi_indexable
-__safec_fb_forge_u8(u8 *p, size_t bytes)
+__ksc_fb_forge_u8(u8 *p, size_t bytes)
 {
 	return __unsafe_forge_bidi_indexable(u8 *, p, bytes);
 }
 
 __unsafe static __always_inline const u8 *__bidi_indexable
-__safec_fb_forge_cu8(const u8 *p, size_t bytes)
+__ksc_fb_forge_cu8(const u8 *p, size_t bytes)
 {
 	return __unsafe_forge_bidi_indexable(const u8 *, p, bytes);
 }
@@ -564,9 +564,9 @@ static inline void __fb_pad_aligned_buffer(u8 *dst, u32 d_pitch, const u8 *src, 
 {
 #ifdef __SAFE_C__
 	u8 *__bidi_indexable d =
-		__safec_fb_forge_u8(dst, (size_t)height * d_pitch);
+		__ksc_fb_forge_u8(dst, (size_t)height * d_pitch);
 	const u8 *__bidi_indexable s =
-		__safec_fb_forge_cu8(src, (size_t)height * s_pitch);
+		__ksc_fb_forge_cu8(src, (size_t)height * s_pitch);
 	u32 i, j;
 
 	d_pitch -= s_pitch;

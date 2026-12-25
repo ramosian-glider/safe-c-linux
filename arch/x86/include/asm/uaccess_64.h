@@ -78,13 +78,13 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm,
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned long __safec_user_ptr_max(void)
+__unsafe static __always_inline unsigned long __ksc_user_ptr_max(void)
 {
 	return runtime_const_ptr(USER_PTR_MAX);
 }
 
 #define valid_user_address(x) \
-	likely((__force unsigned long)(x) <= __safec_user_ptr_max())
+	likely((__force unsigned long)(x) <= __ksc_user_ptr_max())
 #else
 #define valid_user_address(x) \
 	likely((__force unsigned long)(x) <= runtime_const_ptr(USER_PTR_MAX))
@@ -177,7 +177,7 @@ rep_movs_alternative(void *to, const void *from, unsigned len);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_copy_user_asm(void *to, const void *from, unsigned long len)
+__ksc_copy_user_asm(void *to, const void *from, unsigned long len)
 {
 	void *__unsafe_indexable __to = to;
 	const void *__unsafe_indexable __from = from;
@@ -198,13 +198,13 @@ __safec_copy_user_asm(void *to, const void *from, unsigned long len)
 }
 
 __unsafe static __always_inline const void *
-__safec_force_kern_const_ptr(const void __user *p)
+__ksc_force_kern_const_ptr(const void __user *p)
 {
 	return (__force const void *)p;
 }
 
 __unsafe static __always_inline void *
-__safec_force_kern_ptr(void __user *p)
+__ksc_force_kern_ptr(void __user *p)
 {
 	return (__force void *)p;
 }
@@ -215,7 +215,7 @@ copy_user_generic(void *to, const void *from, unsigned long len)
 {
 	stac();
 #ifdef __SAFE_C__
-	len = __safec_copy_user_asm(to, from, len);
+	len = __ksc_copy_user_asm(to, from, len);
 #else
 	/*
 	 * If CPU has FSRM feature, use 'rep movs'.
@@ -238,7 +238,7 @@ static __always_inline __must_check unsigned long
 raw_copy_from_user(void *dst, const void __user *src, unsigned long size)
 {
 #ifdef __SAFE_C__
-	return copy_user_generic(dst, __safec_force_kern_const_ptr(src), size);
+	return copy_user_generic(dst, __ksc_force_kern_const_ptr(src), size);
 #else
 	return copy_user_generic(dst, (__force void *)src, size);
 #endif
@@ -248,7 +248,7 @@ static __always_inline __must_check unsigned long
 raw_copy_to_user(void __user *dst, const void *src, unsigned long size)
 {
 #ifdef __SAFE_C__
-	return copy_user_generic(__safec_force_kern_ptr(dst), src, size);
+	return copy_user_generic(__ksc_force_kern_ptr(dst), src, size);
 #else
 	return copy_user_generic((__force void *)dst, src, size);
 #endif
@@ -267,7 +267,7 @@ copy_from_user_inatomic_nontemporal(void *dst, const void __user *src,
 	src = mask_user_address(src);
 	stac();
 #ifdef __SAFE_C__
-	ret = copy_to_nontemporal(dst, __safec_force_kern_const_ptr(src), size);
+	ret = copy_to_nontemporal(dst, __ksc_force_kern_const_ptr(src), size);
 #else
 	ret = copy_to_nontemporal(dst, (__force const void *)src, size);
 #endif
@@ -291,7 +291,7 @@ rep_stos_alternative(void __user *addr, unsigned long len);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_clear_user_asm(void __user *addr, unsigned long size)
+__ksc_clear_user_asm(void __user *addr, unsigned long size)
 {
 	void __user *__unsafe_indexable __addr = addr;
 
@@ -317,7 +317,7 @@ static __always_inline __must_check unsigned long __clear_user(void __user *addr
 	stac();
 
 #ifdef __SAFE_C__
-	size = __safec_clear_user_asm(addr, size);
+	size = __ksc_clear_user_asm(addr, size);
 #else
 	/*
 	 * No memory constraint because it doesn't change any memory gcc

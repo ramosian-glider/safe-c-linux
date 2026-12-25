@@ -19,7 +19,7 @@ struct kthread;
  * Return NULL for any task that is not a kthread.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct kthread *__safec_nullable __safec_void_to_kthread(struct task_struct *p)
+__unsafe static inline struct kthread *__safec_nullable __ksc_void_to_kthread(struct task_struct *p)
 {
 	return (struct kthread *__safec_nullable)p->worker_private;
 }
@@ -27,7 +27,7 @@ __unsafe static inline struct kthread *__safec_nullable __safec_void_to_kthread(
 static inline struct kthread *__safec_nullable tsk_is_kthread(struct task_struct *p)
 {
 	if (p->flags & PF_KTHREAD)
-		return __safec_void_to_kthread(p);
+		return __ksc_void_to_kthread(p);
 	return NULL;
 }
 #else

@@ -81,7 +81,7 @@ static inline struct device *__safec_nullable
 class_find_device_by_of_node(const struct class *class,
 			     const struct device_node *__safec_nullable np)
 {
-	return class_find_device(class, NULL, __safec_of_node_data(np),
+	return class_find_device(class, NULL, __ksc_of_node_data(np),
 				 device_match_of_node);
 }
 
@@ -95,7 +95,7 @@ static inline struct device *__safec_nullable
 class_find_device_by_fwnode(const struct class *class,
 			    const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return class_find_device(class, NULL, __safec_fwnode_data(fwnode),
+	return class_find_device(class, NULL, __ksc_fwnode_data(fwnode),
 				 device_match_fwnode);
 }
 
@@ -123,7 +123,7 @@ static inline struct device *__safec_nullable
 class_find_device_by_acpi_dev(const struct class *class,
 			      const struct acpi_device *__safec_nullable adev)
 {
-	return class_find_device(class, NULL, __safec_acpi_dev_data(adev),
+	return class_find_device(class, NULL, __ksc_acpi_dev_data(adev),
 				 device_match_acpi_dev);
 }
 #else

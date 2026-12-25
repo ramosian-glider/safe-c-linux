@@ -64,7 +64,7 @@ static inline size_t tty_insert_flip_string_flags(struct tty_port *port,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline size_t
-__safec_tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
+__ksc_tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
 {
 	struct tty_buffer *tb = port->buf.tail;
 	int change;
@@ -83,7 +83,7 @@ __safec_tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
 static inline size_t tty_insert_flip_char(struct tty_port *port, u8 ch, u8 flag)
 {
 #ifdef __SAFE_C__
-	if (__safec_tty_insert_flip_char(port, ch, flag))
+	if (__ksc_tty_insert_flip_char(port, ch, flag))
 		return 1;
 #else
 	struct tty_buffer *tb = port->buf.tail;

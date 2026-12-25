@@ -126,25 +126,25 @@ __unsafe static struct hid_driver hid_generic = {
 	.reset_resume = hid_generic_reset_resume,
 };
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_hid_generic_register(void)
+__unsafe static __always_inline int __ksc_hid_generic_register(void)
 {
 	return hid_register_driver(&hid_generic);
 }
 
-__unsafe static __always_inline void __safec_hid_generic_unregister(void)
+__unsafe static __always_inline void __ksc_hid_generic_unregister(void)
 {
 	hid_unregister_driver(&hid_generic);
 }
 
 static int __init hid_generic_init(void)
 {
-	return __safec_hid_generic_register();
+	return __ksc_hid_generic_register();
 }
 module_init(hid_generic_init);
 
 static void __exit hid_generic_exit(void)
 {
-	__safec_hid_generic_unregister();
+	__ksc_hid_generic_unregister();
 }
 #if defined(__SAFE_C__) && !defined(MODULE)
 static const struct {

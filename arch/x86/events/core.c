@@ -834,7 +834,7 @@ void x86_del_exclusive(unsigned int what)
 }
 
 __unsafe static __always_inline int
-__safec_set_ext_hw_attr(struct perf_event *event)
+__ksc_set_ext_hw_attr(struct perf_event *event)
 {
 	return set_ext_hw_attr(&event->hw, event);
 }
@@ -853,7 +853,7 @@ int x86_setup_perfctr(struct perf_event *event)
 		return x86_pmu_extra_regs(event->attr.config, event);
 
 	if (event->attr.type == PERF_TYPE_HW_CACHE)
-		return __safec_set_ext_hw_attr(event);
+		return __ksc_set_ext_hw_attr(event);
 
 	if (event->attr.config >= x86_pmu.max_events)
 		return -EINVAL;
@@ -1226,7 +1226,7 @@ static void x86_pmu_disable(struct pmu *pmu)
 }
 
 __unsafe static __always_inline void
-__safec_core_enable_all(int added)
+__ksc_core_enable_all(int added)
 {
 	struct cpu_hw_events *_Unchecked cpuc = x86_this_cpu_hw_events();
 	unsigned long cntr_mask = x86_pmu.cntr_mask64;
@@ -1247,7 +1247,7 @@ __safec_core_enable_all(int added)
 
 void x86_pmu_enable_all(int added)
 {
-	__safec_core_enable_all(added);
+	__ksc_core_enable_all(added);
 }
 
 int is_x86_event(struct perf_event *event)
@@ -3394,7 +3394,7 @@ __unsafe static __always_inline int core_register_hybrid_pmus(void)
 	return 0;
 }
 
-__unsafe static __always_inline int __safec_register_x86_pmu(void)
+__unsafe static __always_inline int __ksc_register_x86_pmu(void)
 {
 	return perf_pmu_register(&pmu, "cpu", PERF_TYPE_RAW);
 }
@@ -3508,7 +3508,7 @@ static int __init init_hw_perf_events(void)
 		goto out1;
 
 	if (!is_hybrid()) {
-		err = __safec_register_x86_pmu();
+		err = __ksc_register_x86_pmu();
 		if (err)
 			goto out2;
 	} else if (x86_pmu.hybrid_pmu) {

@@ -162,7 +162,7 @@ __unsafe static void class_release(struct kobject *kobj)
 		pr_debug("class '%s' does not have a release() function, "
 			 "be careful\n", class->name);
 
-	lockdep_unregister_key(__safec_subsys_lock_key(cp));
+	lockdep_unregister_key(__ksc_subsys_lock_key(cp));
 	kfree(cp);
 }
 
@@ -289,7 +289,7 @@ __unsafe int class_register(const struct class *cls)
 	klist_init(&cp->klist_devices, klist_class_dev_get, klist_class_dev_put);
 	INIT_LIST_HEAD(&cp->interfaces);
 	kset_init(&cp->glue_dirs);
-	key = __safec_subsys_lock_key(cp);
+	key = __ksc_subsys_lock_key(cp);
 	lockdep_register_key(key);
 	__mutex_init(&cp->mutex, "subsys mutex", key);
 	error = kobject_set_name(&cp->subsys.kobj, "%s", cls->name);

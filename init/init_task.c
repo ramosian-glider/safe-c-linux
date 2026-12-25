@@ -123,7 +123,7 @@ __unsafe static struct cred init_cred = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_init_cred_groups_impl(void)
+__unsafe static __always_inline void __ksc_init_cred_groups_impl(void)
 {
 	init_cred.ucounts = &init_ucounts;
 	init_cred.group_info = &init_groups;
@@ -134,7 +134,7 @@ __unsafe static __always_inline void __safec_init_cred_groups_impl(void)
 
 void __init safec_init_cred_groups(void)
 {
-	__safec_init_cred_groups_impl();
+	__ksc_init_cred_groups_impl();
 }
 #endif
 

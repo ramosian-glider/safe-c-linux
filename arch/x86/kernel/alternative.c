@@ -33,12 +33,12 @@ EXPORT_SYMBOL_GPL(alternatives_patched);
 __unsafe static unsigned int debug_alternative;
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline __noreturn void __safec_bug(void)
+__unsafe static __always_inline __noreturn void __ksc_bug(void)
 {
 	BUG();
 }
 
-__unsafe static __always_inline void __safec_bug_on(bool cond)
+__unsafe static __always_inline void __ksc_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
@@ -90,12 +90,12 @@ alt_memcmp_raw(const void *a, const void *b, size_t len)
 		      __unsafe_forge_bidi_indexable(const void *, b, len), len);
 }
 #else
-static __always_inline __noreturn void __safec_bug(void)
+static __always_inline __noreturn void __ksc_bug(void)
 {
 	BUG();
 }
 
-static __always_inline void __safec_bug_on(bool cond)
+static __always_inline void __ksc_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
@@ -690,14 +690,14 @@ void text_poke_apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen
 DEFINE_ASM_FUNC(nop_func, "", .entry.text);
 EXPORT_SYMBOL_GPL(nop_func);
 
-__unsafe static __always_inline void __safec_bug_func_body(void)
+__unsafe static __always_inline void __ksc_bug_func_body(void)
 {
 	BUG();
 }
 
 noinstr void BUG_func(void)
 {
-	__safec_bug_func_body();
+	__ksc_bug_func_body();
 }
 EXPORT_SYMBOL(BUG_func);
 
@@ -754,12 +754,12 @@ static unsigned int alt_replace_call(u8 *instr,
 
 	if (a->replacementlen != 5 || insn_buff[0] != CALL_INSN_OPCODE) {
 		pr_err("ALT_FLAG_DIRECT_CALL set for a non-call replacement instruction\n");
-		__safec_bug();
+		__ksc_bug();
 	}
 
 	if (!alt_is_rip_rel_call(instr, a->instrlen)) {
 		pr_err("ALT_FLAG_DIRECT_CALL set for unrecognized indirect call\n");
-		__safec_bug();
+		__ksc_bug();
 	}
 
 	target = alt_direct_call_target(instr, a->instrlen);
@@ -832,7 +832,7 @@ analyze_patch_site(struct patch_site *ps,
 
 		ps->len = max(ps->len, alt->instrlen);
 
-		__safec_bug_on(alt->cpuid >= (NCAPINTS + NBUGINTS) * 32);
+		__ksc_bug_on(alt->cpuid >= (NCAPINTS + NBUGINTS) * 32);
 		/*
 		 * Patch if either:
 		 * - feature is present
@@ -846,7 +846,7 @@ analyze_patch_site(struct patch_site *ps,
 		}
 	}
 
-	__safec_bug_on(ps->len > sizeof(ps->buff));
+	__ksc_bug_on(ps->len > sizeof(ps->buff));
 
 	return idx;
 }
@@ -2545,14 +2545,14 @@ static noinline void __init int3_selftest(void)
 	};
 	unsigned int val = 0;
 
-	__safec_bug_on(register_die_notifier(&int3_exception_nb));
+	__ksc_bug_on(register_die_notifier(&int3_exception_nb));
 
 	/*
 	 * Basically: int3_selftest_callee(&val); but really complicated :-)
 	 */
 	int3_selftest_asm(&val);
 
-	__safec_bug_on(val != 0x1234);
+	__ksc_bug_on(val != 0x1234);
 
 	unregister_die_notifier(&int3_exception_nb);
 }
@@ -2856,11 +2856,11 @@ alt_text_poke_with_mm(text_poke_f func, void *addr, const void *src,
 	spinlock_t *_Unchecked __single ptl;
 
 	if (unlikely(!mm))
-		__safec_bug();
+		__ksc_bug();
 
 	ptep_raw = get_locked_pte(mm, text_poke_mm_addr, &ptl);
 	if (!ptep_raw)
-		__safec_bug();
+		__ksc_bug();
 	ptep = alt_forge_ptep(ptep_raw, cross_page_boundary);
 
 	local_irq_save(flags);
@@ -2894,7 +2894,7 @@ alt_text_poke_with_mm(text_poke_f func, void *addr, const void *src,
 	if (func == text_poke_memcpy) {
 		int cmp_ret = alt_memcmp_raw(addr, src, len);
 
-		__safec_bug_on(cmp_ret);
+		__ksc_bug_on(cmp_ret);
 	}
 
 	local_irq_restore(flags);
@@ -2914,7 +2914,7 @@ alt_text_poke_with_mm(text_poke_f func, void *addr, const void *src,
 	spinlock_t *ptl;
 
 	if (unlikely(!mm))
-		__safec_bug();
+		__ksc_bug();
 
 	ptep = get_locked_pte(mm, text_poke_mm_addr, &ptl);
 	VM_BUG_ON(!ptep);
@@ -2950,7 +2950,7 @@ alt_text_poke_with_mm(text_poke_f func, void *addr, const void *src,
 	if (func == text_poke_memcpy) {
 		int cmp_ret = alt_memcmp_raw(addr, src, len);
 
-		__safec_bug_on(cmp_ret);
+		__ksc_bug_on(cmp_ret);
 	}
 
 	local_irq_restore(flags);
@@ -2972,7 +2972,7 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 	 * While boot memory allocator is running we cannot use struct pages as
 	 * they are not yet initialized. There is no way to recover.
 	 */
-	__safec_bug_on(!after_bootmem);
+	__ksc_bug_on(!after_bootmem);
 
 	if (!core_kernel_text((unsigned long)addr)) {
 		poke_vmalloc_pages(&pages, addr, cross_page_boundary);
@@ -2994,14 +2994,14 @@ static void *__text_poke(text_poke_f func, void *addr, const void *src, size_t l
 		n0 = pages.entries[0];
 	}
 	if (!n0)
-		__safec_bug();
+		__ksc_bug();
 	p0 = n0;
 	if (cross_page_boundary) {
 		__unsafe {
 			n1 = pages.entries[1];
 		}
 		if (!n1)
-			__safec_bug();
+			__ksc_bug();
 		p1 = n1;
 	} else {
 		p1 = p0;
@@ -3312,7 +3312,7 @@ noinstr int smp_text_poke_int3_handler(struct pt_regs *regs)
 		break;
 
 	default:
-		__safec_bug();
+		__ksc_bug();
 	}
 
 	ret = 1;
@@ -3536,7 +3536,7 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 		ret = insn_decode_kernel(&insn, emulate);
 	else
 		ret = insn_decode_kernel(&insn, opcode);
-	__safec_bug_on(ret < 0);
+	__ksc_bug_on(ret < 0);
 
 	text_poke_array.vec[idx].rel_addr = alt_rel_addr_from_stext(addr);
 	text_poke_array.vec[idx].len = len;
@@ -3558,11 +3558,11 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 		 * next instruction can be padded with INT3.
 		 */
 		for (i = insn.length; i < len; i++)
-			__safec_bug_on(text_poke_array.vec[idx].text[i] != INT3_INSN_OPCODE);
+			__ksc_bug_on(text_poke_array.vec[idx].text[i] != INT3_INSN_OPCODE);
 		break;
 
 	default:
-		__safec_bug_on(len != insn.length);
+		__ksc_bug_on(len != insn.length);
 	}
 
 	switch (text_poke_array.vec[idx].opcode) {
@@ -3586,19 +3586,19 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
 			int cmp_ret;
 
 			if (unlikely(!nop_bytes))
-				__safec_bug();
+				__ksc_bug();
 			if (emulate)
 				cmp_ret = alt_memcmp_raw(emulate, nop_bytes, len);
 			else
 				cmp_ret = alt_memcmp_raw(opcode, nop_bytes, len);
-			__safec_bug_on(cmp_ret);
+			__ksc_bug_on(cmp_ret);
 			text_poke_array.vec[idx].opcode = (len == 2) ? JMP8_INSN_OPCODE : JMP32_INSN_OPCODE;
 			text_poke_array.vec[idx].disp = 0;
 			break;
 		}
 
 		default: /* unknown instruction */
-			__safec_bug();
+			__ksc_bug();
 		}
 		break;
 	}

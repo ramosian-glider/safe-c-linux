@@ -1419,13 +1419,13 @@ struct xa_state {
  * drop the lock to fix it, and once we've done so the xa_state is invalid.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct xa_node *_Unchecked __safec_xas_node(unsigned long val)
+__unsafe static inline struct xa_node *_Unchecked __ksc_xas_node(unsigned long val)
 {
 	return __unsafe_forge_single(struct xa_node *_Unchecked, val);
 }
-#define XA_ERROR(errno)	__safec_xas_node(((unsigned long)(errno) << 2) | 2UL)
-#define XAS_BOUNDS	__safec_xas_node(1UL)
-#define XAS_RESTART	__safec_xas_node(3UL)
+#define XA_ERROR(errno)	__ksc_xas_node(((unsigned long)(errno) << 2) | 2UL)
+#define XAS_BOUNDS	__ksc_xas_node(1UL)
+#define XAS_RESTART	__ksc_xas_node(3UL)
 #else
 #define XA_ERROR(errno) ((struct xa_node *)(((unsigned long)errno << 2) | 2UL))
 #define XAS_BOUNDS	((struct xa_node *)1UL)
@@ -1475,26 +1475,26 @@ __unsafe static inline struct xa_node *_Unchecked __safec_xas_node(unsigned long
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct xarray *
-__safec_xas_xa(const struct xa_state *xas)
+__ksc_xas_xa(const struct xa_state *xas)
 {
 	return __unsafe_forge_single(struct xarray *, xas->xa);
 }
 #else
-#define __safec_xas_xa(xas) ((xas)->xa)
+#define __ksc_xas_xa(xas) ((xas)->xa)
 #endif
 
-#define xas_marked(xas, mark)	xa_marked(__safec_xas_xa(xas), (mark))
-#define xas_trylock(xas)	xa_trylock(__safec_xas_xa(xas))
-#define xas_lock(xas)		xa_lock(__safec_xas_xa(xas))
-#define xas_unlock(xas)		xa_unlock(__safec_xas_xa(xas))
-#define xas_lock_bh(xas)	xa_lock_bh(__safec_xas_xa(xas))
-#define xas_unlock_bh(xas)	xa_unlock_bh(__safec_xas_xa(xas))
-#define xas_lock_irq(xas)	xa_lock_irq(__safec_xas_xa(xas))
-#define xas_unlock_irq(xas)	xa_unlock_irq(__safec_xas_xa(xas))
+#define xas_marked(xas, mark)	xa_marked(__ksc_xas_xa(xas), (mark))
+#define xas_trylock(xas)	xa_trylock(__ksc_xas_xa(xas))
+#define xas_lock(xas)		xa_lock(__ksc_xas_xa(xas))
+#define xas_unlock(xas)		xa_unlock(__ksc_xas_xa(xas))
+#define xas_lock_bh(xas)	xa_lock_bh(__ksc_xas_xa(xas))
+#define xas_unlock_bh(xas)	xa_unlock_bh(__ksc_xas_xa(xas))
+#define xas_lock_irq(xas)	xa_lock_irq(__ksc_xas_xa(xas))
+#define xas_unlock_irq(xas)	xa_unlock_irq(__ksc_xas_xa(xas))
 #define xas_lock_irqsave(xas, flags) \
-				xa_lock_irqsave(__safec_xas_xa(xas), flags)
+				xa_lock_irqsave(__ksc_xas_xa(xas), flags)
 #define xas_unlock_irqrestore(xas, flags) \
-				xa_unlock_irqrestore(__safec_xas_xa(xas), flags)
+				xa_unlock_irqrestore(__ksc_xas_xa(xas), flags)
 
 /**
  * xas_error() - Return an errno stored in the xa_state.
@@ -1693,7 +1693,7 @@ static inline unsigned int xas_try_split_min_order(unsigned int order)
 __unsafe static inline void *__safec_nullable xas_reload(struct xa_state *xas)
 {
 	struct xa_node *__safec_nullable node;
-	struct xarray *xa = __safec_xas_xa(xas);
+	struct xarray *xa = __ksc_xas_xa(xas);
 	void *__single __safec_nullable entry;
 	char offset;
 
@@ -1821,7 +1821,7 @@ static inline void xas_set_lru(struct xa_state *xas, struct list_lru *lru)
 __unsafe static inline void *xas_next_entry(struct xa_state *xas, unsigned long max)
 {
 	struct xa_node *__safec_nullable node;
-	struct xarray *xa = __safec_xas_xa(xas);
+	struct xarray *xa = __ksc_xas_xa(xas);
 	void *__single __safec_nullable entry;
 
 #ifdef __SAFE_C__
@@ -1901,7 +1901,7 @@ __unsafe static inline void *__safec_nullable xas_next_marked(struct xa_state *x
 								xa_mark_t mark)
 {
 	struct xa_node *__safec_nullable node;
-	struct xarray *xa = __safec_xas_xa(xas);
+	struct xarray *xa = __ksc_xas_xa(xas);
 	void *__single __safec_nullable entry;
 	unsigned int offset;
 
@@ -2008,7 +2008,7 @@ void *__xas_prev(struct xa_state *);
 __unsafe static inline void *xas_prev(struct xa_state *xas)
 {
 	struct xa_node *__safec_nullable node;
-	struct xarray *xa = __safec_xas_xa(xas);
+	struct xarray *xa = __ksc_xas_xa(xas);
 
 #ifdef __SAFE_C__
 	node = __unsafe_forge_single(struct xa_node *__safec_nullable,
@@ -2048,7 +2048,7 @@ __unsafe static inline void *xas_prev(struct xa_state *xas)
 __unsafe static inline void *xas_next(struct xa_state *xas)
 {
 	struct xa_node *__safec_nullable node;
-	struct xarray *xa = __safec_xas_xa(xas);
+	struct xarray *xa = __ksc_xas_xa(xas);
 
 #ifdef __SAFE_C__
 	node = __unsafe_forge_single(struct xa_node *__safec_nullable,

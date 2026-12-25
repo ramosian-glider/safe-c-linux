@@ -72,7 +72,7 @@ enum freeze_holder {
 };
 
 struct super_operations {
-	struct inode *(*__safec_nullable alloc_inode)(struct super_block *sb);
+	struct inode *__safec_nullable (*__safec_nullable alloc_inode)(struct super_block *sb);
 	void (*__safec_nullable destroy_inode)(struct inode *inode);
 	void (*__safec_nullable free_inode)(struct inode *inode);
 	void (*__safec_nullable dirty_inode)(struct inode *inode, int flags);
@@ -192,11 +192,11 @@ struct super_operations {
 
 #if defined(__SAFE_C__) && !defined(CONFIG_BLOCK)
 static __always_inline struct super_block *__safec_nullable
-__safec_blockdev_superblock(void)
+__ksc_blockdev_superblock(void)
 {
 	return NULL;
 }
-#define blockdev_superblock __safec_blockdev_superblock()
+#define blockdev_superblock __ksc_blockdev_superblock()
 #else
 extern struct super_block *blockdev_superblock;
 #endif

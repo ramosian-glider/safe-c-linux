@@ -50,8 +50,12 @@ __unsafe struct cpu_rmap *alloc_cpu_rmap(unsigned int size, gfp_t flags)
 	 * any newly-hotplugged CPUs to have some object assigned.
 	 */
 	for_each_possible_cpu(cpu) {
-		rmap->near[cpu].index = cpu % size;
-		rmap->near[cpu].dist = CPU_RMAP_DIST_INF;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			(size_t)nr_cpu_ids * sizeof(*rmap->near));
+
+		near[cpu].index = cpu % size;
+		near[cpu].dist = CPU_RMAP_DIST_INF;
 	}
 
 	rmap->size = size;
@@ -97,10 +101,14 @@ __unsafe static bool cpu_rmap_copy_neigh(struct cpu_rmap *rmap, unsigned int cpu
 	int neigh;
 
 	for_each_cpu(neigh, mask) {
-		if (rmap->near[cpu].dist > dist &&
-		    rmap->near[neigh].dist <= dist) {
-			rmap->near[cpu].index = rmap->near[neigh].index;
-			rmap->near[cpu].dist = dist;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			(size_t)nr_cpu_ids * sizeof(*rmap->near));
+
+		if (near[cpu].dist > dist &&
+		    near[neigh].dist <= dist) {
+			near[cpu].index = near[neigh].index;
+			near[cpu].dist = dist;
 			return true;
 		}
 	}
@@ -177,8 +185,12 @@ __unsafe int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
 	 * the nearest object.  Mark those CPUs for update.
 	 */
 	for_each_online_cpu(cpu) {
-		if (rmap->near[cpu].index == index) {
-			rmap->near[cpu].dist = CPU_RMAP_DIST_INF;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			(size_t)nr_cpu_ids * sizeof(*rmap->near));
+
+		if (near[cpu].index == index) {
+			near[cpu].dist = CPU_RMAP_DIST_INF;
 			cpumask_set_cpu(cpu, update_mask);
 		}
 	}
@@ -189,8 +201,12 @@ __unsafe int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
 	 * Mark all CPUs within their NUMA nodes for update.
 	 */
 	for_each_cpu(cpu, affinity) {
-		rmap->near[cpu].index = index;
-		rmap->near[cpu].dist = 0;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			(size_t)nr_cpu_ids * sizeof(*rmap->near));
+
+		near[cpu].index = index;
+		near[cpu].dist = 0;
 		cpumask_or(update_mask, update_mask,
 			   cpumask_of_node(cpu_to_node(cpu)));
 	}

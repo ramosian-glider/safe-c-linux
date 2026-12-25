@@ -82,7 +82,7 @@ struct safec_vma_slot {
 	}
 
 __unsafe static inline void
-__safec_vma_iter_init(struct vma_iterator *vmi, const struct mm_struct *mm,
+__ksc_vma_iter_init(struct vma_iterator *vmi, const struct mm_struct *mm,
 		      unsigned long addr)
 {
 	vmi->mas.tree = (struct maple_tree *)&mm->mm_mt;
@@ -92,7 +92,7 @@ __safec_vma_iter_init(struct vma_iterator *vmi, const struct mm_struct *mm,
 }
 
 __unsafe static inline void
-__safec_vmg_state_init(struct vma_merge_struct *vmg, struct vma_iterator *vmi,
+__ksc_vmg_state_init(struct vma_merge_struct *vmg, struct vma_iterator *vmi,
 		       struct vm_area_struct *__safec_nullable prev,
 		       struct vm_area_struct *vma, unsigned long start,
 		       unsigned long end)
@@ -102,60 +102,60 @@ __safec_vmg_state_init(struct vma_merge_struct *vmg, struct vma_iterator *vmi,
 	*vmg = init;
 }
 
-__unsafe static inline unsigned long __safec_task_size(void)
+__unsafe static inline unsigned long __ksc_task_size(void)
 {
 	return TASK_SIZE;
 }
 
 __unsafe static inline void
-__safec_mapping_allow_writable(struct address_space *mapping)
+__ksc_mapping_allow_writable(struct address_space *mapping)
 {
 	mapping_allow_writable(mapping);
 }
 
 __unsafe static inline void
-__safec_mapping_unmap_writable(struct address_space *mapping)
+__ksc_mapping_unmap_writable(struct address_space *mapping)
 {
 	mapping_unmap_writable(mapping);
 }
 
 __unsafe static inline void
-__safec_i_mmap_unlock_write(struct address_space *mapping)
+__ksc_i_mmap_unlock_write(struct address_space *mapping)
 {
 	i_mmap_unlock_write(mapping);
 }
 
 __unsafe static inline unsigned long
-__safec_vma_kernel_pagesize(struct vm_area_struct *vma)
+__ksc_vma_kernel_pagesize(struct vm_area_struct *vma)
 {
 	return vma_kernel_pagesize(vma);
 }
 
-__unsafe static inline void __safec_bug(void)
+__unsafe static inline void __ksc_bug(void)
 {
 	BUG();
 }
 
-__unsafe static inline void __safec_bug_on(bool cond)
+__unsafe static inline void __ksc_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
 
 __unsafe static inline int
-__safec_vma_dup_policy(const struct vm_area_struct *src,
+__ksc_vma_dup_policy(const struct vm_area_struct *src,
 		       struct vm_area_struct *dst)
 {
 	return vma_dup_policy((struct vm_area_struct *)src, dst);
 }
 
 __unsafe static inline struct anon_vma *__safec_nullable
-__safec_read_once_anon_vma(struct vm_area_struct *vma)
+__ksc_read_once_anon_vma(struct vm_area_struct *vma)
 {
 	return READ_ONCE(vma->anon_vma);
 }
 
 __unsafe static inline bool
-__safec_vma_needs_writenotify(struct vm_area_struct *vma)
+__ksc_vma_needs_writenotify(struct vm_area_struct *vma)
 {
 	const struct vm_operations_struct *vm_ops = vma->vm_ops;
 
@@ -163,13 +163,13 @@ __safec_vma_needs_writenotify(struct vm_area_struct *vma)
 }
 
 __unsafe static inline struct vm_area_struct *
-__safec_vma_err_from_mm(struct mm_struct *mm, int err)
+__ksc_vma_err_from_mm(struct mm_struct *mm, int err)
 {
 	return ERR_PTR(err);
 }
 
 __unsafe static inline void
-__safec_vmg_state_init_self(struct vma_merge_struct *vmg,
+__ksc_vmg_state_init_self(struct vma_merge_struct *vmg,
 			    struct vma_iterator *vmi,
 			    struct vm_area_struct *vma,
 			    unsigned long start, unsigned long end)
@@ -180,65 +180,65 @@ __safec_vmg_state_init_self(struct vma_merge_struct *vmg,
 }
 
 __unsafe static inline struct address_space *__safec_nullable
-__safec_file_mapping(struct file *file)
+__ksc_file_mapping(struct file *file)
 {
 	return file->f_mapping;
 }
 
 __unsafe static inline bool
-__safec_file_has_mmap_prepare(struct file *__safec_nullable file)
+__ksc_file_has_mmap_prepare(struct file *__safec_nullable file)
 {
 	return file && file->f_op->mmap_prepare;
 }
 
 __unsafe static inline int
-__safec_file_map_writable(struct file *file)
+__ksc_file_map_writable(struct file *file)
 {
 	return mapping_map_writable(file->f_mapping);
 }
 
 __unsafe static inline void
-__safec_file_unmap_writable(struct file *file)
+__ksc_file_unmap_writable(struct file *file)
 {
 	mapping_unmap_writable(file->f_mapping);
 }
 
 __unsafe static inline struct vm_area_struct *__safec_nullable
-__safec_vma_iter_next_rewind(struct vma_iterator *vmi,
+__ksc_vma_iter_next_rewind(struct vma_iterator *vmi,
 			     struct vm_area_struct *_Unchecked __safec_nullable *pprev)
 {
 	return vma_iter_next_rewind(vmi, pprev);
 }
 
 __unsafe static inline void
-__safec_get_file(struct file *file)
+__ksc_get_file(struct file *file)
 {
 	get_file(file);
 }
 
 __unsafe static inline void
-__safec_vma_get_file(struct vm_area_struct *vma)
+__ksc_vma_get_file(struct vm_area_struct *vma)
 {
 	if (vma->vm_file)
 		get_file(vma->vm_file);
 }
 
 __unsafe static inline void
-__safec_vma_open(struct vm_area_struct *vma)
+__ksc_vma_open(struct vm_area_struct *vma)
 {
 	if (vma->vm_ops && vma->vm_ops->open)
 		vma->vm_ops->open(vma);
 }
 
 __unsafe static inline int
-__safec_mas_store_vma(struct ma_state *mas, const struct vm_area_struct *vma,
+__ksc_mas_store_vma(struct ma_state *mas, const struct vm_area_struct *vma,
 		      gfp_t gfp)
 {
 	return mas_store_gfp(mas, (void *)vma, gfp);
 }
 
 __unsafe static inline struct vm_area_struct *__safec_nullable
-__safec_vma_reborrow_vmap_slot(struct vm_area_struct *_Unchecked *vmap,
+__ksc_vma_reborrow_vmap_slot(struct vm_area_struct *_Unchecked *vmap,
 			       const struct safec_vma_slot *slot)
 {
 	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable,
@@ -246,17 +246,17 @@ __safec_vma_reborrow_vmap_slot(struct vm_area_struct *_Unchecked *vmap,
 }
 
 __unsafe static inline int
-__safec_vfs_mmap_prepare(struct file *file, struct vm_area_desc *desc)
+__ksc_vfs_mmap_prepare(struct file *file, struct vm_area_desc *desc)
 {
 	return vfs_mmap_prepare(file, desc);
 }
 
-__unsafe static inline bool __safec_signal_pending_current(void)
+__unsafe static inline bool __ksc_signal_pending_current(void)
 {
 	return signal_pending(current);
 }
 
-__unsafe static inline vma_flags_t __safec_vma_data_default_flags(void)
+__unsafe static inline vma_flags_t __ksc_vma_data_default_flags(void)
 {
 	vma_flags_t flags = {};
 
@@ -265,27 +265,27 @@ __unsafe static inline vma_flags_t __safec_vma_data_default_flags(void)
 }
 
 __unsafe static inline void
-__safec_desc_set_file(struct vm_area_desc *desc, const struct mmap_state *map)
+__ksc_desc_set_file(struct vm_area_desc *desc, const struct mmap_state *map)
 {
 	desc->vm_file = map->vm_file;
 }
 
 __unsafe static inline bool
-__safec_is_mergeable_uffd(struct vm_area_struct *vma,
+__ksc_is_mergeable_uffd(struct vm_area_struct *vma,
 			  struct vma_merge_struct *vmg)
 {
 	return is_mergeable_vm_userfaultfd_ctx(vma, vmg->uffd_ctx);
 }
 
 __unsafe static inline int
-__safec_vma_dup_policy_slot(const struct vm_area_struct *src,
+__ksc_vma_dup_policy_slot(const struct vm_area_struct *src,
 			    const struct safec_vma_slot *dst)
 {
 	return vma_dup_policy((struct vm_area_struct *)src, dst->vma);
 }
 
 __unsafe static inline int
-__safec_anon_vma_clone_slot(const struct safec_vma_slot *dst,
+__ksc_anon_vma_clone_slot(const struct safec_vma_slot *dst,
 			      const struct vm_area_struct *src,
 			      enum vma_operation op)
 {
@@ -293,7 +293,7 @@ __safec_anon_vma_clone_slot(const struct safec_vma_slot *dst,
 }
 
 __unsafe static inline void
-__safec_vmg_mmap_state_init(struct vma_merge_struct *vmg,
+__ksc_vmg_mmap_state_init(struct vma_merge_struct *vmg,
 			    const struct mmap_state *map,
 			    struct vm_area_struct *__safec_nullable vma)
 {
@@ -303,20 +303,20 @@ __safec_vmg_mmap_state_init(struct vma_merge_struct *vmg,
 }
 
 static inline void
-__safec_mm_add_locked_vm(struct mm_struct *mm, unsigned long pages)
+__ksc_mm_add_locked_vm(struct mm_struct *mm, unsigned long pages)
 {
 	mm->locked_vm += pages;
 }
 
 __unsafe static inline struct vm_area_struct *
-__safec_vma_reborrow_vmi(struct vma_iterator *vmi,
+__ksc_vma_reborrow_vmi(struct vma_iterator *vmi,
 			 const struct vm_area_struct *vma)
 {
 	return __unsafe_forge_single(struct vm_area_struct *, vma);
 }
 
 __unsafe static inline struct vm_area_struct *__safec_nullable
-__safec_vma_reborrow_vmi_nullable(struct vma_iterator *vmi,
+__ksc_vma_reborrow_vmi_nullable(struct vma_iterator *vmi,
 				  const struct vm_area_struct *__safec_nullable vma)
 {
 	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable,
@@ -324,13 +324,13 @@ __safec_vma_reborrow_vmi_nullable(struct vma_iterator *vmi,
 }
 
 __unsafe static inline struct vm_area_struct *
-__safec_vma_err_from_vmg(struct vma_merge_struct *vmg, int err)
+__ksc_vma_err_from_vmg(struct vma_merge_struct *vmg, int err)
 {
 	return ERR_PTR(err);
 }
 
 __unsafe static inline void
-__safec_zap_and_close_vma(struct vm_area_struct *vma)
+__ksc_zap_and_close_vma(struct vm_area_struct *vma)
 {
 	if (vma->vm_ops && vma->vm_ops->close) {
 		zap_vma(vma);
@@ -340,20 +340,20 @@ __safec_zap_and_close_vma(struct vm_area_struct *vma)
 }
 
 __unsafe static inline bool
-__safec_desc_has_vm_ops(const struct vm_area_desc *desc)
+__ksc_desc_has_vm_ops(const struct vm_area_desc *desc)
 {
 	return desc->vm_ops != NULL;
 }
 
 __unsafe static inline void
-__safec_sync_desc_ops(struct mmap_state *map, const struct vm_area_desc *desc)
+__ksc_sync_desc_ops(struct mmap_state *map, const struct vm_area_desc *desc)
 {
 	map->vm_ops = desc->vm_ops;
 	map->vm_private_data = desc->private_data;
 }
 
 __unsafe static inline void
-__safec_vm_area_desc_init(struct vm_area_desc *desc,
+__ksc_vm_area_desc_init(struct vm_area_desc *desc,
 			  const struct mm_struct *mm,
 			  const struct file *__safec_nullable file)
 {
@@ -368,52 +368,52 @@ __safec_vm_area_desc_init(struct vm_area_desc *desc,
 }
 
 __unsafe static inline void
-__safec_i_mmap_lock_write(struct address_space *mapping)
+__ksc_i_mmap_lock_write(struct address_space *mapping)
 {
 	i_mmap_lock_write(mapping);
 }
 
 __unsafe static inline void
-__safec_vmg_set_uffd(struct vma_merge_struct *vmg,
+__ksc_vmg_set_uffd(struct vma_merge_struct *vmg,
 		     struct vm_userfaultfd_ctx new_ctx)
 {
 	vmg->uffd_ctx = new_ctx;
 }
 
 __unsafe static inline struct vm_area_struct *_Unchecked __safec_nullable
-__safec_vma_iter_next_rewind_null(struct vma_iterator *vmi)
+__ksc_vma_iter_next_rewind_null(struct vma_iterator *vmi)
 {
 	return vma_iter_next_rewind(vmi, NULL);
 }
 
 __unsafe static inline struct vm_area_struct *__safec_nullable
-__safec_find_vma_prev_vmg(struct mm_struct *mm, unsigned long addr,
+__ksc_find_vma_prev_vmg(struct mm_struct *mm, unsigned long addr,
 			  struct vma_merge_struct *vmg)
 {
 	return find_vma_prev(mm, addr, &vmg->prev);
 }
 
 __unsafe static inline void
-__safec_vma_iter_next_rewind_map(struct vma_iterator *vmi,
+__ksc_vma_iter_next_rewind_map(struct vma_iterator *vmi,
 				 struct mmap_state *map)
 {
 	map->next = vma_iter_next_rewind(vmi, &map->prev);
 }
 
 __unsafe static inline bool
-__safec_file_has_mmap(struct file *file)
+__ksc_file_has_mmap(struct file *file)
 {
 	return file->f_op->mmap != NULL;
 }
 
 __unsafe static inline void
-__safec_map_inc_map_count(struct mmap_state *map)
+__ksc_map_inc_map_count(struct mmap_state *map)
 {
 	map->mm->map_count++;
 }
 
 __unsafe static inline void
-__safec_sync_desc_vm_file(struct mmap_state *map,
+__ksc_sync_desc_vm_file(struct mmap_state *map,
 			  const struct vm_area_desc *desc)
 {
 	if (desc->vm_file != map->vm_file)
@@ -421,7 +421,7 @@ __safec_sync_desc_vm_file(struct mmap_state *map,
 }
 
 __unsafe static inline void
-__safec_mmap_state_init(struct mmap_state *map, struct mm_struct *mm,
+__ksc_mmap_state_init(struct mmap_state *map, struct mm_struct *mm,
 			struct vma_iterator *vmi, unsigned long addr,
 			unsigned long len, pgoff_t pgoff, pgoff_t anon_pgoff,
 			vma_flags_t vma_flags, struct file *__safec_nullable file)
@@ -432,7 +432,7 @@ __safec_mmap_state_init(struct mmap_state *map, struct mm_struct *mm,
 }
 
 __unsafe static inline void
-__safec_vmg_brk_init(struct vma_merge_struct *vmg, struct mm_struct *mm,
+__ksc_vmg_brk_init(struct vma_merge_struct *vmg, struct mm_struct *mm,
 		     struct vma_iterator *vmi, unsigned long start,
 		     unsigned long end, vma_flags_t vma_flags, pgoff_t pgoff,
 		     pgoff_t anon_pgoff, struct vm_area_struct *vma)
@@ -445,7 +445,7 @@ __safec_vmg_brk_init(struct vma_merge_struct *vmg, struct mm_struct *mm,
 }
 
 __unsafe static inline struct vm_area_struct *
-__safec_vma_slot_reborrow(struct mm_struct *mm,
+__ksc_vma_slot_reborrow(struct mm_struct *mm,
 			  const struct safec_vma_slot *slot)
 {
 	return __unsafe_forge_single(struct vm_area_struct *, slot->vma);
@@ -499,7 +499,7 @@ static inline bool is_mergeable_vma(struct vma_merge_struct *vmg, bool merge_nex
 		return false;
 	if (vma->vm_file != vmg->file)
 		return false;
-	if (!__safec_is_mergeable_uffd(vma, vmg))
+	if (!__ksc_is_mergeable_uffd(vma, vmg))
 		return false;
 	__unsafe {
 		if (!anon_vma_name_eq(anon_vma_name(vma), vmg->anon_name))
@@ -559,7 +559,7 @@ static bool is_mergeable_anon_vma(struct vma_merge_struct *vmg, bool merge_next)
  *       removal.
  */
 __unsafe static inline void
-__safec_clear_vma_prepare(struct vma_prepare *vp)
+__ksc_clear_vma_prepare(struct vma_prepare *vp)
 {
 	memset(vp, 0, sizeof(*vp));
 }
@@ -570,7 +570,7 @@ static void init_multi_vma_prep(struct vma_prepare *vp,
 {
 	struct vm_area_struct *__safec_nullable adjust;
 
-	__safec_clear_vma_prepare(vp);
+	__ksc_clear_vma_prepare(vp);
 	vp->vma = vma;
 	vp->anon_vma = vma->anon_vma;
 
@@ -605,7 +605,7 @@ static void init_multi_vma_prep(struct vma_prepare *vp,
 		__unsafe { file = vma->vm_file; }
 		vp->file = file;
 		if (file)
-			vp->mapping = __safec_file_mapping(file);
+			vp->mapping = __ksc_file_mapping(file);
 	}
 
 	if (!vmg)
@@ -702,7 +702,7 @@ static void __vma_link_file(struct vm_area_struct *vma,
 			    struct address_space *mapping)
 {
 	if (vma_is_shared_maywrite(vma))
-		__safec_mapping_allow_writable(mapping);
+		__ksc_mapping_allow_writable(mapping);
 
 	flush_dcache_mmap_lock(mapping);
 	mapping_rmap_tree_insert(vma, mapping);
@@ -716,7 +716,7 @@ static void __remove_shared_vm_struct(struct vm_area_struct *vma,
 				      struct address_space *mapping)
 {
 	if (vma_is_shared_maywrite(vma))
-		__safec_mapping_unmap_writable(mapping);
+		__ksc_mapping_unmap_writable(mapping);
 
 	flush_dcache_mmap_lock(mapping);
 	mapping_rmap_tree_remove(vma, mapping);
@@ -751,7 +751,7 @@ static void vma_prepare(struct vma_prepare *vp)
 			uprobe_munmap(adj_next, adj_next->vm_start,
 				      adj_next->vm_end);
 
-		__safec_i_mmap_lock_write(mapping);
+		__ksc_i_mmap_lock_write(mapping);
 		if (insert) {
 			struct file *__safec_nullable insert_file;
 
@@ -759,7 +759,7 @@ static void vma_prepare(struct vma_prepare *vp)
 			if (insert_file) {
 				struct address_space *__safec_nullable insert_mapping;
 
-				insert_mapping = __safec_file_mapping(insert_file);
+				insert_mapping = __ksc_file_mapping(insert_file);
 				if (insert_mapping)
 					/*
 					 * Put into interval tree now, so instantiated pages
@@ -853,7 +853,7 @@ static void vma_complete(struct vma_prepare *vp, struct vma_iterator *vmi,
 	}
 
 	if (file && mapping) {
-		__safec_i_mmap_unlock_write(mapping);
+		__ksc_i_mmap_unlock_write(mapping);
 
 		if (!vp->skip_vma_uprobe) {
 			uprobe_mmap(vp_vma);
@@ -989,7 +989,7 @@ void unmap_region(struct unmap_desc *unmap)
 }
 
 __unsafe static inline int
-__safec_check_split(struct vm_area_struct *vma, unsigned long addr)
+__ksc_check_split(struct vm_area_struct *vma, unsigned long addr)
 {
 	if (!vma->vm_ops || !vma->vm_ops->may_split)
 		return 0;
@@ -998,7 +998,7 @@ __safec_check_split(struct vm_area_struct *vma, unsigned long addr)
 
 static int check_split(struct vm_area_struct *vma, unsigned long addr)
 {
-	return __safec_check_split(vma, addr);
+	return __ksc_check_split(vma, addr);
 }
 
 /*
@@ -1040,17 +1040,17 @@ __split_vma(struct vma_iterator *vmi, struct vm_area_struct *vma,
 		goto out_free_vma;
 
 	new_slot.vma = new;
-	err = __safec_vma_dup_policy_slot(vma, &new_slot);
+	err = __ksc_vma_dup_policy_slot(vma, &new_slot);
 	if (err)
 		goto out_free_vmi;
 
-	err = __safec_anon_vma_clone_slot(&new_slot, vma, VMA_OP_SPLIT);
+	err = __ksc_anon_vma_clone_slot(&new_slot, vma, VMA_OP_SPLIT);
 	if (err)
 		goto out_free_mpol;
 
-	__safec_vma_get_file(new);
+	__ksc_vma_get_file(new);
 
-	__safec_vma_open(new);
+	__ksc_vma_open(new);
 
 	vma_start_write(new);
 
@@ -1120,7 +1120,7 @@ int split_vma(struct vma_iterator *vmi, struct vm_area_struct *vma,
 }
 
 static inline void
-__safec_unlink_anon_slot(struct safec_vma_slot *slot)
+__ksc_unlink_anon_slot(struct safec_vma_slot *slot)
 {
 	__unsafe {
 		if (slot->vma)
@@ -1400,7 +1400,7 @@ static int commit_merge(struct vma_merge_struct *vmg)
 }
 
 __unsafe static inline bool
-__safec_can_merge_remove_vma(struct vm_area_struct *vma)
+__ksc_can_merge_remove_vma(struct vm_area_struct *vma)
 {
 	return !vma->vm_ops || !vma->vm_ops->close;
 }
@@ -1408,7 +1408,7 @@ __safec_can_merge_remove_vma(struct vm_area_struct *vma)
 /* We can only remove VMAs when merging if they do not have a close hook. */
 static bool can_merge_remove_vma(struct vm_area_struct *vma)
 {
-	return __safec_can_merge_remove_vma(vma);
+	return __ksc_can_merge_remove_vma(vma);
 }
 
 /*
@@ -1643,7 +1643,7 @@ abort:
 		vma_iter_load(vmg->vmi);
 	}
 
-	__safec_unlink_anon_slot(&anon_dup);
+	__ksc_unlink_anon_slot(&anon_dup);
 
 	/*
 	 * This means we have failed to clone the anon rmap correctly, but no
@@ -1892,7 +1892,7 @@ int vma_expand(struct vma_merge_struct *vmg)
 	return 0;
 
 nomem:
-	__safec_unlink_anon_slot(&anon_dup);
+	__ksc_unlink_anon_slot(&anon_dup);
 	/*
 	 * If the user requests that we just give upon OOM, we are safe to do so
 	 * here, as commit merge provides this contract to us. Nothing has been
@@ -2075,7 +2075,7 @@ static void reattach_vmas(struct ma_state *mas_detach)
 }
 
 __unsafe static inline void
-__safec_vms_complete_munmap_vmas(struct vma_munmap_struct *vms,
+__ksc_vms_complete_munmap_vmas(struct vma_munmap_struct *vms,
 				 struct ma_state *mas_detach)
 {
 	vms_complete_munmap_vmas_mm(__safec_current_mm(), vms, mas_detach);
@@ -2084,7 +2084,7 @@ __safec_vms_complete_munmap_vmas(struct vma_munmap_struct *vms,
 static void vms_complete_munmap_vmas(struct vma_munmap_struct *vms,
 		struct ma_state *mas_detach)
 {
-	__safec_vms_complete_munmap_vmas(vms, mas_detach);
+	__ksc_vms_complete_munmap_vmas(vms, mas_detach);
 }
 
 /*
@@ -2162,7 +2162,7 @@ static int vms_gather_munmap_vmas(struct vma_munmap_struct *vms,
 		}
 		vma_start_write(next);
 		mas_set(mas_detach, vms->vma_count++);
-		error = __safec_mas_store_vma(mas_detach, next, GFP_KERNEL);
+		error = __ksc_mas_store_vma(mas_detach, next, GFP_KERNEL);
 		if (error)
 			goto munmap_gather_failed;
 
@@ -2355,7 +2355,7 @@ gather_failed:
  * lock held otherwise.
  */
 static inline int
-__safec_do_vmi_align_munmap_slot(struct vma_iterator *vmi,
+__ksc_do_vmi_align_munmap_slot(struct vma_iterator *vmi,
 				 const struct safec_vma_slot *slot,
 				 struct mm_struct *mm, unsigned long start,
 				 unsigned long end, struct list_head *uf,
@@ -2374,7 +2374,7 @@ int do_vmi_munmap(struct vma_iterator *vmi, struct mm_struct *mm,
 	unsigned long end;
 	struct safec_vma_slot vma_slot = {};
 	struct vm_area_struct *vma;
-	unsigned long task_size = __safec_task_size();
+	unsigned long task_size = __ksc_task_size();
 
 	if ((offset_in_page(start)) || start > task_size || len > task_size - start)
 		return -EINVAL;
@@ -2392,7 +2392,7 @@ int do_vmi_munmap(struct vma_iterator *vmi, struct mm_struct *mm,
 	}
 
 	vma_slot.vma = vma;
-	return __safec_do_vmi_align_munmap_slot(vmi, &vma_slot, mm, start, end,
+	return __ksc_do_vmi_align_munmap_slot(vmi, &vma_slot, mm, start, end,
 						uf, unlock);
 }
 
@@ -2418,14 +2418,14 @@ static struct vm_area_struct *vma_modify(struct vma_merge_struct *vmg)
 
 	__unsafe { vma = vmg->middle; }
 	if (!vma)
-		return __safec_vma_err_from_vmg(vmg, -EINVAL);
+		return __ksc_vma_err_from_vmg(vmg, -EINVAL);
 
 	/* First, try to merge. */
 	merged = vma_merge_existing_range(vmg);
 	if (merged)
 		return merged;
 	if (vmg_nomem(vmg))
-		return __safec_vma_err_from_vmg(vmg, -ENOMEM);
+		return __ksc_vma_err_from_vmg(vmg, -ENOMEM);
 
 	/*
 	 * Split can fail for reasons other than OOM, so if the user requests
@@ -2440,7 +2440,7 @@ static struct vm_area_struct *vma_modify(struct vma_merge_struct *vmg)
 
 		__unsafe { err = split_vma(vmg->vmi, vma, start, 1); }
 		if (err)
-			return __safec_vma_err_from_vmg(vmg, err);
+			return __ksc_vma_err_from_vmg(vmg, err);
 	}
 
 	/* Split any trailing portion of the VMA. */
@@ -2449,7 +2449,7 @@ static struct vm_area_struct *vma_modify(struct vma_merge_struct *vmg)
 
 		__unsafe { err = split_vma(vmg->vmi, vma, end, 0); }
 		if (err)
-			return __safec_vma_err_from_vmg(vmg, err);
+			return __ksc_vma_err_from_vmg(vmg, err);
 	}
 
 	return vma;
@@ -2465,10 +2465,10 @@ struct vm_area_struct *vma_modify_flags(struct vma_iterator *vmi,
 	const vma_flags_t vma_flags = *vma_flags_ptr;
 	struct vm_area_struct *ret;
 
-	__safec_vmg_state_init(&vmg, vmi, prev, vma, start, end);
+	__ksc_vmg_state_init(&vmg, vmi, prev, vma, start, end);
 	vmg.vma_flags = vma_flags;
 
-	ret = __safec_vma_reborrow_vmi(vmi, vma_modify(&vmg));
+	ret = __ksc_vma_reborrow_vmi(vmi, vma_modify(&vmg));
 	if (IS_ERR(ret))
 		return ret;
 
@@ -2489,10 +2489,10 @@ struct vm_area_struct *vma_modify_name(struct vma_iterator *vmi,
 {
 	struct vma_merge_struct vmg;
 
-	__safec_vmg_state_init(&vmg, vmi, prev, vma, start, end);
+	__ksc_vmg_state_init(&vmg, vmi, prev, vma, start, end);
 	vmg.anon_name = new_name;
 
-	return __safec_vma_reborrow_vmi(vmi, vma_modify(&vmg));
+	return __ksc_vma_reborrow_vmi(vmi, vma_modify(&vmg));
 }
 
 struct vm_area_struct *vma_modify_policy(struct vma_iterator *vmi,
@@ -2502,10 +2502,10 @@ struct vm_area_struct *vma_modify_policy(struct vma_iterator *vmi,
 {
 	struct vma_merge_struct vmg;
 
-	__safec_vmg_state_init(&vmg, vmi, prev, vma, start, end);
+	__ksc_vmg_state_init(&vmg, vmi, prev, vma, start, end);
 	vmg.policy = new_pol;
 
-	return __safec_vma_reborrow_vmi(vmi, vma_modify(&vmg));
+	return __ksc_vma_reborrow_vmi(vmi, vma_modify(&vmg));
 }
 
 struct vm_area_struct *vma_modify_flags_uffd(struct vma_iterator *vmi,
@@ -2516,13 +2516,13 @@ struct vm_area_struct *vma_modify_flags_uffd(struct vma_iterator *vmi,
 {
 	struct vma_merge_struct vmg;
 
-	__safec_vmg_state_init(&vmg, vmi, prev, vma, start, end);
+	__ksc_vmg_state_init(&vmg, vmi, prev, vma, start, end);
 	vmg.vma_flags = *vma_flags;
-	__safec_vmg_set_uffd(&vmg, new_ctx);
+	__ksc_vmg_set_uffd(&vmg, new_ctx);
 	if (give_up_on_oom)
 		vmg.give_up_on_oom = true;
 
-	return __safec_vma_reborrow_vmi(vmi, vma_modify(&vmg));
+	return __ksc_vma_reborrow_vmi(vmi, vma_modify(&vmg));
 }
 
 /*
@@ -2537,13 +2537,13 @@ struct vm_area_struct *__safec_nullable vma_merge_extend(struct vma_iterator *vm
 		vma_can_merge(vma) ? vma->vm_end : vma->vm_start;
 	struct vma_merge_struct vmg;
 
-	__safec_vmg_state_init_self(&vmg, vmi, vma, start, vma->vm_end + delta);
+	__ksc_vmg_state_init_self(&vmg, vmi, vma, start, vma->vm_end + delta);
 
 	vmg.middle = NULL; /* We use the VMA to populate VMG fields only. */
 
 	if (vma_can_merge(vma)) {
-		vmg.next = __safec_vma_iter_next_rewind_null(vmi);
-		return __safec_vma_reborrow_vmi_nullable(vmi,
+		vmg.next = __ksc_vma_iter_next_rewind_null(vmi);
+		return __ksc_vma_reborrow_vmi_nullable(vmi,
 							 vma_merge_new_range(&vmg));
 	}
 
@@ -2554,7 +2554,7 @@ struct vm_area_struct *__safec_nullable vma_merge_extend(struct vma_iterator *vm
 	vmg.target = vma;
 	if (vma_expand(&vmg))
 		return NULL;
-	return __safec_vma_reborrow_vmi(vmi, vma);
+	return __ksc_vma_reborrow_vmi(vmi, vma);
 }
 
 void unlink_file_vma_batch_init(struct unlink_vma_file_batch *vb)
@@ -2574,10 +2574,10 @@ static void unlink_file_vma_batch_process(struct unlink_vma_file_batch *vb)
 		return;
 	}
 
-	mapping = __safec_file_mapping(file);
+	mapping = __ksc_file_mapping(file);
 	if (unlikely(!mapping))
 		return;
-	__safec_i_mmap_lock_write(mapping);
+	__ksc_i_mmap_lock_write(mapping);
 	for (i = 0; i < vb->count; i++) {
 		struct file *__safec_nullable vfile;
 
@@ -2589,7 +2589,7 @@ static void unlink_file_vma_batch_process(struct unlink_vma_file_batch *vb)
 		VM_WARN_ON_ONCE(vfile->f_mapping != mapping);
 		__unsafe { __remove_shared_vm_struct(vb->vmas[i], mapping); }
 	}
-	__safec_i_mmap_unlock_write(mapping);
+	__ksc_i_mmap_unlock_write(mapping);
 
 	unlink_file_vma_batch_init(vb);
 }
@@ -2623,13 +2623,13 @@ static void vma_link_file(struct vm_area_struct *vma, bool hold_rmap_lock)
 
 	__unsafe { file = vma->vm_file; }
 	if (file) {
-		mapping = __safec_file_mapping(file);
+		mapping = __ksc_file_mapping(file);
 		if (unlikely(!mapping))
 			return;
-		__safec_i_mmap_lock_write(mapping);
+		__ksc_i_mmap_lock_write(mapping);
 		__vma_link_file(vma, mapping);
 		if (!hold_rmap_lock)
-			__safec_i_mmap_unlock_write(mapping);
+			__ksc_i_mmap_unlock_write(mapping);
 	}
 }
 
@@ -2637,7 +2637,7 @@ static int vma_link(struct mm_struct *mm, struct vm_area_struct *vma)
 {
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 
 	vma_iter_config(&vmi, vma->vm_start, vma->vm_end);
 	if (vma_iter_prealloc(&vmi, vma))
@@ -2673,8 +2673,8 @@ struct vm_area_struct *__safec_nullable copy_vma(struct vm_area_struct *_Uncheck
 		old_vma_start = vma->vm_start;
 		mm = vma->vm_mm;
 	}
-	__safec_vma_iter_init(&vmi, mm, addr);
-	__safec_vmg_state_init(&vmg, &vmi, NULL, vma, addr, addr + len);
+	__ksc_vma_iter_init(&vmi, mm, addr);
+	__ksc_vmg_state_init(&vmg, &vmi, NULL, vma, addr, addr + len);
 
 	/*
 	 * If a vma has not yet been faulted, update its anonymous pgoff to
@@ -2697,13 +2697,13 @@ struct vm_area_struct *__safec_nullable copy_vma(struct vm_area_struct *_Uncheck
 	if (vma->vm_file)
 		vmg.skip_vma_uprobe = true;
 
-	new_vma = __safec_find_vma_prev_vmg(mm, addr, &vmg);
+	new_vma = __ksc_find_vma_prev_vmg(mm, addr, &vmg);
 	if (new_vma && new_vma->vm_start < addr + len)
 		return NULL;	/* should never get here */
 
 	vmg.pgoff = pgoff;
 	vmg.anon_pgoff = anon_pgoff;
-	vmg.next = __safec_vma_iter_next_rewind_null(&vmi);
+	vmg.next = __ksc_vma_iter_next_rewind_null(&vmi);
 
 	/*
 	 * If the original VMA is kept (MREMAP_DONTUNMAP), the source and
@@ -2751,14 +2751,14 @@ struct vm_area_struct *__safec_nullable copy_vma(struct vm_area_struct *_Uncheck
 			goto out_free_vma;
 		if (anon_vma_clone(new_vma, vma, VMA_OP_REMAP))
 			goto out_free_mempol;
-		__safec_vma_get_file(new_vma);
-		__safec_vma_open(new_vma);
+		__ksc_vma_get_file(new_vma);
+		__ksc_vma_open(new_vma);
 		if (vma_link(mm, new_vma))
 			goto out_vma_link;
 		*need_rmap_locks = false;
 		out_slot.vma = new_vma;
 	}
-	return __safec_vma_reborrow_vmap_slot(vmap, &out_slot);
+	return __ksc_vma_reborrow_vmap_slot(vmap, &out_slot);
 
 out_vma_link:
 	fixup_hugetlb_reservations(new_vma);
@@ -2849,13 +2849,13 @@ static int anon_vma_compatible(struct vm_area_struct *a, struct vm_area_struct *
  * a read lock on the mmap_lock.
  */
 __unsafe static inline struct anon_vma *__safec_nullable
-__safec_reusable_anon_vma(struct vm_area_struct *vma,
+__ksc_reusable_anon_vma(struct vm_area_struct *vma,
 			  const struct vm_area_struct *old)
 {
 	if (anon_vma_compatible(vma, (struct vm_area_struct *)old)) {
 		/* Paired with a memory barrier in __anon_vma_prepare(). */
 		struct anon_vma *__safec_nullable anon_vma =
-			__safec_read_once_anon_vma((struct vm_area_struct *)old);
+			__ksc_read_once_anon_vma((struct vm_area_struct *)old);
 
 		if (anon_vma && list_is_singular(&old->anon_vma_chain))
 			return anon_vma;
@@ -2866,7 +2866,7 @@ __safec_reusable_anon_vma(struct vm_area_struct *vma,
 static struct anon_vma *__safec_nullable reusable_anon_vma(struct vm_area_struct *vma,
 					  const struct vm_area_struct *old)
 {
-	return __safec_reusable_anon_vma(vma, old);
+	return __ksc_reusable_anon_vma(vma, old);
 }
 
 /*
@@ -2883,7 +2883,7 @@ struct anon_vma *__safec_nullable find_mergeable_anon_vma(struct vm_area_struct 
 	struct vm_area_struct *__safec_nullable prev, *__safec_nullable next;
 	struct vma_iterator vmi;
 
-	__unsafe { __safec_vma_iter_init(&vmi, vma->vm_mm, vma->vm_end); }
+	__unsafe { __ksc_vma_iter_init(&vmi, vma->vm_mm, vma->vm_end); }
 
 	/* Try next first. */
 	next = vma_iter_load(&vmi);
@@ -2925,8 +2925,8 @@ static bool vma_fs_can_writeback(struct vm_area_struct *vma)
 		return false;
 
 	__unsafe {
-		return vma->vm_file && __safec_file_mapping(vma->vm_file) &&
-			mapping_can_writeback(__safec_file_mapping(vma->vm_file));
+		return vma->vm_file && __ksc_file_mapping(vma->vm_file) &&
+			mapping_can_writeback(__ksc_file_mapping(vma->vm_file));
 	}
 }
 
@@ -2941,7 +2941,7 @@ bool vma_needs_dirty_tracking(struct vm_area_struct *vma)
 		return false;
 
 	/* Does the filesystem need to be notified? */
-	if (__safec_vma_needs_writenotify(vma))
+	if (__ksc_vma_needs_writenotify(vma))
 		return true;
 
 	/*
@@ -2964,7 +2964,7 @@ bool vma_wants_writenotify(struct vm_area_struct *vma, pgprot_t vm_page_prot)
 		return false;
 
 	/* The backer wishes to know when pages are first written to? */
-	if (__safec_vma_needs_writenotify(vma))
+	if (__ksc_vma_needs_writenotify(vma))
 		return true;
 
 	/* The open routine did something to the protections that pgprot_modify
@@ -3018,7 +3018,7 @@ static void vm_lock_anon_vma(struct mm_struct *mm, struct anon_vma *anon_vma)
 		 * anon_vma->root->rwsem.
 		 */
 		if (__test_and_set_bit(0, __vma_anon_rb_root_bits(anon_vma)))
-			__safec_bug();
+			__ksc_bug();
 	}
 }
 
@@ -3035,13 +3035,13 @@ static void vm_lock_mapping(struct mm_struct *mm, struct address_space *mapping)
 		 * changing other bitflags in parallel to us.
 		 */
 		if (test_and_set_bit(AS_MM_ALL_LOCKS, &mapping->flags))
-			__safec_bug();
+			__ksc_bug();
 		down_write_nest_lock(&mapping->i_mmap_rwsem, &mm->mmap_lock);
 	}
 }
 
 __unsafe static inline int
-__safec_lock_vma_anon_vmas(struct mm_struct *mm, struct vm_area_struct *vma)
+__ksc_lock_vma_anon_vmas(struct mm_struct *mm, struct vm_area_struct *vma)
 {
 	struct anon_vma_chain *avc;
 
@@ -3096,7 +3096,7 @@ int mm_take_all_locks(struct mm_struct *mm)
 	struct vm_area_struct *vma;
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 
 	mmap_assert_write_locked(mm);
 
@@ -3109,39 +3109,39 @@ int mm_take_all_locks(struct mm_struct *mm)
 	 * is reached.
 	 */
 	for_each_vma(vmi, vma) {
-		if (__safec_signal_pending_current())
+		if (__ksc_signal_pending_current())
 			goto out_unlock;
 		vma_start_write(vma);
 	}
 
 	vma_iter_init(&vmi, mm, 0);
 	for_each_vma(vmi, vma) {
-		if (__safec_signal_pending_current())
+		if (__ksc_signal_pending_current())
 			goto out_unlock;
 		__unsafe {
-			if (vma->vm_file && __safec_file_mapping(vma->vm_file) &&
+			if (vma->vm_file && __ksc_file_mapping(vma->vm_file) &&
 					vma_is_hugetlb(vma))
-				vm_lock_mapping(mm, __safec_file_mapping(vma->vm_file));
+				vm_lock_mapping(mm, __ksc_file_mapping(vma->vm_file));
 		}
 	}
 
 	vma_iter_init(&vmi, mm, 0);
 	for_each_vma(vmi, vma) {
-		if (__safec_signal_pending_current())
+		if (__ksc_signal_pending_current())
 			goto out_unlock;
 		__unsafe {
-			if (vma->vm_file && __safec_file_mapping(vma->vm_file) &&
+			if (vma->vm_file && __ksc_file_mapping(vma->vm_file) &&
 					!vma_is_hugetlb(vma))
-				vm_lock_mapping(mm, __safec_file_mapping(vma->vm_file));
+				vm_lock_mapping(mm, __ksc_file_mapping(vma->vm_file));
 		}
 	}
 
 	vma_iter_init(&vmi, mm, 0);
 	for_each_vma(vmi, vma) {
-		if (__safec_signal_pending_current())
+		if (__ksc_signal_pending_current())
 			goto out_unlock;
 		if (vma_has_anon_rmap(vma) &&
-		    __safec_lock_vma_anon_vmas(mm, vma))
+		    __ksc_lock_vma_anon_vmas(mm, vma))
 			goto out_unlock;
 	}
 
@@ -3168,13 +3168,13 @@ static void vm_unlock_anon_vma(struct anon_vma *anon_vma)
 		 * anon_vma->root->rwsem.
 		 */
 		if (!__test_and_clear_bit(0, __vma_anon_rb_root_bits(anon_vma)))
-			__safec_bug();
+			__ksc_bug();
 		anon_vma_unlock_write(anon_vma);
 	}
 }
 
 __unsafe static inline void
-__safec_unlock_vma_anon_vmas(struct vm_area_struct *vma)
+__ksc_unlock_vma_anon_vmas(struct vm_area_struct *vma)
 {
 	struct anon_vma_chain *avc;
 
@@ -3189,10 +3189,10 @@ static void vm_unlock_mapping(struct address_space *mapping)
 		 * AS_MM_ALL_LOCKS can't change to 0 from under us
 		 * because we hold the mm_all_locks_mutex.
 		 */
-		__safec_i_mmap_unlock_write(mapping);
+		__ksc_i_mmap_unlock_write(mapping);
 		if (!test_and_clear_bit(AS_MM_ALL_LOCKS,
 					&mapping->flags))
-			__safec_bug();
+			__ksc_bug();
 	}
 }
 
@@ -3205,17 +3205,17 @@ void mm_drop_all_locks(struct mm_struct *mm)
 	struct vm_area_struct *vma;
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 
 	mmap_assert_write_locked(mm);
-	__safec_bug_on(!mutex_is_locked(&mm_all_locks_mutex));
+	__ksc_bug_on(!mutex_is_locked(&mm_all_locks_mutex));
 
 	for_each_vma(vmi, vma) {
 		if (vma_has_anon_rmap(vma))
-			__safec_unlock_vma_anon_vmas(vma);
+			__ksc_unlock_vma_anon_vmas(vma);
 		__unsafe {
-			if (vma->vm_file && __safec_file_mapping(vma->vm_file))
-				vm_unlock_mapping(__safec_file_mapping(vma->vm_file));
+			if (vma->vm_file && __ksc_file_mapping(vma->vm_file))
+				vm_unlock_mapping(__ksc_file_mapping(vma->vm_file));
 		}
 	}
 
@@ -3290,7 +3290,7 @@ static void set_desc_from_map(struct vm_area_desc *desc,
 	desc->end = map->end;
 
 	desc->pgoff = map->pgoff;
-	__safec_desc_set_file(desc, map);
+	__ksc_desc_set_file(desc, map);
 	desc->vma_flags = map->vma_flags;
 	desc->page_prot = map->page_prot;
 }
@@ -3342,7 +3342,7 @@ static int __mmap_setup(struct mmap_state *map, struct vm_area_desc *desc,
 		map->next = vms->next;
 		map->prev = vms->prev;
 	} else {
-		__safec_vma_iter_next_rewind_map(vmi, map);
+		__ksc_vma_iter_next_rewind_map(vmi, map);
 	}
 	vms = &map->vms;
 
@@ -3409,9 +3409,9 @@ static int __mmap_new_file_vma(struct mmap_state *map,
 
 	vma->vm_file = file;
 	if (map_same_file(map))
-		__safec_get_file(file);
+		__ksc_get_file(file);
 
-	if (!__safec_file_has_mmap(file))
+	if (!__ksc_file_has_mmap(file))
 		return 0;
 
 	/*
@@ -3427,7 +3427,7 @@ static int __mmap_new_file_vma(struct mmap_state *map,
 			UNMAP_STATE(unmap, vmi, vma, vma->vm_start, vma->vm_end,
 				    map->prev, map->next);
 
-			__safec_zap_and_close_vma(vma);
+			__ksc_zap_and_close_vma(vma);
 			if (map_same_file(map) && map->vm_file)
 				fput(map->vm_file);
 
@@ -3527,7 +3527,7 @@ static int __mmap_new_vma(struct mmap_state *map, struct safec_vma_slot *vmap,
 	/* Lock the VMA since it is modified after insertion into VMA tree */
 	vma_start_write(vma);
 	vma_iter_store_new(vmi, vma);
-	__safec_map_inc_map_count(map);
+	__ksc_map_inc_map_count(map);
 	vma_link_file(vma, action->hide_from_rmap_until_complete);
 
 	/*
@@ -3569,7 +3569,7 @@ static void __mmap_complete(struct mmap_state *map, struct vm_area_struct *vma)
 		if (!vma_supports_mlock(vma))
 			vma_clear_flags_mask(vma, VMA_LOCKED_MASK);
 		else
-			__safec_mm_add_locked_vm(mm, map->pglen);
+			__ksc_mm_add_locked_vm(mm, map->pglen);
 	}
 
 	if (vma->vm_file)
@@ -3720,15 +3720,15 @@ static int call_mmap_prepare(struct mmap_state *map,
 		return -EINVAL;
 
 	/* Invoke the hook. */
-	err = __safec_vfs_mmap_prepare(file, desc);
+	err = __ksc_vfs_mmap_prepare(file, desc);
 	if (err)
 		return err;
 
 	/* Update first so file refcount tracked correctly. */
-	__safec_sync_desc_vm_file(map, desc);
+	__ksc_sync_desc_vm_file(map, desc);
 
 	/* It's invalid for mmap_prepare hooks to clear vm_ops. */
-	if (!__safec_desc_has_vm_ops(desc))
+	if (!__ksc_desc_has_vm_ops(desc))
 		return -EINVAL;
 
 	err = call_action_prepare(map, desc);
@@ -3745,7 +3745,7 @@ static int call_mmap_prepare(struct mmap_state *map,
 	map->vma_flags = desc->vma_flags;
 	map->page_prot = desc->page_prot;
 	/* User-defined fields. */
-	__safec_sync_desc_ops(map, desc);
+	__ksc_sync_desc_ops(map, desc);
 
 	/*
 	 * MAP_PRIVATE-/dev/zero mappings are an ancient way of getting
@@ -3785,7 +3785,7 @@ static bool can_set_ksm_flags_early(struct mmap_state *map)
 	 * about mmap callbacks modifying VMA flags after the KSM flag has been
 	 * updated here, which could otherwise affect KSM eligibility.
 	 */
-	if (__safec_file_has_mmap_prepare(file))
+	if (__ksc_file_has_mmap_prepare(file))
 		return true;
 
 	/* shmem is safe. */
@@ -3813,7 +3813,7 @@ static void map_put_vm_file(struct mmap_state *map)
 }
 
 __unsafe static inline struct vm_area_struct *__safec_nullable
-__safec_vma_slot_get(const struct safec_vma_slot *slot)
+__ksc_vma_slot_get(const struct safec_vma_slot *slot)
 {
 	return __unsafe_forge_single(struct vm_area_struct *__safec_nullable,
 				     slot->vma);
@@ -3825,7 +3825,7 @@ static unsigned long __mmap_region_mm(struct mm_struct *mm,
 		unsigned long pgoff, struct list_head *__safec_nullable uf)
 {
 	struct safec_vma_slot new_vma = {};
-	const bool have_mmap_prepare = __safec_file_has_mmap_prepare(file);
+	const bool have_mmap_prepare = __ksc_file_has_mmap_prepare(file);
 	struct vma_iterator vmi;
 	const pgoff_t anon_pgoff = addr >> PAGE_SHIFT;
 	struct mmap_state map;
@@ -3835,10 +3835,10 @@ static unsigned long __mmap_region_mm(struct mm_struct *mm,
 	bool allocated_new = false;
 	int error;
 
-	__safec_vm_area_desc_init(&desc, mm, file);
+	__ksc_vm_area_desc_init(&desc, mm, file);
 
-	__safec_vma_iter_init(&vmi, mm, addr);
-	__safec_mmap_state_init(&map, mm, &vmi, addr, len, pgoff, anon_pgoff,
+	__ksc_vma_iter_init(&vmi, mm, addr);
+	__ksc_mmap_state_init(&map, mm, &vmi, addr, len, pgoff, anon_pgoff,
 				vma_flags, file);
 	map.check_ksm_early = can_set_ksm_flags_early(&map);
 
@@ -3857,7 +3857,7 @@ static unsigned long __mmap_region_mm(struct mm_struct *mm,
 	if (map.prev || map.next) {
 		struct vm_area_struct *__safec_nullable merged;
 
-		__safec_vmg_mmap_state_init(&vmg, &map, /* vma = */ NULL);
+		__ksc_vmg_mmap_state_init(&vmg, &map, /* vma = */ NULL);
 		merged = vma_merge_new_range(&vmg);
 		if (merged) {
 			new_vma.vma = merged;
@@ -3872,7 +3872,7 @@ static unsigned long __mmap_region_mm(struct mm_struct *mm,
 	allocated_new = true;
 
 got_vma:
-	vma = __safec_vma_slot_get(&new_vma);
+	vma = __ksc_vma_slot_get(&new_vma);
 	if (!vma)
 		return -ENOMEM;
 
@@ -3904,7 +3904,7 @@ abort_munmap:
 }
 
 __unsafe static inline unsigned long
-__safec_mmap_region_entry(struct file *__safec_nullable file, unsigned long addr,
+__ksc_mmap_region_entry(struct file *__safec_nullable file, unsigned long addr,
 			  unsigned long len, vma_flags_t vma_flags,
 			  unsigned long pgoff, struct list_head *__safec_nullable uf)
 {
@@ -3916,7 +3916,7 @@ static unsigned long __mmap_region(struct file *__safec_nullable file, unsigned 
 		unsigned long len, vma_flags_t vma_flags,
 		unsigned long pgoff, struct list_head *__safec_nullable uf)
 {
-	return __safec_mmap_region_entry(file, addr, len, vma_flags, pgoff, uf);
+	return __ksc_mmap_region_entry(file, addr, len, vma_flags, pgoff, uf);
 }
 
 /**
@@ -3962,7 +3962,7 @@ static unsigned long mmap_region_mm(struct mm_struct *mm, struct file *file,
 
 	/* Map writable and ensure this isn't a sealed memfd. */
 	if (file && is_shared_maywrite(&vma_flags)) {
-		int error = __safec_file_map_writable(file);
+		int error = __ksc_file_map_writable(file);
 
 		if (error)
 			return error;
@@ -3973,14 +3973,14 @@ static unsigned long mmap_region_mm(struct mm_struct *mm, struct file *file,
 
 	/* Clear our write mapping regardless of error. */
 	if (writable_file_mapping)
-		__safec_file_unmap_writable(file);
+		__ksc_file_unmap_writable(file);
 
 	validate_mm(mm);
 	return ret;
 }
 
 __unsafe static inline unsigned long
-__safec_mmap_region_pub(struct file *file, unsigned long addr,
+__ksc_mmap_region_pub(struct file *file, unsigned long addr,
 			unsigned long len, vma_flags_t vma_flags,
 			unsigned long pgoff, struct list_head *__safec_nullable uf)
 {
@@ -3993,7 +3993,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 			  unsigned long pgoff,
 			  struct list_head *__safec_nullable uf)
 {
-	return __safec_mmap_region_pub(file, addr, len, vma_flags, pgoff, uf);
+	return __ksc_mmap_region_pub(file, addr, len, vma_flags, pgoff, uf);
 }
 
 /**
@@ -4014,15 +4014,15 @@ static int do_brk_finish(struct mm_struct *mm,
 			 const struct safec_vma_slot *slot,
 			 unsigned long len, vma_flags_t vma_flags)
 {
-	struct vm_area_struct *vma = __safec_vma_slot_reborrow(mm, slot);
+	struct vm_area_struct *vma = __ksc_vma_slot_reborrow(mm, slot);
 
 	perf_event_mmap(vma);
 	mm->total_vm += len >> PAGE_SHIFT;
 	mm->data_vm += len >> PAGE_SHIFT;
 	if (vma_flags_test(&vma_flags, VMA_LOCKED_BIT))
-		__safec_mm_add_locked_vm(mm, len >> PAGE_SHIFT);
+		__ksc_mm_add_locked_vm(mm, len >> PAGE_SHIFT);
 	if (pgtable_supports_soft_dirty()) {
-		vma = __safec_vma_slot_reborrow(mm, slot);
+		vma = __ksc_vma_slot_reborrow(mm, slot);
 		vma_set_flags(vma, VMA_SOFTDIRTY_BIT);
 	}
 	return 0;
@@ -4039,7 +4039,7 @@ static int do_brk_flags_mm(struct mm_struct *mm, struct vma_iterator *vmi,
 	 * Check against address space limits by the changed size
 	 * Note: This happens *after* clearing old mappings in some code paths.
 	 */
-	vma_flags_set_mask(&vma_flags, __safec_vma_data_default_flags());
+	vma_flags_set_mask(&vma_flags, __ksc_vma_data_default_flags());
 	vma_flags_set(&vma_flags, VMA_ACCOUNT_BIT);
 	vma_flags_set_mask(&vma_flags, mm->def_vma_flags);
 
@@ -4060,7 +4060,7 @@ static int do_brk_flags_mm(struct mm_struct *mm, struct vma_iterator *vmi,
 	if (vma && vma->vm_end == addr) {
 		struct vma_merge_struct vmg;
 
-		__safec_vmg_brk_init(&vmg, mm, vmi, addr, addr + len, vma_flags,
+		__ksc_vmg_brk_init(&vmg, mm, vmi, addr, addr + len, vma_flags,
 				     pgoff, pgoff, vma);
 
 		if (vma_merge_new_range(&vmg)) {
@@ -4099,7 +4099,7 @@ unacct_fail:
 }
 
 __unsafe static inline int
-__safec_do_brk_flags_entry(struct vma_iterator *vmi,
+__ksc_do_brk_flags_entry(struct vma_iterator *vmi,
 			   struct vm_area_struct *__safec_nullable vma,
 			   unsigned long addr, unsigned long len,
 			   vma_flags_t vma_flags)
@@ -4111,7 +4111,7 @@ __safec_do_brk_flags_entry(struct vma_iterator *vmi,
 int do_brk_flags(struct vma_iterator *vmi, struct vm_area_struct *__safec_nullable vma,
 		 unsigned long addr, unsigned long len, vma_flags_t vma_flags)
 {
-	return __safec_do_brk_flags_entry(vmi, vma, addr, len, vma_flags);
+	return __ksc_do_brk_flags_entry(vmi, vma, addr, len, vma_flags);
 }
 
 /**
@@ -4132,7 +4132,7 @@ static unsigned long unmapped_area_mm(struct mm_struct *mm,
 	struct vm_area_struct *tmp;
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 
 	/* Adjust search length to account for worst case alignment overhead */
 	length = info->length + info->align_mask + info->start_gap;
@@ -4176,14 +4176,14 @@ retry:
 }
 
 __unsafe static inline unsigned long
-__safec_unmapped_area_entry(struct vm_unmapped_area_info *info)
+__ksc_unmapped_area_entry(struct vm_unmapped_area_info *info)
 {
 	return unmapped_area_mm(__safec_current_mm(), info);
 }
 
 unsigned long unmapped_area(struct vm_unmapped_area_info *info)
 {
-	return __safec_unmapped_area_entry(info);
+	return __ksc_unmapped_area_entry(info);
 }
 
 /**
@@ -4204,7 +4204,7 @@ static unsigned long unmapped_area_topdown_mm(struct mm_struct *mm,
 	struct vm_area_struct *tmp;
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 
 	/* Adjust search length to account for worst case alignment overhead */
 	length = info->length + info->align_mask + info->start_gap;
@@ -4243,14 +4243,14 @@ retry:
 }
 
 __unsafe static inline unsigned long
-__safec_unmapped_area_topdown_entry(struct vm_unmapped_area_info *info)
+__ksc_unmapped_area_topdown_entry(struct vm_unmapped_area_info *info)
 {
 	return unmapped_area_topdown_mm(__safec_current_mm(), info);
 }
 
 unsigned long unmapped_area_topdown(struct vm_unmapped_area_info *info)
 {
-	return __safec_unmapped_area_topdown_entry(info);
+	return __ksc_unmapped_area_topdown_entry(info);
 }
 
 /*
@@ -4399,7 +4399,7 @@ int expand_downwards(struct vm_area_struct *vma, unsigned long address)
 	struct vma_iterator vmi;
 
 	__unsafe { mm = vma->vm_mm; }
-	__safec_vma_iter_init(&vmi, mm, vma->vm_start);
+	__ksc_vma_iter_init(&vmi, mm, vma->vm_start);
 
 	if (!vma_test(vma, VMA_GROWSDOWN_BIT))
 		return -EFAULT;
@@ -4458,7 +4458,7 @@ int expand_downwards(struct vm_area_struct *vma, unsigned long address)
 				error = acct_stack_growth(vma, size, grow);
 				if (!error) {
 					if (vma_test(vma, VMA_LOCKED_BIT))
-						__safec_mm_add_locked_vm(mm, grow);
+						__ksc_mm_add_locked_vm(mm, grow);
 					vm_stat_account(mm, vma->vm_flags, grow);
 					anon_rmap_tree_pre_update_vma(vma, false);
 					vma->vm_start = address;
@@ -4485,7 +4485,7 @@ static int __vm_munmap_mm(struct mm_struct *mm, unsigned long start,
 	LIST_HEAD(uf);
 	struct vma_iterator vmi;
 
-	__safec_vma_iter_init(&vmi, mm, start);
+	__ksc_vma_iter_init(&vmi, mm, start);
 
 	if (mmap_write_lock_killable(mm))
 		return -EINTR;
@@ -4499,14 +4499,14 @@ static int __vm_munmap_mm(struct mm_struct *mm, unsigned long start,
 }
 
 __unsafe static inline int
-__safec_vm_munmap_entry(unsigned long start, size_t len, bool unlock)
+__ksc_vm_munmap_entry(unsigned long start, size_t len, bool unlock)
 {
 	return __vm_munmap_mm(__safec_current_mm(), start, len, unlock);
 }
 
 int __vm_munmap(unsigned long start, size_t len, bool unlock)
 {
-	return __safec_vm_munmap_entry(start, len, unlock);
+	return __ksc_vm_munmap_entry(start, len, unlock);
 }
 
 /*
@@ -4577,11 +4577,11 @@ __weak
 #endif
 unsigned long vma_mmu_pagesize(struct vm_area_struct *vma)
 {
-	return __safec_vma_kernel_pagesize(vma);
+	return __ksc_vma_kernel_pagesize(vma);
 }
 
 static inline int
-__safec_insert_vm_struct_slot(struct mm_struct *mm,
+__ksc_insert_vm_struct_slot(struct mm_struct *mm,
 			      const struct safec_vma_slot *slot)
 {
 	__unsafe { return insert_vm_struct(mm, slot->vma); }
@@ -4600,7 +4600,7 @@ struct vm_area_struct *__install_special_mapping(
 
 	vma = vm_area_alloc(mm);
 	if (unlikely(!vma))
-		return __safec_vma_err_from_mm(mm, -ENOMEM);
+		return __ksc_vma_err_from_mm(mm, -ENOMEM);
 
 	vma_flags_set_mask(&vma_flags, mm->def_vma_flags);
 	vma_flags_set(&vma_flags, VMA_DONTEXPAND_BIT);
@@ -4615,13 +4615,13 @@ struct vm_area_struct *__install_special_mapping(
 	vma_set_range(vma, addr, addr + len, 0, addr >> PAGE_SHIFT);
 
 	slot.vma = vma;
-	ret = __safec_insert_vm_struct_slot(mm, &slot);
-	vma = __safec_vma_slot_reborrow(mm, &slot);
+	ret = __ksc_insert_vm_struct_slot(mm, &slot);
+	vma = __ksc_vma_slot_reborrow(mm, &slot);
 	if (ret)
 		goto out;
 
 	vm_stat_account(mm, vma->vm_flags, len >> PAGE_SHIFT);
-	vma = __safec_vma_slot_reborrow(mm, &slot);
+	vma = __ksc_vma_slot_reborrow(mm, &slot);
 
 	perf_event_mmap(vma);
 
@@ -4629,5 +4629,5 @@ struct vm_area_struct *__install_special_mapping(
 
 out:
 	vm_area_free(vma);
-	return __safec_vma_err_from_mm(mm, ret);
+	return __ksc_vma_err_from_mm(mm, ret);
 }

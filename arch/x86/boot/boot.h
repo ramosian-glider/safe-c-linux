@@ -349,8 +349,8 @@ char *strchr(const char *s, int c);
 
 /* tty.c */
 #ifdef __SAFE_C__
-void __safec_boot_puts(const char *__null_terminated _Noescape);
-#define puts __safec_boot_puts
+void __ksc_boot_puts(const char *__null_terminated _Noescape);
+#define puts __ksc_boot_puts
 #else
 void puts(const char *);
 #endif

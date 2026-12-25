@@ -79,49 +79,49 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_unzstd_error(void (*fn)(char *x), const char *msg)
+__ksc_unzstd_error(void (*fn)(char *x), const char *msg)
 {
 	fn(__unsafe_forge_single(char *, msg));
 }
 
 __unsafe static __always_inline void *_Owned __safec_nullable
-__safec_unzstd_malloc(size_t size)
+__ksc_unzstd_malloc(size_t size)
 {
 	return large_malloc(size);
 }
 
 __unsafe static __always_inline void
-__safec_unzstd_free(void *_Owned __safec_nullable ptr)
+__ksc_unzstd_free(void *_Owned __safec_nullable ptr)
 {
 	large_free(ptr);
 }
 
 static __always_inline zstd_dctx *__safec_nullable
-__safec_zstd_init_dctx(void *wksp, size_t wksp_size)
+__ksc_zstd_init_dctx(void *wksp, size_t wksp_size)
 {
 	return zstd_init_dctx(wksp, wksp_size);
 }
 
 static __always_inline zstd_dstream *__safec_nullable
-__safec_zstd_init_dstream(void *wksp, size_t window_size, size_t wksp_size)
+__ksc_zstd_init_dstream(void *wksp, size_t window_size, size_t wksp_size)
 {
 	return zstd_init_dstream(window_size, wksp, wksp_size);
 }
 
 static __always_inline size_t
-__safec_zstd_get_frame_header(zstd_frame_header *header, const unsigned char *src,
+__ksc_zstd_get_frame_header(zstd_frame_header *header, const unsigned char *src,
 			      size_t size)
 {
 	return zstd_get_frame_header(header, src, size);
 }
 
 __unsafe static __always_inline unsigned char *__safec_nullable
-__safec_unzstd_pick_buf(unsigned char *__safec_nullable buf,
+__ksc_unzstd_pick_buf(unsigned char *__safec_nullable buf,
 			const void *__safec_nullable alloc)
 {
 	return alloc ? __unsafe_forge_single(unsigned char *, alloc) : buf;
 }
-#define _unzstd_error(fn, msg) __safec_unzstd_error((fn), (msg))
+#define _unzstd_error(fn, msg) __ksc_unzstd_error((fn), (msg))
 #else
 #define _unzstd_error(fn, msg) (fn)(msg)
 #endif
@@ -177,8 +177,8 @@ static int INIT decompress_single(const u8 *in_buf, long in_len, u8 *out_buf,
 {
 	const size_t wksp_size = zstd_dctx_workspace_bound();
 #ifdef __SAFE_C__
-	void *_Owned __single __safec_nullable wksp = __safec_unzstd_malloc(wksp_size);
-	zstd_dctx *__safec_nullable dctx = wksp ? __safec_zstd_init_dctx(wksp, wksp_size) : NULL;
+	void *_Owned __single __safec_nullable wksp = __ksc_unzstd_malloc(wksp_size);
+	zstd_dctx *__safec_nullable dctx = wksp ? __ksc_zstd_init_dctx(wksp, wksp_size) : NULL;
 #else
 	void *wksp = large_malloc(wksp_size);
 	zstd_dctx *dctx = zstd_init_dctx(wksp, wksp_size);
@@ -213,7 +213,7 @@ static int INIT decompress_single(const u8 *in_buf, long in_len, u8 *out_buf,
 out:
 	if (wksp != NULL)
 #ifdef __SAFE_C__
-		__safec_unzstd_free(wksp);
+		__ksc_unzstd_free(wksp);
 #else
 		large_free(wksp);
 #endif
@@ -274,7 +274,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 */
 	if (in_buf == NULL) {
 #ifdef __SAFE_C__
-		in_allocated = __safec_unzstd_malloc(ZSTD_IOBUF_SIZE);
+		in_allocated = __ksc_unzstd_malloc(ZSTD_IOBUF_SIZE);
 		if (in_allocated == NULL) {
 			_unzstd_error(error, "Out of memory while allocating input buffer");
 			err = -1;
@@ -293,7 +293,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 #endif
 	}
 #ifdef __SAFE_C__
-	cur_in = __safec_unzstd_pick_buf(in_buf, in_allocated);
+	cur_in = __ksc_unzstd_pick_buf(in_buf, in_allocated);
 	if (!cur_in) {
 		err = -1;
 		goto out;
@@ -326,7 +326,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	/* Allocate the output buffer if we are using flush(). */
 	if (flush != NULL) {
 #ifdef __SAFE_C__
-		out_allocated = __safec_unzstd_malloc(ZSTD_IOBUF_SIZE);
+		out_allocated = __ksc_unzstd_malloc(ZSTD_IOBUF_SIZE);
 		if (out_allocated == NULL) {
 			_unzstd_error(error, "Out of memory while allocating output buffer");
 			err = -1;
@@ -346,7 +346,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	}
 	/* Set the output buffer. */
 #ifdef __SAFE_C__
-	cur_out = __safec_unzstd_pick_buf(out_buf, out_allocated);
+	cur_out = __ksc_unzstd_pick_buf(out_buf, out_allocated);
 	out.dst = cur_out;
 #else
 	out.dst = out_buf;
@@ -362,7 +362,7 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 * waste memory when it is smaller.
 	 */
 #ifdef __SAFE_C__
-	ret = __safec_zstd_get_frame_header(&header, cur_in, in.size);
+	ret = __ksc_zstd_get_frame_header(&header, cur_in, in.size);
 #else
 	ret = zstd_get_frame_header(&header, in.src, in.size);
 #endif
@@ -386,8 +386,8 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 	 */
 	wksp_size = zstd_dstream_workspace_bound(header.windowSize);
 #ifdef __SAFE_C__
-	wksp = __safec_unzstd_malloc(wksp_size);
-	dstream = wksp ? __safec_zstd_init_dstream(wksp, header.windowSize, wksp_size) : NULL;
+	wksp = __ksc_unzstd_malloc(wksp_size);
+	dstream = wksp ? __ksc_zstd_init_dstream(wksp, header.windowSize, wksp_size) : NULL;
 #else
 	wksp = large_malloc(wksp_size);
 	dstream = zstd_init_dstream(header.windowSize, wksp, wksp_size);
@@ -450,11 +450,11 @@ static int INIT __unzstd(unsigned char *__safec_nullable in_buf, long in_len,
 out:
 #ifdef __SAFE_C__
 	if (in_allocated != NULL)
-		__safec_unzstd_free(in_allocated);
+		__ksc_unzstd_free(in_allocated);
 	if (out_allocated != NULL)
-		__safec_unzstd_free(out_allocated);
+		__ksc_unzstd_free(out_allocated);
 	if (wksp != NULL)
-		__safec_unzstd_free(wksp);
+		__ksc_unzstd_free(wksp);
 #else
 	if (in_allocated != NULL)
 		large_free(in_allocated);

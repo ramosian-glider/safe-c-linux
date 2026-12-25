@@ -42,7 +42,11 @@ extern int cpu_rmap_update(struct cpu_rmap *rmap, u16 index,
 static inline u16 cpu_rmap_lookup_index(struct cpu_rmap *rmap, unsigned int cpu)
 {
 	__unsafe {
-		return rmap->near[cpu].index;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			((size_t)cpu + 1) * sizeof(*rmap->near));
+
+		return near[cpu].index;
 	}
 }
 
@@ -50,8 +54,11 @@ static inline void *cpu_rmap_lookup_obj(struct cpu_rmap *rmap, unsigned int cpu)
 {
 	__unsafe {
 		void *__single *__unsafe_indexable obj = rmap->obj;
+		typeof(*rmap->near) *near = __unsafe_forge_bidi_indexable(
+			typeof(*rmap->near) *, rmap->near,
+			((size_t)cpu + 1) * sizeof(*rmap->near));
 
-		return obj[rmap->near[cpu].index];
+		return obj[near[cpu].index];
 	}
 }
 

@@ -312,14 +312,14 @@ static inline void memzero_explicit(void *__safec_sized_by(count) s, size_t coun
  */
 #if defined(__SAFE_C__) && !__STDC_HOSTED__
 __unsafe static __always_inline const char *__safec_null_terminated
-__safec_kbasename_next(const char *__single tail)
+__ksc_kbasename_next(const char *__single tail)
 {
 	return __unsafe_forge_null_terminated(const char *,
 					      (const char *__unsafe_indexable)tail + 1);
 }
 #else
 static __always_inline const char *__safec_null_terminated
-__safec_kbasename_next(const char *__safec_null_terminated tail)
+__ksc_kbasename_next(const char *__safec_null_terminated tail)
 {
 	return tail + 1;
 }
@@ -329,7 +329,7 @@ static inline const char *kbasename(const char *path)
 {
 	const char *__safec_nullable tail = strrchr(path, '/');
 	if (tail)
-		return __safec_kbasename_next(tail);
+		return __ksc_kbasename_next(tail);
 	return path;
 }
 

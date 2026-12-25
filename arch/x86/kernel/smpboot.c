@@ -436,8 +436,10 @@ static const struct x86_cpu_id intel_cod_cpu[] = {
  */
 static unsigned int split_llc = 0;
 
-static int __init split_llc_setup(char *str)
+static int __init split_llc_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return -EINVAL;
 	get_option(&str, &split_llc);
 	return 0;
 }
@@ -818,8 +820,10 @@ static void impress_friends(void)
 
 static unsigned int init_udelay = UINT_MAX;
 
-static int __init cpu_init_udelay(char *str)
+static int __init cpu_init_udelay(char *__safec_nullable str)
 {
+	if (!str)
+		return -EINVAL;
 	get_option(&str, &init_udelay);
 
 	return 0;

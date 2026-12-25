@@ -186,31 +186,31 @@ __unsafe static struct safec_main_state safec_main = {
 #define panic_param		(safec_main.panic_param)
 
 __unsafe static __always_inline const char *__safec_null_terminated _Static
-__safec_main_nt(const char *_Unchecked __safec_null_terminated __safec_noescape p)
+__ksc_main_nt(const char *_Unchecked __safec_null_terminated __safec_noescape p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static __always_inline const char *__safec_null_terminated __safec_nullable _Static
-__safec_main_nt_or_null(const char *_Unchecked __safec_null_terminated __safec_nullable __safec_noescape p)
+__ksc_main_nt_or_null(const char *_Unchecked __safec_null_terminated __safec_nullable __safec_noescape p)
 {
 	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
 }
 
 __unsafe static __always_inline const char *__safec_null_terminated _Static
-__safec_main_nt_mut(char *__single __safec_noescape p)
+__ksc_main_nt_mut(char *__single __safec_noescape p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
 __unsafe static __always_inline const char *__safec_null_terminated __safec_nullable _Static
-__safec_main_nt_mut_or_null(char *__single __safec_nullable __safec_noescape p)
+__ksc_main_nt_mut_or_null(char *__single __safec_nullable __safec_noescape p)
 {
 	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
 }
 
 static __always_inline int
-__safec_get_option(char *str, int *pint)
+__ksc_get_option(char *str, int *pint)
 {
 	char *_Unchecked __single s = str;
 
@@ -218,42 +218,42 @@ __safec_get_option(char *str, int *pint)
 }
 
 __unsafe static __always_inline char *__safec_bidi_indexable _Static
-__safec_initrd_char_bidi(unsigned long addr, size_t size)
+__ksc_initrd_char_bidi(unsigned long addr, size_t size)
 {
 	return __unsafe_forge_bidi_indexable(char *, (void *)addr, size);
 }
 
 __unsafe static __always_inline u8 *__safec_bidi_indexable _Static
-__safec_initrd_hdr_bidi(void *p, size_t size)
+__ksc_initrd_hdr_bidi(void *p, size_t size)
 {
 	return __unsafe_forge_bidi_indexable(u8 *, p, size);
 }
 
 __unsafe static __always_inline char *__safec_bidi_indexable _Static
-__safec_initrd_data_bidi(const u8 *__safec_bidi_indexable hdr, u32 raw_size)
+__ksc_initrd_data_bidi(const u8 *__safec_bidi_indexable hdr, u32 raw_size)
 {
 	return __unsafe_forge_bidi_indexable(char *, hdr - raw_size, raw_size);
 }
 
 __unsafe static __always_inline void
-__safec_copy_boot_cmdline(char *__safec_sized_by(sz) dst, size_t sz)
+__ksc_copy_boot_cmdline(char *__safec_sized_by(sz) dst, size_t sz)
 {
 	strscpy(dst, __unsafe_forge_null_terminated(const char *, boot_command_line), sz);
 }
 
 __unsafe static __always_inline void
-__safec_print_linux_banner(void)
+__ksc_print_linux_banner(void)
 {
 	pr_notice("%s", __unsafe_forge_null_terminated(const char *, linux_banner));
 }
 
 __unsafe static __always_inline __noreturn void
-__safec_main_bug(void)
+__ksc_main_bug(void)
 {
 	BUG();
 }
 #else
-#define __safec_main_bug() BUG()
+#define __ksc_main_bug() BUG()
 static char *static_command_line;
 /* Untouched extra command line */
 static char *extra_command_line;
@@ -295,7 +295,7 @@ EXPORT_SYMBOL_GPL(static_key_initialized);
 unsigned int reset_devices;
 EXPORT_SYMBOL(reset_devices);
 
-static int __init set_reset_devices(char *str)
+static int __init set_reset_devices(char *__safec_nullable str)
 {
 	reset_devices = 1;
 	return 1;
@@ -378,13 +378,13 @@ static bool __init obsolete_checksetup(char *line)
 unsigned long loops_per_jiffy = (1<<12);
 EXPORT_SYMBOL(loops_per_jiffy);
 
-static int __init debug_kernel(char *str)
+static int __init debug_kernel(char *__safec_nullable str)
 {
 	console_loglevel = CONSOLE_LOGLEVEL_DEBUG;
 	return 0;
 }
 
-static int __init quiet_kernel(char *str)
+static int __init quiet_kernel(char *__safec_nullable str)
 {
 	console_loglevel = CONSOLE_LOGLEVEL_QUIET;
 	return 0;
@@ -393,9 +393,12 @@ static int __init quiet_kernel(char *str)
 early_param("debug", debug_kernel);
 early_param("quiet", quiet_kernel);
 
-static int __init loglevel(char *str)
+static int __init loglevel(char *__safec_nullable str)
 {
 	int newlevel;
+
+	if (!str)
+		return -EINVAL;
 
 	/*
 	 * Only update loglevel value when a correct setting was passed,
@@ -403,7 +406,7 @@ static int __init loglevel(char *str)
 	 * are quite hard to debug
 	 */
 #ifdef __SAFE_C__
-	if (__safec_get_option(str, &newlevel)) {
+	if (__ksc_get_option(str, &newlevel)) {
 #else
 	if (get_option(&str, &newlevel)) {
 #endif
@@ -429,7 +432,7 @@ static void *__safec_nullable __init get_boot_config_from_initrd(size_t *_size)
 		return NULL;
 
 #ifdef __SAFE_C__
-	data = __safec_initrd_char_bidi(initrd_start, initrd_end - initrd_start) +
+	data = __ksc_initrd_char_bidi(initrd_start, initrd_end - initrd_start) +
 	       (initrd_end - initrd_start) - BOOTCONFIG_MAGIC_LEN;
 #else
 	data = (char *)initrd_end - BOOTCONFIG_MAGIC_LEN;
@@ -447,7 +450,7 @@ static void *__safec_nullable __init get_boot_config_from_initrd(size_t *_size)
 
 found:
 #ifdef __SAFE_C__
-	hdr = __safec_initrd_hdr_bidi(data - 8, 8);
+	hdr = __ksc_initrd_hdr_bidi(data - 8, 8);
 #else
 	hdr = (u8 *)data - 8;
 #endif
@@ -470,7 +473,7 @@ found:
 	}
 
 #ifdef __SAFE_C__
-	data = __safec_initrd_data_bidi(hdr, raw_size);
+	data = __ksc_initrd_data_bidi(hdr, raw_size);
 #else
 	data = ((void *)hdr) - raw_size;
 #endif
@@ -602,7 +605,7 @@ static char * __init xbc_make_cmdline(const char *key, bool is_kernel)
 	return new_cmdline;
 }
 
-static int __init warn_bootconfig(char *str)
+static int __init warn_bootconfig(char *__safec_nullable str)
 {
 	/* The 'bootconfig' option is handled by setup_boot_config(). */
 	return 0;
@@ -686,7 +689,7 @@ static void __init setup_boot_config(void)
 	get_boot_config_from_initrd(NULL);
 }
 
-static int __init warn_bootconfig(char *str)
+static int __init warn_bootconfig(char *__safec_nullable str)
 {
 	pr_warn("WARNING: 'bootconfig' found on the kernel command line but CONFIG_BOOT_CONFIG is not set.\n");
 	return 0;
@@ -761,7 +764,7 @@ static int __init set_init_arg(char *param, char *_Unchecked __safec_nullable va
 
 	repair_env_string(param, val);
 #ifdef __SAFE_C__
-	param_nt = __safec_main_nt_mut(param);
+	param_nt = __ksc_main_nt_mut(param);
 #else
 	param_nt = param;
 #endif
@@ -794,7 +797,7 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 	static const char *const bootloader[] = { "BOOT_IMAGE=", "kexec" };
 
 #ifdef __SAFE_C__
-	param_nt = __safec_main_nt_mut(param);
+	param_nt = __ksc_main_nt_mut(param);
 #else
 	param_nt = param;
 #endif
@@ -806,7 +809,7 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 
 	repair_env_string(param, val);
 #ifdef __SAFE_C__
-	param_nt = __safec_main_nt_mut(param);
+	param_nt = __ksc_main_nt_mut(param);
 #endif
 
 	/* Handle bootloader identifier */
@@ -832,7 +835,7 @@ static int __init unknown_bootoption(char *param, char *_Unchecked __safec_nulla
 		for (i = 0; envp_init[i]; i++) {
 #ifdef __SAFE_C__
 			const char *__null_terminated __safec_nullable e =
-				__safec_main_nt_or_null(envp_init[i]);
+				__ksc_main_nt_or_null(envp_init[i]);
 #else
 			const char *e = envp_init[i];
 #endif
@@ -863,7 +866,7 @@ static int __init init_setup(char *__safec_nullable str)
 	unsigned int i;
 
 #ifdef __SAFE_C__
-	execute_command = __safec_main_nt_mut_or_null(str);
+	execute_command = __ksc_main_nt_mut_or_null(str);
 #else
 	execute_command = str;
 #endif
@@ -884,7 +887,7 @@ static int __init rdinit_setup(char *__safec_nullable str)
 	unsigned int i;
 
 #ifdef __SAFE_C__
-	ramdisk_execute_command = __safec_main_nt_mut_or_null(str);
+	ramdisk_execute_command = __ksc_main_nt_mut_or_null(str);
 #else
 	ramdisk_execute_command = str;
 #endif
@@ -1050,7 +1053,7 @@ __unsafe static __always_inline void safec_pin_boot_task_impl(int pid)
 	rcu_read_lock();
 	tsk = find_task_by_pid_ns(pid, &init_pid_ns);
 	if (unlikely(!tsk))
-		__safec_main_bug();
+		__ksc_main_bug();
 	tsk->flags |= PF_NO_SETAFFINITY;
 	set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
 	rcu_read_unlock();
@@ -1106,7 +1109,7 @@ noinline void __ref __noreturn rest_init(void)
 		rcu_read_lock();
 		tsk = find_task_by_pid_ns(pid, &init_pid_ns);
 		if (unlikely(!tsk))
-			__safec_main_bug();
+			__ksc_main_bug();
 		tsk->flags |= PF_NO_SETAFFINITY;
 		set_cpus_allowed_ptr(tsk, cpumask_of(smp_processor_id()));
 		rcu_read_unlock();
@@ -1211,7 +1214,7 @@ void __init parse_early_param(void)
 
 	/* All fall through to do_early_param. */
 #ifdef __SAFE_C__
-	__safec_copy_boot_cmdline(tmp_cmdline, COMMAND_LINE_SIZE);
+	__ksc_copy_boot_cmdline(tmp_cmdline, COMMAND_LINE_SIZE);
 	parse_early_options(tmp_cmdline);
 #else
 	strscpy(tmp_cmdline, boot_command_line, COMMAND_LINE_SIZE);
@@ -1347,7 +1350,7 @@ static void __init print_unknown_bootoptions(void)
 	len = 1;
 	for (i = 1; i < ARRAY_SIZE(argv_init) && argv_init[i]; i++) {
 		const char *__null_terminated __safec_nullable arg =
-			__safec_main_nt_or_null(argv_init[i]);
+			__ksc_main_nt_or_null(argv_init[i]);
 		if (!arg)
 			break;
 		len++;
@@ -1355,7 +1358,7 @@ static void __init print_unknown_bootoptions(void)
 	}
 	for (i = 2; i < ARRAY_SIZE(envp_init) && envp_init[i]; i++) {
 		const char *__null_terminated __safec_nullable arg =
-			__safec_main_nt_or_null(envp_init[i]);
+			__ksc_main_nt_or_null(envp_init[i]);
 		if (!arg)
 			break;
 		len++;
@@ -1661,7 +1664,7 @@ void start_kernel(void)
 	boot_cpu_init();
 	page_address_init();
 #ifdef __SAFE_C__
-	__safec_print_linux_banner();
+	__ksc_print_linux_banner();
 	command_line = safec_setup_arch_cmdline(command_line);
 #else
 	pr_notice("%s", linux_banner);
@@ -1715,7 +1718,7 @@ void start_kernel(void)
 
 	/* Architectural and non-timekeeping rng init, before allocator init */
 #ifdef __SAFE_C__
-	random_init_early(__safec_main_nt_mut(command_line));
+	random_init_early(__ksc_main_nt_mut(command_line));
 #else
 	random_init_early(command_line);
 #endif
@@ -1811,10 +1814,10 @@ void start_kernel(void)
 #ifdef __SAFE_C__
 	{
 		const char *__null_terminated __safec_nullable pp =
-			__safec_main_nt_or_null(panic_param);
+			__ksc_main_nt_or_null(panic_param);
 
 		panic("Too many boot %s vars at `%s'",
-		      __safec_main_nt(panic_later),
+		      __ksc_main_nt(panic_later),
 		      pp ? pp : "");
 	}
 #else
@@ -1920,10 +1923,13 @@ struct blacklist_entry {
 
 static __initdata_or_module LIST_HEAD(blacklisted_initcalls);
 
-static int __init initcall_blacklist(char *str)
+static int __init initcall_blacklist(char *__safec_nullable str)
 {
 	char *str_entry;
 	struct blacklist_entry *entry;
+
+	if (!str)
+		return 0;
 
 	/* str argument is a comma-separated list of functions */
 	do {
@@ -1970,7 +1976,7 @@ static bool __init_or_module initcall_blacklisted(initcall_t fn)
 	return false;
 }
 #else
-static int __init initcall_blacklist(char *str)
+static int __init initcall_blacklist(char *__safec_nullable str)
 {
 	pr_warn("initcall_blacklist requires CONFIG_KALLSYMS\n");
 	return 0;
@@ -2333,7 +2339,7 @@ static int __init set_debug_rodata(char *__safec_nullable str)
 		return 0;
 
 #ifdef __SAFE_C__
-	str_nt = __safec_main_nt_mut_or_null(str);
+	str_nt = __ksc_main_nt_mut_or_null(str);
 #else
 	str_nt = str;
 #endif
@@ -2417,7 +2423,7 @@ static int __ref kernel_init(void *unused)
 
 	if (ramdisk_execute_command) {
 #ifdef __SAFE_C__
-		const char *__null_terminated cmd = __safec_main_nt(ramdisk_execute_command);
+		const char *__null_terminated cmd = __ksc_main_nt(ramdisk_execute_command);
 #else
 		const char *cmd = ramdisk_execute_command;
 #endif
@@ -2435,7 +2441,7 @@ static int __ref kernel_init(void *unused)
 	 */
 	if (execute_command) {
 #ifdef __SAFE_C__
-		const char *__null_terminated cmd = __safec_main_nt(execute_command);
+		const char *__null_terminated cmd = __ksc_main_nt(execute_command);
 #else
 		const char *cmd = execute_command;
 #endif
@@ -2538,7 +2544,7 @@ static noinline void __init kernel_init_freeable(void)
 	int ramdisk_command_access;
 #ifdef __SAFE_C__
 	const char *__null_terminated __safec_nullable rdinit_cmd =
-		__safec_main_nt_or_null(ramdisk_execute_command);
+		__ksc_main_nt_or_null(ramdisk_execute_command);
 
 	ramdisk_command_access = rdinit_cmd ? init_eaccess(rdinit_cmd) : -ENOENT;
 	if (ramdisk_command_access != 0) {

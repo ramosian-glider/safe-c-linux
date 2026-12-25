@@ -51,7 +51,7 @@ __unsafe static void drop_pagecache_sb(struct super_block *sb, void *unused)
 }
 
 __unsafe static __always_inline void
-__safec_drop_caches_log(int val)
+__ksc_drop_caches_log(int val)
 {
 	pr_info("%s (%d): drop_caches: %d\n",
 		__unsafe_forge_null_terminated(const char *, current->comm),
@@ -87,7 +87,7 @@ static int drop_caches_sysctl_handler(const struct ctl_table *table, int write,
 			count_vm_event(DROP_SLAB);
 		}
 		if (!stfu)
-			__safec_drop_caches_log(sysctl_drop_caches);
+			__ksc_drop_caches_log(sysctl_drop_caches);
 		if (sysctl_drop_caches & 4)
 			stfu = 1;
 	}

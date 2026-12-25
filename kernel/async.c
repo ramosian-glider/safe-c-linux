@@ -156,7 +156,7 @@ __unsafe static void async_run_entry_fn(struct work_struct *work)
 }
 
 __unsafe static __always_inline void
-__safec_async_commit_entry(struct async_entry *_Owned entry)
+__ksc_async_commit_entry(struct async_entry *_Owned entry)
 {
 	(void)entry;
 }
@@ -192,7 +192,7 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
 	/* schedule for execution */
 	if (likely(async_wq))
 		__unsafe { queue_work_node(node, async_wq, &entry->work); }
-	__safec_async_commit_entry(entry);
+	__ksc_async_commit_entry(entry);
 
 	return newcookie;
 }
@@ -215,13 +215,13 @@ static async_cookie_t __async_schedule_node_domain(async_func_t func,
  * available CPUs.
  */
 __unsafe static __always_inline void
-__safec_async_free_entry(struct async_entry *_Owned __safec_nullable entry)
+__ksc_async_free_entry(struct async_entry *_Owned __safec_nullable entry)
 {
 	kfree(entry);
 }
 
 __unsafe static __always_inline struct async_entry *_Owned __safec_nullable
-__safec_alloc_async_entry(gfp_t gfp)
+__ksc_alloc_async_entry(gfp_t gfp)
 {
 	return kzalloc_obj(struct async_entry, gfp);
 }
@@ -235,14 +235,14 @@ async_cookie_t async_schedule_node_domain(async_func_t func,
 	async_cookie_t newcookie;
 
 	/* allow irq-off callers */
-	entry = __safec_alloc_async_entry(GFP_ATOMIC);
+	entry = __ksc_alloc_async_entry(GFP_ATOMIC);
 
 	/*
 	 * If we're out of memory or if there's too much work
 	 * pending already, we execute synchronously.
 	 */
 	if (!entry || atomic_read(&entry_count) > MAX_WORK) {
-		__safec_async_free_entry(entry);
+		__ksc_async_free_entry(entry);
 		spin_lock_irqsave(&async_lock, flags);
 		newcookie = next_cookie++;
 		spin_unlock_irqrestore(&async_lock, flags);
@@ -291,17 +291,17 @@ bool async_schedule_dev_nocall(async_func_t func, struct device *dev)
 {
 	struct async_entry *_Owned __safec_nullable entry;
 
-	entry = __safec_alloc_async_entry(GFP_KERNEL);
+	entry = __ksc_alloc_async_entry(GFP_KERNEL);
 
 	/* Give up if there is no memory or too much work. */
 	if (!entry || atomic_read(&entry_count) > MAX_WORK) {
-		__safec_async_free_entry(entry);
+		__ksc_async_free_entry(entry);
 		return false;
 	}
 
-	int node = __safec_async_dev_to_node(dev);
+	int node = __ksc_async_dev_to_node(dev);
 
-	__async_schedule_node_domain(func, __safec_async_dev_to_data(dev),
+	__async_schedule_node_domain(func, __ksc_async_dev_to_data(dev),
 				     node, &async_dfl_domain, entry);
 	return true;
 }
@@ -381,7 +381,7 @@ bool current_is_async(void)
 }
 EXPORT_SYMBOL_GPL(current_is_async);
 
-__unsafe static __always_inline void __safec_async_init_impl(void)
+__unsafe static __always_inline void __ksc_async_init_impl(void)
 {
 	/*
 	 * Async can schedule a number of interdependent work items. However,
@@ -398,5 +398,5 @@ __unsafe static __always_inline void __safec_async_init_impl(void)
 
 void __init async_init(void)
 {
-	__safec_async_init_impl();
+	__ksc_async_init_impl();
 }

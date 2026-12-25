@@ -821,8 +821,10 @@ static const struct ctl_table netns_core_table[] = {
 	},
 };
 
-static int __init fb_tunnels_only_for_init_net_sysctl_setup(char *str)
+static int __init fb_tunnels_only_for_init_net_sysctl_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	__unsafe {
 		/* fallback tunnels for initns only */
 		if (!strncmp(str, "initns", 6))

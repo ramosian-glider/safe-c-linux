@@ -75,7 +75,7 @@ static const struct inode_operations proc_thread_self_inode_operations = {
 unsigned thread_self_inum __ro_after_init;
 
 __unsafe static __always_inline int
-__safec_setup_thread_self(struct dentry *thread_self)
+__ksc_setup_thread_self(struct dentry *thread_self)
 {
 	struct inode *inode = new_inode(thread_self->d_sb);
 
@@ -102,7 +102,7 @@ int proc_setup_thread_self(struct super_block *s)
 		return -EINVAL;
 	thread_self = d_alloc_name(root, "thread-self");
 	if (thread_self) {
-		ret = __safec_setup_thread_self(thread_self);
+		ret = __ksc_setup_thread_self(thread_self);
 		dput(thread_self);
 	}
 

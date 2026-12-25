@@ -227,14 +227,14 @@ static __always_inline __pure void *rip_rel_ptr(void *p)
  * ClangIR (used by -fsafe-c ownership analysis) does not yet support global
  * named register variables and aborts on decl-ref lvalues to them.
  */
-__unsafe static __always_inline unsigned long __safec_current_stack_pointer(void)
+__unsafe static __always_inline unsigned long __ksc_current_stack_pointer(void)
 {
 	unsigned long sp;
 
 	asm("mov %%" _ASM_SP ", %0" : "=r" (sp));
 	return sp;
 }
-#define current_stack_pointer __safec_current_stack_pointer()
+#define current_stack_pointer __ksc_current_stack_pointer()
 #define ASM_CALL_CONSTRAINT
 #else
 register unsigned long current_stack_pointer asm(_ASM_SP);

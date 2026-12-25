@@ -5371,9 +5371,9 @@ static const struct inode_operations shmem_symlink_inode_operations;
 static const struct inode_operations shmem_short_symlink_operations;
 
 static int
-shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
-		  loff_t pos, unsigned len,
-		  struct folio *_Unchecked *foliop, void *_Unchecked *fsdata)
+__shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
+		    loff_t pos, unsigned len,
+		    struct folio *_Unchecked *foliop, void *_Unchecked *fsdata)
 {
 	struct inode *inode = __shmem_mapping_host(mapping);
 	struct shmem_inode_info *info = __shmem_i(inode);
@@ -5411,6 +5411,14 @@ shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 
 	__shmem_store_folio_direct(foliop, folio);
 	return 0;
+}
+
+__unsafe static int
+shmem_write_begin(const struct kiocb *iocb, struct address_space *mapping,
+		  loff_t pos, unsigned len,
+		  struct folio **foliop, void **fsdata)
+{
+	return __shmem_write_begin(iocb, mapping, pos, len, foliop, fsdata);
 }
 
 static int
@@ -7676,9 +7684,7 @@ static int shmem_error_remove_folio(struct address_space *mapping,
 static const struct address_space_operations shmem_aops = {
 	.dirty_folio	= noop_dirty_folio,
 #ifdef CONFIG_TMPFS
-	.write_begin	= (int (*)(const struct kiocb *, struct address_space *,
-				   loff_t, unsigned int, struct folio **,
-				   void **))shmem_write_begin,
+	.write_begin	= shmem_write_begin,
 	.write_end	= shmem_write_end,
 #endif
 #ifdef CONFIG_MIGRATION

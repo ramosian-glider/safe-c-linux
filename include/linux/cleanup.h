@@ -209,7 +209,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_cleanup_load(void *__unsafe_indexable dst, const void *__unsafe_indexable src,
+__ksc_cleanup_load(void *__unsafe_indexable dst, const void *__unsafe_indexable src,
 		     unsigned long sz)
 {
 	unsigned char *__unsafe_indexable d = (unsigned char *)dst;
@@ -223,7 +223,7 @@ __safec_cleanup_load(void *__unsafe_indexable dst, const void *__unsafe_indexabl
 #define DEFINE_FREE(_name, _type, _free)				\
 	__unsafe static __always_inline void __free_##_name(const void *p) \
 		__context_unsafe(/* _free may release a lock */)	\
-	{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _free; }
+	{ _type _T; (void)(typeof(_type) const *)p; __ksc_cleanup_load(&_T, p, sizeof(_T)); _free; }
 #else
 #define DEFINE_FREE(_name, _type, _free)				\
 	static __always_inline void __free_##_name(void *p)		\
@@ -321,7 +321,7 @@ typedef _type class_##_name##_t;					\
 typedef _type lock_##_name##_t;						\
 __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+{ _type _T; (void)(typeof(_type) const *)p; __ksc_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
 __unsafe static __always_inline _type class_##_name##_constructor(_init_args) \
 	__no_context_analysis						\
 { _type t = _init; return t; }
@@ -331,7 +331,7 @@ typedef lock_##_name##_t lock_##_name##ext##_t;				\
 typedef class_##_name##_t class_##_name##ext##_t;			\
 __unsafe static __always_inline void class_##_name##ext##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __safec_cleanup_load(&_val, p, sizeof(_val)); if (_cond) return; class_##_name##_cleanup(&_val); } \
+{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __ksc_cleanup_load(&_val, p, sizeof(_val)); if (_cond) return; class_##_name##_cleanup(&_val); } \
 __unsafe static __always_inline class_##_name##_t class_##_name##ext##_constructor(_init_args) \
 	__no_context_analysis \
 { class_##_name##_t t = _init; return t; }
@@ -468,7 +468,7 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 		class_##_name##_t _val;                                     \
 		void *__single __safec_nullable _ptr = NULL;                \
 		(void)(const class_##_name##_t *)p;                         \
-		__safec_cleanup_load(&_val, p, sizeof(_val));               \
+		__ksc_cleanup_load(&_val, p, sizeof(_val));               \
 		_ptr = __unsafe_forge_single(void *, (__force unsigned long)_val); \
 		if (IS_ERR(_ptr)) {                                         \
 			_ptr = NULL;                                        \
@@ -480,7 +480,7 @@ static __maybe_unused const bool class_##_name##_is_conditional = _is_cond
 		class_##_name##_t _val;                                     \
 		long _rc;                                                   \
 		(void)(const class_##_name##_t *)p;                         \
-		__safec_cleanup_load(&_val, p, sizeof(_val));               \
+		__ksc_cleanup_load(&_val, p, sizeof(_val));               \
 		_rc = (__force unsigned long)_val;                          \
 		if (!_rc) {                                                 \
 			_rc = -EBUSY;                                       \
@@ -655,7 +655,7 @@ __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 {									\
 	class_##_name##_t _val;						\
 	(void)(class_##_name##_t const *)p;				\
-	__safec_cleanup_load(&_val, p, sizeof(_val));			\
+	__ksc_cleanup_load(&_val, p, sizeof(_val));			\
 	class_##_name##_destructor(&_val);				\
 }									\
 									\
@@ -679,7 +679,7 @@ __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 {									\
 	class_##_name##_t _val;						\
 	(void)(class_##_name##_t const *)p;				\
-	__safec_cleanup_load(&_val, p, sizeof(_val));			\
+	__ksc_cleanup_load(&_val, p, sizeof(_val));			\
 	class_##_name##_destructor(&_val);				\
 }									\
 									\

@@ -851,7 +851,7 @@ void __init cpu_smt_set_num_threads(unsigned int num_threads,
 		cpu_smt_num_threads = num_threads;
 }
 
-static int __init smt_cmdline_disable(char *str)
+static int __init smt_cmdline_disable(char *__safec_nullable str)
 {
 	__unsafe {
 		cpu_smt_disable(str && !strcmp(str, "force"));
@@ -2031,8 +2031,10 @@ static void __init cpuhp_bringup_mask(const struct cpumask *mask, unsigned int n
 #ifdef CONFIG_HOTPLUG_PARALLEL
 __unsafe static bool __cpuhp_parallel_bringup __ro_after_init = true;
 
-static int __init parallel_bringup_parse_param(char *arg)
+static int __init parallel_bringup_parse_param(char *__safec_nullable arg)
 {
+	if (!arg)
+		return -EINVAL;
 	__unsafe {
 		return kstrtobool(arg, &__cpuhp_parallel_bringup);
 	}
@@ -3526,10 +3528,13 @@ static int __init mitigations_parse_global_opt(char *arg)
 	return 0;
 }
 
-static int __init mitigations_parse_cmdline(char *arg)
+static int __init mitigations_parse_cmdline(char *__safec_nullable arg)
 {
 	char *s, *p;
 	int len;
+
+	if (!arg)
+		return -EINVAL;
 
 	len = mitigations_parse_global_opt(arg);
 
@@ -3591,7 +3596,7 @@ bool cpu_mitigations_auto_nosmt(void)
 }
 EXPORT_SYMBOL_GPL(cpu_mitigations_auto_nosmt);
 #else
-static int __init mitigations_parse_cmdline(char *arg)
+static int __init mitigations_parse_cmdline(char *__safec_nullable arg)
 {
 	pr_crit("Kernel compiled without mitigations, ignoring 'mitigations'; system may still be vulnerable\n");
 	return 0;

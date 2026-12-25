@@ -25,8 +25,13 @@ struct flow_rule *flow_rule_alloc(unsigned int num_actions)
 	 * Caller can override this if it wants stats for a given action.
 	 */
 	__unsafe {
+		struct flow_action_entry *__safec_bidi_indexable entries =
+			__unsafe_forge_bidi_indexable(struct flow_action_entry *,
+						      rule->action.entries,
+						      (size_t)num_actions *
+						      sizeof(*rule->action.entries));
 		for (i = 0; i < num_actions; i++)
-			rule->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+			entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
 	}
 
 	return rule;
@@ -51,8 +56,13 @@ struct flow_offload_action *offload_action_alloc(unsigned int num_actions)
 	 * Caller can override this if it wants stats for a given action.
 	 */
 	__unsafe {
+		struct flow_action_entry *__safec_bidi_indexable entries =
+			__unsafe_forge_bidi_indexable(struct flow_action_entry *,
+						      fl_action->action.entries,
+						      (size_t)num_actions *
+						      sizeof(*fl_action->action.entries));
 		for (i = 0; i < num_actions; i++)
-			fl_action->action.entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
+			entries[i].hw_stats = FLOW_ACTION_HW_STATS_DONT_CARE;
 	}
 
 	return fl_action;

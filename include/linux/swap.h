@@ -158,7 +158,7 @@ struct reclaim_state {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline void
-__safec_account_reclaimed_pages(unsigned long pages)
+__ksc_account_reclaimed_pages(unsigned long pages)
 {
 	struct reclaim_state *__safec_nullable rs = current->reclaim_state;
 
@@ -171,7 +171,7 @@ __safec_account_reclaimed_pages(unsigned long pages)
 static inline void mm_account_reclaimed_pages(unsigned long pages)
 {
 #ifdef __SAFE_C__
-	__safec_account_reclaimed_pages(pages);
+	__ksc_account_reclaimed_pages(pages);
 #else
 	if (current->reclaim_state)
 		current->reclaim_state->reclaimed += pages;

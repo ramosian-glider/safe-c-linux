@@ -80,7 +80,7 @@ extern qid_t from_kqid(struct user_namespace *to, struct kqid qid);
 extern qid_t from_kqid_munged(struct user_namespace *to, struct kqid qid);
 extern bool qid_valid(struct kqid qid);
 
-__unsafe static inline __noreturn void __safec_quota_bug(void)
+__unsafe static inline __noreturn void __ksc_quota_bug(void)
 {
 	BUG();
 }
@@ -116,7 +116,7 @@ static inline struct kqid make_kqid(struct user_namespace *from,
 		kqid.projid = make_kprojid(from, qid);
 		break;
 	default:
-		__safec_quota_bug();
+		__ksc_quota_bug();
 	}
 	return kqid;
 }
@@ -143,7 +143,7 @@ static inline struct kqid make_kqid_invalid(enum quota_type type)
 		kqid.projid = INVALID_PROJID;
 		break;
 	default:
-		__safec_quota_bug();
+		__ksc_quota_bug();
 	}
 	return kqid;
 }

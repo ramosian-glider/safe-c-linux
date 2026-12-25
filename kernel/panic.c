@@ -100,7 +100,7 @@ static void panic_print_deprecated(void)
 #ifdef CONFIG_SYSCTL
 
 __unsafe static __always_inline void
-__safec_panic_init_ctl(struct ctl_table *dst, const struct ctl_table *src,
+__ksc_panic_init_ctl(struct ctl_table *dst, const struct ctl_table *src,
 		       unsigned long *data)
 {
 	*dst = *src;
@@ -121,7 +121,7 @@ static int proc_taint(const struct ctl_table *table, int write,
 	if (write && !capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	__safec_panic_init_ctl(&t, table, &tmptaint);
+	__ksc_panic_init_ctl(&t, table, &tmptaint);
 	err = proc_doulongvec_minmax(&t, write, buffer, lenp, ppos);
 	if (err < 0)
 		return err;
@@ -240,8 +240,10 @@ late_initcall(kernel_panic_sysctls_init);
 #endif
 
 /* The format is "panic_sys_info=tasks,mem,locks,ftrace,..." */
-static int __init setup_panic_sys_info(char *buf)
+static int __init setup_panic_sys_info(char *__safec_nullable buf)
 {
+	if (!buf)
+		return 0;
 	/* There is no risk of race in kernel boot phase */
 	panic_print = sys_info_parse_param(buf);
 	return 1;
@@ -260,7 +262,7 @@ __unsafe static ssize_t warn_count_show(struct kobject *kobj,
 
 __unsafe static struct kobj_attribute warn_count_attr = __ATTR_RO(warn_count);
 
-__unsafe static __always_inline int __safec_kernel_panic_sysfs_init_impl(void)
+__unsafe static __always_inline int __ksc_kernel_panic_sysfs_init_impl(void)
 {
 	if (kernel_kobj)
 		sysfs_add_file_to_group(kernel_kobj, &warn_count_attr.attr, NULL);
@@ -269,7 +271,7 @@ __unsafe static __always_inline int __safec_kernel_panic_sysfs_init_impl(void)
 
 static __init int kernel_panic_sysfs_init(void)
 {
-	return __safec_kernel_panic_sysfs_init_impl();
+	return __ksc_kernel_panic_sysfs_init_impl();
 }
 late_initcall(kernel_panic_sysfs_init);
 #endif
@@ -940,7 +942,7 @@ __unsafe static size_t taint_buf_size = INIT_TAINT_BUF_MAX;
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_set_taint_buf(char *_Owned __safec_nullable buf)
+__ksc_set_taint_buf(char *_Owned __safec_nullable buf)
 {
 	__safec_taint_buf_box.ptr = buf;
 }
@@ -968,7 +970,7 @@ static __init int alloc_taint_buf(void)
 	}
 
 #ifdef __SAFE_C__
-	__safec_set_taint_buf(_Take(buf));
+	__ksc_set_taint_buf(_Take(buf));
 #else
 	taint_buf = buf;
 #endif
@@ -1358,7 +1360,7 @@ static const struct kernel_param_ops panic_print_ops = {
 };
 __core_param_cb(panic_print, &panic_print_ops, &panic_print, 0644);
 
-static int __init oops_setup(char *s)
+static int __init oops_setup(char *__safec_nullable s)
 {
 	if (!s)
 		return -EINVAL;
@@ -1377,7 +1379,7 @@ static int __init oops_setup(char *s)
 }
 early_param("oops", oops_setup);
 
-static int __init panic_on_taint_setup(char *s)
+static int __init panic_on_taint_setup(char *__safec_nullable s)
 {
 	char taint_buf[32];
 	size_t len;

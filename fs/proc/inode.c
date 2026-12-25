@@ -215,7 +215,7 @@ proc_pop_sibling_inode(struct hlist_head *inodes, spinlock_t *lock)
 /* proc_setup_inode_ops defined right above proc_get_inode */
 
 __unsafe static __always_inline void
-__safec_proc_evict_inode(struct inode *inode)
+__ksc_proc_evict_inode(struct inode *inode)
 {
 	struct proc_inode *ei = proc_i(inode);
 
@@ -226,7 +226,7 @@ __safec_proc_evict_inode(struct inode *inode)
 
 static void proc_evict_inode(struct inode *inode)
 {
-	__safec_proc_evict_inode(inode);
+	__ksc_proc_evict_inode(inode);
 }
 
 __unsafe static struct inode *__safec_nullable proc_alloc_inode(struct super_block *sb)

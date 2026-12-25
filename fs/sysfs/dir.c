@@ -23,19 +23,19 @@ DEFINE_SPINLOCK(sysfs_symlink_target_lock);
 #endif
 
 __unsafe static __always_inline void
-__safec_sysfs_free_buf(char *_Owned __safec_nullable buf)
+__ksc_sysfs_free_buf(char *_Owned __safec_nullable buf)
 {
 	kfree((const void *)buf);
 }
 
 __unsafe static __always_inline struct kernfs_node *_Unchecked
-__safec_sysfs_root_kn(void)
+__ksc_sysfs_root_kn(void)
 {
 	return sysfs_root_kn;
 }
 
 __unsafe static __always_inline struct kernfs_node *
-__safec_sysfs_create_dir_ns(struct kernfs_node *parent, struct kobject *kobj,
+__ksc_sysfs_create_dir_ns(struct kernfs_node *parent, struct kobject *kobj,
 			    kuid_t uid, kgid_t gid,
 			    const struct ns_common *__safec_nullable ns)
 {
@@ -54,7 +54,7 @@ void sysfs_warn_dup(struct kernfs_node *parent, const char *name)
 	pr_warn("cannot create duplicate filename '%s/%s'\n", buf, name);
 	dump_stack();
 
-	__safec_sysfs_free_buf(buf);
+	__ksc_sysfs_free_buf(buf);
 }
 
 /**
@@ -75,7 +75,7 @@ int sysfs_create_dir_ns(struct kobject *kobj,
 	if (kobj->parent) {
 		__unsafe { parent = kobj->parent->sd; }
 	} else {
-		__unsafe { parent = __safec_sysfs_root_kn(); }
+		__unsafe { parent = __ksc_sysfs_root_kn(); }
 	}
 
 	if (!parent)
@@ -83,7 +83,7 @@ int sysfs_create_dir_ns(struct kobject *kobj,
 
 	kobject_get_ownership(kobj, &uid, &gid);
 
-	kn = __safec_sysfs_create_dir_ns(parent, kobj, uid, gid, ns);
+	kn = __ksc_sysfs_create_dir_ns(parent, kobj, uid, gid, ns);
 	if (IS_ERR(kn)) {
 		long err = PTR_ERR(kn);
 
@@ -166,7 +166,7 @@ int sysfs_move_dir_ns(struct kobject *kobj,
 		return -ENOENT;
 	__unsafe {
 		new_parent_sd = new_parent_kobj ? new_parent_kobj->sd : NULL;
-		new_parent = new_parent_sd ? : __safec_sysfs_root_kn();
+		new_parent = new_parent_sd ? : __ksc_sysfs_root_kn();
 		return kernfs_rename_ns(kn, new_parent, NULL, new_ns);
 	}
 }

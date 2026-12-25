@@ -120,7 +120,7 @@ static inline struct device *__safec_nullable
 driver_find_device_by_of_node(const struct device_driver *drv,
 			      const struct device_node *__safec_nullable np)
 {
-	return driver_find_device(drv, NULL, __safec_of_node_data(np),
+	return driver_find_device(drv, NULL, __ksc_of_node_data(np),
 				  device_match_of_node);
 }
 
@@ -134,7 +134,7 @@ static inline struct device *__safec_nullable
 driver_find_device_by_fwnode(struct device_driver *drv,
 			     const struct fwnode_handle *__safec_nullable fwnode)
 {
-	return driver_find_device(drv, NULL, __safec_fwnode_data(fwnode),
+	return driver_find_device(drv, NULL, __ksc_fwnode_data(fwnode),
 				  device_match_fwnode);
 }
 
@@ -168,7 +168,7 @@ static inline struct device *__safec_nullable
 driver_find_device_by_acpi_dev(const struct device_driver *drv,
 			       const struct acpi_device *__safec_nullable adev)
 {
-	return driver_find_device(drv, NULL, __safec_acpi_dev_data(adev),
+	return driver_find_device(drv, NULL, __ksc_acpi_dev_data(adev),
 				  device_match_acpi_dev);
 }
 #else

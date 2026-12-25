@@ -221,7 +221,7 @@ static inline bool dev_is_dma_coherent(struct device *dev)
 #endif
 
 #ifdef CONFIG_DMA_NEED_SYNC
-__unsafe static __always_inline void __safec_dma_reset_need_sync(struct device *dev)
+__unsafe static __always_inline void __ksc_dma_reset_need_sync(struct device *dev)
 {
 	/* Reset it only once so that the function can be called on hotpath */
 	if (unlikely(dev_dma_skip_sync(dev)))
@@ -232,7 +232,7 @@ __unsafe static __always_inline void __safec_dma_reset_need_sync(struct device *
 static inline void dma_reset_need_sync(struct device *dev)
 {
 #ifdef CONFIG_DMA_NEED_SYNC
-	__safec_dma_reset_need_sync(dev);
+	__ksc_dma_reset_need_sync(dev);
 #endif
 }
 

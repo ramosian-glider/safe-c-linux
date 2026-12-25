@@ -5,40 +5,40 @@
 #include "sched.h"
 
 __unsafe static __always_inline struct swait_queue *
-__safec_swait_first(struct list_head *head)
+__ksc_swait_first(struct list_head *head)
 {
 	return list_first_entry(head, struct swait_queue, task_list);
 }
 
 __unsafe static __always_inline void
-__safec_swait_set_task_current(struct swait_queue *wait)
+__ksc_swait_set_task_current(struct swait_queue *wait)
 {
 	wait->task = current;
 }
 
-__unsafe static __always_inline void __safec_swait_set_state(int state)
+__unsafe static __always_inline void __ksc_swait_set_state(int state)
 {
 	set_current_state(state);
 }
 
-__unsafe static __always_inline void __safec_swait_set_state_raw(int state)
+__unsafe static __always_inline void __ksc_swait_set_state_raw(int state)
 {
 	__set_current_state(state);
 }
 
-__unsafe static __always_inline int __safec_swait_signal_pending_state(int state)
+__unsafe static __always_inline int __ksc_swait_signal_pending_state(int state)
 {
 	return signal_pending_state(state, current);
 }
 
 __unsafe static __always_inline void
-__safec_swait_wake(struct swait_queue *curr, int wake_flags)
+__ksc_swait_wake(struct swait_queue *curr, int wake_flags)
 {
 	try_to_wake_up(curr->task, TASK_NORMAL, wake_flags);
 }
 
 __unsafe static __always_inline void
-__safec_swait_wake_state(struct swait_queue *curr)
+__ksc_swait_wake_state(struct swait_queue *curr)
 {
 	wake_up_state(curr->task, TASK_NORMAL);
 }
@@ -65,8 +65,8 @@ void swake_up_locked(struct swait_queue_head *q, int wake_flags)
 	if (list_empty(&q->task_list))
 		return;
 
-	curr = __safec_swait_first(&q->task_list);
-	__safec_swait_wake(curr, wake_flags);
+	curr = __ksc_swait_first(&q->task_list);
+	__ksc_swait_wake(curr, wake_flags);
 	list_del_init(&curr->task_list);
 }
 EXPORT_SYMBOL(swake_up_locked);
@@ -106,9 +106,9 @@ void swake_up_all(struct swait_queue_head *q)
 	raw_spin_lock_irq(&q->lock);
 	list_splice_init(&q->task_list, &tmp);
 	while (!list_empty(&tmp)) {
-		curr = __safec_swait_first(&tmp);
+		curr = __ksc_swait_first(&tmp);
 
-		__safec_swait_wake_state(curr);
+		__ksc_swait_wake_state(curr);
 		list_del_init(&curr->task_list);
 
 		if (list_empty(&tmp))
@@ -123,7 +123,7 @@ EXPORT_SYMBOL(swake_up_all);
 
 void __prepare_to_swait(struct swait_queue_head *q, struct swait_queue *wait)
 {
-	__safec_swait_set_task_current(wait);
+	__ksc_swait_set_task_current(wait);
 	if (list_empty(&wait->task_list))
 		list_add_tail(&wait->task_list, &q->task_list);
 }
@@ -134,7 +134,7 @@ void prepare_to_swait_exclusive(struct swait_queue_head *q, struct swait_queue *
 
 	raw_spin_lock_irqsave(&q->lock, flags);
 	__prepare_to_swait(q, wait);
-	__safec_swait_set_state(state);
+	__ksc_swait_set_state(state);
 	raw_spin_unlock_irqrestore(&q->lock, flags);
 }
 EXPORT_SYMBOL(prepare_to_swait_exclusive);
@@ -145,7 +145,7 @@ long prepare_to_swait_event(struct swait_queue_head *q, struct swait_queue *wait
 	long ret = 0;
 
 	raw_spin_lock_irqsave(&q->lock, flags);
-	if (__safec_swait_signal_pending_state(state)) {
+	if (__ksc_swait_signal_pending_state(state)) {
 		/*
 		 * See prepare_to_wait_event(). TL;DR, subsequent swake_up_one()
 		 * must not see us.
@@ -154,7 +154,7 @@ long prepare_to_swait_event(struct swait_queue_head *q, struct swait_queue *wait
 		ret = -ERESTARTSYS;
 	} else {
 		__prepare_to_swait(q, wait);
-		__safec_swait_set_state(state);
+		__ksc_swait_set_state(state);
 	}
 	raw_spin_unlock_irqrestore(&q->lock, flags);
 
@@ -164,7 +164,7 @@ EXPORT_SYMBOL(prepare_to_swait_event);
 
 void __finish_swait(struct swait_queue_head *q, struct swait_queue *wait)
 {
-	__safec_swait_set_state_raw(TASK_RUNNING);
+	__ksc_swait_set_state_raw(TASK_RUNNING);
 	if (!list_empty(&wait->task_list))
 		list_del_init(&wait->task_list);
 }
@@ -173,7 +173,7 @@ void finish_swait(struct swait_queue_head *q, struct swait_queue *wait)
 {
 	unsigned long flags;
 
-	__safec_swait_set_state_raw(TASK_RUNNING);
+	__ksc_swait_set_state_raw(TASK_RUNNING);
 
 	if (!list_empty_careful(&wait->task_list)) {
 		raw_spin_lock_irqsave(&q->lock, flags);

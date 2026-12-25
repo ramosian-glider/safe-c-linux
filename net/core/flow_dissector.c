@@ -1166,7 +1166,13 @@ __unsafe bool __skb_flow_dissect(const struct net *net,
 				n_proto = skb->protocol;
 			}
 
-			prog = READ_ONCE(run_array->items[0].prog);
+			__unsafe {
+				struct bpf_prog_array_item *__safec_bidi_indexable items =
+					__unsafe_forge_bidi_indexable(struct bpf_prog_array_item *,
+								      run_array->items,
+								      sizeof(*run_array->items));
+				prog = READ_ONCE(items[0].prog);
+			}
 			result = bpf_flow_dissect(prog, &ctx, n_proto, nhoff,
 						  hlen, flags);
 			if (result != BPF_FLOW_DISSECTOR_CONTINUE) {

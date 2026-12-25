@@ -100,7 +100,7 @@ __unsafe static __always_inline void __ft_free_bfile(struct backing_file *ff)
 	kmem_cache_free(s, ff);
 }
 
-__unsafe static __always_inline struct file *_Static __safec_file_err(long err)
+__unsafe static __always_inline struct file *_Static __ksc_file_err(long err)
 {
 	return ERR_PTR(err);
 }
@@ -421,12 +421,12 @@ struct file *alloc_empty_file(int flags, const struct cred *cred)
 
 	f = __ft_alloc_file(GFP_KERNEL);
 	if (unlikely(!f))
-		return __safec_file_err(-ENOMEM);
+		return __ksc_file_err(-ENOMEM);
 
 	error = init_file(f, flags, cred);
 	if (unlikely(error)) {
 		__ft_free_file(f);
-		return __safec_file_err(error);
+		return __ksc_file_err(error);
 	}
 
 	percpu_counter_inc(&nr_files);
@@ -439,7 +439,7 @@ over:
 		pr_info("VFS: file-max limit %lu reached\n", get_max_files());
 		old_max = get_nr_files();
 	}
-	return __safec_file_err(-ENFILE);
+	return __ksc_file_err(-ENFILE);
 }
 
 /*
@@ -455,12 +455,12 @@ struct file *alloc_empty_file_noaccount(int flags, const struct cred *cred)
 
 	f = __ft_alloc_file(GFP_KERNEL);
 	if (unlikely(!f))
-		return __safec_file_err(-ENOMEM);
+		return __ksc_file_err(-ENOMEM);
 
 	error = init_file(f, flags, cred);
 	if (unlikely(error)) {
 		__ft_free_file(f);
-		return __safec_file_err(error);
+		return __ksc_file_err(error);
 	}
 
 	__ft_add_fmode(f, FMODE_NOACCOUNT);
@@ -503,12 +503,12 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 
 	ff = __ft_alloc_bfile(GFP_KERNEL);
 	if (unlikely(!ff))
-		return __safec_file_err(-ENOMEM);
+		return __ksc_file_err(-ENOMEM);
 
 	error = __ft_init_bfile(ff, flags, cred);
 	if (unlikely(error)) {
 		__ft_free_bfile(ff);
-		return __safec_file_err(error);
+		return __ksc_file_err(error);
 	}
 
 	/* The f_mode flags must be set before fput(). */
@@ -519,7 +519,7 @@ struct file *alloc_empty_backing_file(int flags, const struct cred *cred,
 		error = init_backing_file(ff, user_file);
 		if (unlikely(error)) {
 			fput(ret_f);
-			return __safec_file_err(error);
+			return __ksc_file_err(error);
 		}
 		return ret_f;
 	}
@@ -599,7 +599,7 @@ static struct file *_Static alloc_file(const struct path *path, int flags,
 		ret = file_init_path(file, path, fop);
 		if (ret) {
 			fput(file);
-			return __safec_file_err(ret);
+			return __ksc_file_err(ret);
 		}
 	}
 	return file;
@@ -642,7 +642,7 @@ struct file *alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt,
 
 	ret = alloc_path_pseudo(name, inode, mnt, &path);
 	if (ret)
-		return __safec_file_err(ret);
+		return __ksc_file_err(ret);
 
 	file = alloc_file(&path, flags, fops);
 	if (IS_ERR(file)) {
@@ -670,7 +670,7 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 
 	ret = alloc_path_pseudo(name, inode, mnt, &path);
 	if (ret)
-		return __safec_file_err(ret);
+		return __ksc_file_err(ret);
 
 	file = __ft_alloc_empty_file_noaccount_cur(flags);
 	if (IS_ERR(file)) {
@@ -682,7 +682,7 @@ struct file *alloc_file_pseudo_noaccount(struct inode *inode,
 		fput(file);
 		ihold(inode);
 		path_put(&path);
-		return __safec_file_err(-ENOENT);
+		return __ksc_file_err(-ENOENT);
 	}
 	/*
 	 * Disable all fsnotify events for pseudo files by default.

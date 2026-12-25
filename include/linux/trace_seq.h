@@ -29,25 +29,25 @@ struct trace_seq {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_seq_buf_init(struct seq_buf *s, char *__counted_by(size) buf, unsigned int size)
+__ksc_seq_buf_init(struct seq_buf *s, char *__counted_by(size) buf, unsigned int size)
 {
 	seq_buf_init(s, buf, size);
 }
 
 __unsafe static __always_inline unsigned int
-__safec_seq_buf_used(struct seq_buf *s)
+__ksc_seq_buf_used(struct seq_buf *s)
 {
 	return seq_buf_used(s);
 }
 
 __unsafe static __always_inline bool
-__safec_seq_buf_has_overflowed(struct seq_buf *s)
+__ksc_seq_buf_has_overflowed(struct seq_buf *s)
 {
 	return seq_buf_has_overflowed(s);
 }
 
 __unsafe static __always_inline int
-__safec_seq_buf_pop(struct seq_buf *s)
+__ksc_seq_buf_pop(struct seq_buf *s)
 {
 	return seq_buf_pop(s);
 }
@@ -57,7 +57,7 @@ static inline void
 trace_seq_init(struct trace_seq *s)
 {
 #ifdef __SAFE_C__
-	__safec_seq_buf_init(&s->seq, s->buffer, TRACE_SEQ_BUFFER_SIZE);
+	__ksc_seq_buf_init(&s->seq, s->buffer, TRACE_SEQ_BUFFER_SIZE);
 #else
 	seq_buf_init(&s->seq, s->buffer, TRACE_SEQ_BUFFER_SIZE);
 #endif
@@ -81,7 +81,7 @@ trace_seq_init(struct trace_seq *s)
 static inline int trace_seq_used(struct trace_seq *s)
 {
 #ifdef __SAFE_C__
-	return __safec_seq_buf_used(&s->seq);
+	return __ksc_seq_buf_used(&s->seq);
 #else
 	return seq_buf_used(&s->seq);
 #endif
@@ -118,7 +118,7 @@ trace_seq_buffer_ptr(struct trace_seq *s)
 static inline bool trace_seq_has_overflowed(struct trace_seq *s)
 {
 #ifdef __SAFE_C__
-	return s->full || __safec_seq_buf_has_overflowed(&s->seq);
+	return s->full || __ksc_seq_buf_has_overflowed(&s->seq);
 #else
 	return s->full || seq_buf_has_overflowed(&s->seq);
 #endif
@@ -138,7 +138,7 @@ static inline bool trace_seq_has_overflowed(struct trace_seq *s)
 static inline int trace_seq_pop(struct trace_seq *s)
 {
 #ifdef __SAFE_C__
-	return __safec_seq_buf_pop(&s->seq);
+	return __ksc_seq_buf_pop(&s->seq);
 #else
 	return seq_buf_pop(&s->seq);
 #endif

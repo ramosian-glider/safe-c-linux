@@ -1300,7 +1300,7 @@ static inline pte_t ptep_get_and_clear_full(struct mm_struct *mm,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_try_cmpxchg_pte(pte_t *ptep, pte_t *old_pte, pte_t new_pte)
+__ksc_try_cmpxchg_pte(pte_t *ptep, pte_t *old_pte, pte_t new_pte)
 {
 	return try_cmpxchg((long *)&ptep->pte, (long *)old_pte, *(long *)&new_pte);
 }
@@ -1321,7 +1321,7 @@ static inline void ptep_set_wrprotect(struct mm_struct *mm,
 	old_pte = __pte(READ_ONCE(ptep->pte));
 	do {
 		new_pte = pte_wrprotect(old_pte);
-	} while (!__safec_try_cmpxchg_pte(ptep, &old_pte, new_pte));
+	} while (!__ksc_try_cmpxchg_pte(ptep, &old_pte, new_pte));
 #else
 	old_pte = READ_ONCE(*ptep);
 	do {
@@ -1339,7 +1339,7 @@ static inline bool ptep_try_set(pte_t *ptep, pte_t new_pte)
 	pte_t old_pte = __pte(0);
 
 #ifdef __SAFE_C__
-	return __safec_try_cmpxchg_pte(ptep, &old_pte, new_pte);
+	return __ksc_try_cmpxchg_pte(ptep, &old_pte, new_pte);
 #else
 	return try_cmpxchg((long *)&ptep->pte, (long *)&old_pte, *(long *)&new_pte);
 #endif
@@ -1391,19 +1391,19 @@ static inline pud_t pudp_huge_get_and_clear(struct mm_struct *mm,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_try_cmpxchg_pmd(pmd_t *pmdp, pmd_t *old_pmd, pmd_t new_pmd)
+__ksc_try_cmpxchg_pmd(pmd_t *pmdp, pmd_t *old_pmd, pmd_t new_pmd)
 {
 	return try_cmpxchg((long *)pmdp, (long *)old_pmd, *(long *)&new_pmd);
 }
 
 __unsafe static __always_inline struct mm_struct *
-__safec_pgtable_vma_mm(const struct vm_area_struct *vma)
+__ksc_pgtable_vma_mm(const struct vm_area_struct *vma)
 {
 	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
 }
 
 __unsafe static __always_inline pmd_t
-__safec_pmdp_swap(pmd_t *pmdp, pmd_t pmd)
+__ksc_pmdp_swap(pmd_t *pmdp, pmd_t pmd)
 {
 	if (IS_ENABLED(CONFIG_SMP)) {
 		return xchg(pmdp, pmd);
@@ -1415,7 +1415,7 @@ __safec_pmdp_swap(pmd_t *pmdp, pmd_t pmd)
 }
 
 __unsafe static __always_inline pud_t
-__safec_pudp_swap(pud_t *pudp, pud_t pud)
+__ksc_pudp_swap(pud_t *pudp, pud_t pud)
 {
 	if (IS_ENABLED(CONFIG_SMP)) {
 		return xchg(pudp, pud);
@@ -1442,7 +1442,7 @@ static inline void pmdp_set_wrprotect(struct mm_struct *mm,
 	old_pmd = __pmd(READ_ONCE(pmdp->pmd));
 	do {
 		new_pmd = pmd_wrprotect(old_pmd);
-	} while (!__safec_try_cmpxchg_pmd(pmdp, &old_pmd, new_pmd));
+	} while (!__ksc_try_cmpxchg_pmd(pmdp, &old_pmd, new_pmd));
 #else
 	old_pmd = READ_ONCE(*pmdp);
 	do {
@@ -1457,8 +1457,8 @@ static inline pmd_t pmdp_establish(struct vm_area_struct *vma,
 		unsigned long address, pmd_t *pmdp, pmd_t pmd)
 {
 #ifdef __SAFE_C__
-	page_table_check_pmd_set(__safec_pgtable_vma_mm(vma), address, pmdp, pmd);
-	return __safec_pmdp_swap(pmdp, pmd);
+	page_table_check_pmd_set(__ksc_pgtable_vma_mm(vma), address, pmdp, pmd);
+	return __ksc_pmdp_swap(pmdp, pmd);
 #else
 	page_table_check_pmd_set(vma->vm_mm, address, pmdp, pmd);
 	if (IS_ENABLED(CONFIG_SMP)) {
@@ -1477,8 +1477,8 @@ static inline pud_t pudp_establish(struct vm_area_struct *vma,
 		unsigned long address, pud_t *pudp, pud_t pud)
 {
 #ifdef __SAFE_C__
-	page_table_check_pud_set(__safec_pgtable_vma_mm(vma), address, pudp, pud);
-	return __safec_pudp_swap(pudp, pud);
+	page_table_check_pud_set(__ksc_pgtable_vma_mm(vma), address, pudp, pud);
+	return __ksc_pudp_swap(pudp, pud);
 #else
 	page_table_check_pud_set(vma->vm_mm, address, pudp, pud);
 	if (IS_ENABLED(CONFIG_SMP)) {
@@ -1574,14 +1574,14 @@ static inline p4d_t *user_to_kernel_p4dp(p4d_t *p4dp)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline pgd_t *__bidi_indexable
-__safec_pgd_range(pgd_t *p, int count)
+__ksc_pgd_range(pgd_t *p, int count)
 {
 	return __unsafe_forge_bidi_indexable(pgd_t *, p, count * sizeof(pgd_t));
 }
 
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION
 __unsafe static __always_inline void
-__safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
+__ksc_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
 {
 	if (!cpu_feature_enabled(X86_FEATURE_PTI))
 		return;
@@ -1591,7 +1591,7 @@ __safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
 }
 #else
 static __always_inline void
-__safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
+__ksc_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
 {
 }
 #endif
@@ -1600,11 +1600,11 @@ __safec_clone_user_pgd_range(pgd_t *dst, pgd_t *src, int count)
 static inline void clone_pgd_range(pgd_t *dst, pgd_t *src, int count)
 {
 #ifdef __SAFE_C__
-	pgd_t *__bidi_indexable __dst = __safec_pgd_range(dst, count);
-	pgd_t *__bidi_indexable __src = __safec_pgd_range(src, count);
+	pgd_t *__bidi_indexable __dst = __ksc_pgd_range(dst, count);
+	pgd_t *__bidi_indexable __src = __ksc_pgd_range(src, count);
 
 	memcpy(__dst, __src, count * sizeof(pgd_t));
-	__safec_clone_user_pgd_range(dst, src, count);
+	__ksc_clone_user_pgd_range(dst, src, count);
 #else
 	memcpy(dst, src, count * sizeof(pgd_t));
 #ifdef CONFIG_MITIGATION_PAGE_TABLE_ISOLATION

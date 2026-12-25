@@ -26,17 +26,20 @@ __unsafe static struct lock_class_key irq_desc_lock_class;
 
 #if defined(CONFIG_SMP)
 __unsafe static __always_inline int
-__safec_irq_cpulist_parse(char *str, struct cpumask *mask)
+__ksc_irq_cpulist_parse(char *str, struct cpumask *mask)
 {
 	return cpulist_parse(__unsafe_forge_null_terminated(const char *, str), mask);
 }
 
-static int __init irq_affinity_setup(char *str)
+static int __init irq_affinity_setup(char *__safec_nullable str)
 {
 	int parsed;
 
+	if (!str)
+		return 0;
+
 	alloc_bootmem_cpumask_var(&irq_default_affinity);
-	parsed = __safec_irq_cpulist_parse(str, irq_default_affinity);
+	parsed = __ksc_irq_cpulist_parse(str, irq_default_affinity);
 	if (parsed < 0) {
 		/*
 		 * Clear the mask so that init_irq_default_affinity()

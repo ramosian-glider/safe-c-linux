@@ -233,7 +233,7 @@ struct fib_rules_ops {
 
 #ifdef __SAFE_C__
 static inline struct nlattr **__counted_by(FRA_TABLE + 1)
-__safec_frh_tb(struct nlattr **nla)
+__ksc_frh_tb(struct nlattr **nla)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(
@@ -246,7 +246,7 @@ __safec_frh_tb(struct nlattr **nla)
 static inline u32 frh_get_table(struct fib_rule_hdr *frh, struct nlattr **nla)
 {
 #ifdef __SAFE_C__
-	struct nlattr **__counted_by(FRA_TABLE + 1) tb = __safec_frh_tb(nla);
+	struct nlattr **__counted_by(FRA_TABLE + 1) tb = __ksc_frh_tb(nla);
 	if (tb[FRA_TABLE])
 		return nla_get_u32(tb[FRA_TABLE]);
 #else

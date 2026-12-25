@@ -124,7 +124,7 @@ static inline void __rcu_read_unlock(void)
 	if (IS_ENABLED(CONFIG_RCU_STRICT_GRACE_PERIOD))
 		rcu_read_unlock_strict();
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1024,7 +1024,7 @@ static inline void rcu_read_unlock_sched(void)
 	__release_shared(RCU_SCHED);
 	__release_shared(RCU);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1037,17 +1037,36 @@ static inline notrace void rcu_read_unlock_sched_notrace(void)
 	__release_shared(RCU_SCHED);
 	__release_shared(RCU);
 #ifdef __SAFE_C__
-	__safec_preempt_enable_notrace();
+	__ksc_preempt_enable_notrace();
 #else
 	preempt_enable_notrace();
 #endif
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __ksc_rcu_migrate_disable(void)
+{
+	migrate_disable();
+}
+
+__unsafe static __always_inline void __ksc_rcu_migrate_enable(void)
+{
+	migrate_enable();
+}
+#pragma clang diagnostic pop
+#endif
+
 static __always_inline void rcu_read_lock_dont_migrate(void)
 	__acquires_shared(RCU)
 {
 	if (IS_ENABLED(CONFIG_PREEMPT_RCU))
+#ifdef __SAFE_C__
+		__ksc_rcu_migrate_disable();
+#else
 		migrate_disable();
+#endif
 	rcu_read_lock();
 }
 
@@ -1056,7 +1075,11 @@ static inline void rcu_read_unlock_migrate(void)
 {
 	rcu_read_unlock();
 	if (IS_ENABLED(CONFIG_PREEMPT_RCU))
+#ifdef __SAFE_C__
+		__ksc_rcu_migrate_enable();
+#else
 		migrate_enable();
+#endif
 }
 
 /**

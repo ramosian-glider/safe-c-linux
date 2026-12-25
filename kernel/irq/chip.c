@@ -306,7 +306,7 @@ static int __irq_startup(struct irq_desc *desc)
 	return ret;
 }
 
-__unsafe static inline void __safec_irq_do_set_affinity_from_desc(struct irq_desc *desc)
+__unsafe static inline void __ksc_irq_do_set_affinity_from_desc(struct irq_desc *desc)
 {
 	struct irq_data *d = irq_desc_get_irq_data(desc);
 
@@ -331,7 +331,7 @@ int irq_startup(struct irq_desc *desc, bool resend, bool force)
 				irq_setup_affinity(desc);
 			break;
 		case IRQ_STARTUP_MANAGED:
-			__safec_irq_do_set_affinity_from_desc(desc);
+			__ksc_irq_do_set_affinity_from_desc(desc);
 			ret = __irq_startup(desc);
 			break;
 		case IRQ_STARTUP_ABORT:
@@ -659,7 +659,7 @@ __unsafe void handle_nested_irq(unsigned int irq)
 	action_ret = IRQ_NONE;
 	for_each_action_of_desc(desc, action) {
 		if (action->thread_fn)
-			action_ret |= __safec_irq_call(action->thread_fn,
+			action_ret |= __ksc_irq_call(action->thread_fn,
 						       action->irq,
 						       action->dev_id);
 	}
@@ -882,7 +882,7 @@ EXPORT_SYMBOL_GPL(handle_fasteoi_irq);
  */
 #ifdef __SAFE_C__
 __unsafe static inline void
-__safec_handle_nmi_action(struct irq_desc *desc, unsigned int irq)
+__ksc_handle_nmi_action(struct irq_desc *desc, unsigned int irq)
 {
 	struct irqaction *action = desc->action;
 	irqreturn_t res;
@@ -892,7 +892,7 @@ __safec_handle_nmi_action(struct irq_desc *desc, unsigned int irq)
 		/*
 		 * NMIs cannot be shared, there is only one action.
 		 */
-		res = __safec_irq_call(action->handler, irq, action->dev_id);
+		res = __ksc_irq_call(action->handler, irq, action->dev_id);
 		trace_irq_handler_exit(irq, action, res);
 	}
 }
@@ -906,7 +906,7 @@ void handle_fasteoi_nmi(struct irq_desc *desc)
 	__kstat_incr_irqs_this_cpu(desc);
 
 #ifdef __SAFE_C__
-	__safec_handle_nmi_action(desc, irq);
+	__ksc_handle_nmi_action(desc, irq);
 #else
 	{
 		struct irqaction *action = desc->action;
@@ -917,7 +917,7 @@ void handle_fasteoi_nmi(struct irq_desc *desc)
 			/*
 			 * NMIs cannot be shared, there is only one action.
 			 */
-			res = __safec_irq_call(action->handler, irq, action->dev_id);
+			res = __ksc_irq_call(action->handler, irq, action->dev_id);
 			trace_irq_handler_exit(irq, action, res);
 		}
 	}
@@ -1014,7 +1014,7 @@ void handle_percpu_irq(struct irq_desc *desc)
 
 #ifdef __SAFE_C__
 __unsafe static inline bool
-__safec_dispatch_percpu_devid(struct irq_desc *desc, unsigned int irq,
+__ksc_dispatch_percpu_devid(struct irq_desc *desc, unsigned int irq,
 			      unsigned int cpu)
 {
 	struct irqaction *action;
@@ -1068,7 +1068,7 @@ void handle_percpu_devid_irq(struct irq_desc *desc)
 		chip->irq_ack(&desc->irq_data);
 
 #ifdef __SAFE_C__
-	handled = __safec_dispatch_percpu_devid(desc, irq, cpu);
+	handled = __ksc_dispatch_percpu_devid(desc, irq, cpu);
 #else
 	{
 		struct irqaction *action;

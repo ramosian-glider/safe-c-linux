@@ -298,48 +298,48 @@ setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_save_v86_state(struct pt_regs *regs)
+__unsafe static __always_inline void __ksc_save_v86_state(struct pt_regs *regs)
 {
 	save_v86_state(__unsafe_forge_single(struct kernel_vm86_regs *, regs),
 		       VM86_SIGNAL);
 }
 
 __unsafe static __always_inline int
-__safec_syscall_get_nr(const struct pt_regs *regs)
+__ksc_syscall_get_nr(const struct pt_regs *regs)
 {
 	return syscall_get_nr(current, regs);
 }
 
 __unsafe static __always_inline long
-__safec_syscall_get_error(const struct pt_regs *regs)
+__ksc_syscall_get_error(const struct pt_regs *regs)
 {
 	return syscall_get_error(current, regs);
 }
 
-__unsafe static __always_inline bool __safec_test_singlestep(void)
+__unsafe static __always_inline bool __ksc_test_singlestep(void)
 {
 	return test_thread_flag(TIF_SINGLESTEP);
 }
 
-__unsafe static __always_inline void __safec_disable_singlestep(void)
+__unsafe static __always_inline void __ksc_disable_singlestep(void)
 {
 	user_disable_single_step(current);
 }
 
-__unsafe static __always_inline void __safec_clear_current_fpu_user_states(void)
+__unsafe static __always_inline void __ksc_clear_current_fpu_user_states(void)
 {
 	fpu__clear_user_states(x86_task_fpu(current));
 }
 
 #ifdef CONFIG_IA32_EMULATION
-__unsafe static __always_inline bool __safec_is_compat_restart(void)
+__unsafe static __always_inline bool __ksc_is_compat_restart(void)
 {
 	return !!(current->restart_block.arch_data & TS_COMPAT);
 }
 #endif
 
 __unsafe static __always_inline void
-__safec_log_signal_fault(const struct pt_regs *regs, const void __user *frame,
+__ksc_log_signal_fault(const struct pt_regs *regs, const void __user *frame,
 			 const char *where)
 {
 	struct task_struct *me = current;
@@ -366,12 +366,12 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 
 #ifdef __SAFE_C__
 	if (v8086_mode(regs))
-		__safec_save_v86_state(regs);
+		__ksc_save_v86_state(regs);
 
 	/* Are we from a system call? */
-	if (__safec_syscall_get_nr(regs) != -1) {
+	if (__ksc_syscall_get_nr(regs) != -1) {
 		/* If so, check system call restarting.. */
-		switch (__safec_syscall_get_error(regs)) {
+		switch (__ksc_syscall_get_error(regs)) {
 #else
 	if (v8086_mode(regs))
 		save_v86_state((struct kernel_vm86_regs *) regs, VM86_SIGNAL);
@@ -405,9 +405,9 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 	 * then notify the tracer before entering the signal handler.
 	 */
 #ifdef __SAFE_C__
-	stepping = __safec_test_singlestep();
+	stepping = __ksc_test_singlestep();
 	if (stepping)
-		__safec_disable_singlestep();
+		__ksc_disable_singlestep();
 #else
 	stepping = test_thread_flag(TIF_SINGLESTEP);
 	if (stepping)
@@ -431,7 +431,7 @@ handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 		 * Ensure the signal handler starts with the new fpu state.
 		 */
 #ifdef __SAFE_C__
-		__safec_clear_current_fpu_user_states();
+		__ksc_clear_current_fpu_user_states();
 #else
 		fpu__clear_user_states(fpu);
 #endif
@@ -443,7 +443,7 @@ static inline unsigned long get_nr_restart_syscall(const struct pt_regs *regs)
 {
 #ifdef CONFIG_IA32_EMULATION
 #ifdef __SAFE_C__
-	if (__safec_is_compat_restart())
+	if (__ksc_is_compat_restart())
 #else
 	if (current->restart_block.arch_data & TS_COMPAT)
 #endif
@@ -473,9 +473,9 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
 
 	/* Did we come from a system call? */
 #ifdef __SAFE_C__
-	if (__safec_syscall_get_nr(regs) != -1) {
+	if (__ksc_syscall_get_nr(regs) != -1) {
 		/* Restart the system call - no handlers present */
-		switch (__safec_syscall_get_error(regs)) {
+		switch (__ksc_syscall_get_error(regs)) {
 #else
 	if (syscall_get_nr(current, regs) != -1) {
 		/* Restart the system call - no handlers present */
@@ -505,7 +505,7 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
 #ifdef __SAFE_C__
 void signal_fault(struct pt_regs *regs, const void __user *frame, const char *where)
 {
-	__safec_log_signal_fault(regs, frame, where);
+	__ksc_log_signal_fault(regs, frame, where);
 	force_sig(SIGSEGV);
 }
 #else
@@ -537,14 +537,14 @@ __unsafe static bool strict_sigaltstack_size __ro_after_init = false;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_parse_strict_sas(char *arg)
+__unsafe static __always_inline int __ksc_parse_strict_sas(char *arg)
 {
 	return kstrtobool(__unsafe_forge_null_terminated(const char *, arg),
 			  &strict_sigaltstack_size) == 0;
 }
 
 __unsafe static __always_inline bool
-__safec_sigaltstack_size_valid(size_t ss_size)
+__ksc_sigaltstack_size_valid(size_t ss_size)
 {
 	unsigned long fsize = max_frame_size - fpu_default_state_size;
 	u64 mask;
@@ -569,10 +569,12 @@ __safec_sigaltstack_size_valid(size_t ss_size)
 }
 #endif
 
-static int __init strict_sas_size(char *arg)
+static int __init strict_sas_size(char *__safec_nullable arg)
 {
+	if (!arg)
+		return 0;
 #ifdef __SAFE_C__
-	return __safec_parse_strict_sas(arg);
+	return __ksc_parse_strict_sas(arg);
 #else
 	return kstrtobool(arg, &strict_sigaltstack_size) == 0;
 #endif
@@ -600,7 +602,7 @@ __setup("strict_sas_size", strict_sas_size);
 bool sigaltstack_size_valid(size_t ss_size)
 {
 #ifdef __SAFE_C__
-	return __safec_sigaltstack_size_valid(ss_size);
+	return __ksc_sigaltstack_size_valid(ss_size);
 #else
 	unsigned long fsize = max_frame_size - fpu_default_state_size;
 	u64 mask;

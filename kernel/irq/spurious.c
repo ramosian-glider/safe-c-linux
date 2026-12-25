@@ -394,7 +394,7 @@ void note_interrupt(struct irq_desc *desc, irqreturn_t action_ret)
 
 bool noirqdebug __read_mostly;
 
-int noirqdebug_setup(char *str)
+int noirqdebug_setup(char *__safec_nullable str)
 {
 	noirqdebug = 1;
 	pr_info("IRQ lockup detection disabled\n");
@@ -404,7 +404,7 @@ __setup("noirqdebug", noirqdebug_setup);
 module_param(noirqdebug, bool, 0644);
 MODULE_PARM_DESC(noirqdebug, "Disable irq lockup detection when true");
 
-static int __init irqfixup_setup(char *str)
+static int __init irqfixup_setup(char *__safec_nullable str)
 {
 	if (IS_ENABLED(CONFIG_PREEMPT_RT)) {
 		pr_warn("irqfixup boot option not supported with PREEMPT_RT\n");
@@ -418,7 +418,7 @@ static int __init irqfixup_setup(char *str)
 __setup("irqfixup", irqfixup_setup);
 module_param(irqfixup, int, 0644);
 
-static int __init irqpoll_setup(char *str)
+static int __init irqpoll_setup(char *__safec_nullable str)
 {
 	if (IS_ENABLED(CONFIG_PREEMPT_RT)) {
 		pr_warn("irqpoll boot option not supported with PREEMPT_RT\n");

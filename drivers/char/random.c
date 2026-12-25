@@ -260,7 +260,7 @@ static DECLARE_DELAYED_WORK(next_reseed, crng_reseed);
 __unsafe static __always_inline void crng_schedule_next_reseed(void)
 {
 	if (likely(system_dfl_wq))
-		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq),
+		queue_delayed_work(__ksc_wq_nonnull(system_dfl_wq),
 				   &next_reseed, crng_reseed_interval());
 }
 
@@ -873,12 +873,16 @@ static void __cold _credit_init_bits(size_t bits)
 
 __unsafe static bool trust_cpu __initdata = true;
 __unsafe static bool trust_bootloader __initdata = true;
-static int __init parse_trust_cpu(char *arg)
+static int __init parse_trust_cpu(char *__safec_nullable arg)
 {
+	if (!arg)
+		return -EINVAL;
 	__unsafe { return kstrtobool(arg, &trust_cpu); }
 }
-static int __init parse_trust_bootloader(char *arg)
+static int __init parse_trust_bootloader(char *__safec_nullable arg)
 {
+	if (!arg)
+		return -EINVAL;
 	__unsafe { return kstrtobool(arg, &trust_bootloader); }
 }
 early_param("random.trust_cpu", parse_trust_cpu);

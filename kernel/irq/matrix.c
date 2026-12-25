@@ -239,7 +239,7 @@ __unsafe static __always_inline void matrix_init_cpumaps(struct irq_matrix *m,
  *			invalid bit
  */
 __unsafe static struct irq_matrix *__safec_nullable
-__safec_irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
+__ksc_irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
 			 unsigned int alloc_end)
 {
 	unsigned int matrix_size = BITS_TO_LONGS(matrix_bits);
@@ -265,7 +265,7 @@ __unsafe __init struct irq_matrix *__safec_nullable
 irq_alloc_matrix(unsigned int matrix_bits, unsigned int alloc_start,
 		 unsigned int alloc_end)
 {
-	return __safec_irq_alloc_matrix(matrix_bits, alloc_start, alloc_end);
+	return __ksc_irq_alloc_matrix(matrix_bits, alloc_start, alloc_end);
 }
 
 /**

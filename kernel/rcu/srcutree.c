@@ -192,9 +192,12 @@ static bool init_srcu_struct_nodes(struct srcu_struct *ssp, gfp_t gfp_flags)
 
 		ssp->srcu_sup->level[0] = __unsafe_forge_single(struct srcu_node *, &node_base[0]);
 		for (i = 1; i < rcu_num_lvls; i++) {
+			int *lvl_counts = __unsafe_forge_bidi_indexable(
+				int *, num_rcu_lvl, (size_t)rcu_num_lvls * sizeof(int));
+
 			prev_lvl = (struct srcu_node *__unsafe_indexable)ssp->srcu_sup->level[i - 1];
 			ssp->srcu_sup->level[i] = __unsafe_forge_single(
-				struct srcu_node *, prev_lvl + num_rcu_lvl[i - 1]);
+				struct srcu_node *, prev_lvl + lvl_counts[i - 1]);
 		}
 		rcu_init_levelspread(levelspread, num_rcu_lvl);
 

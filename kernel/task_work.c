@@ -29,32 +29,32 @@ static DEFINE_PER_CPU(struct irq_work, irq_work_NMI_resume) =
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_kasan_record_cb(struct callback_head *w)
+__unsafe static __always_inline void __ksc_kasan_record_cb(struct callback_head *w)
 {
 	kasan_record_aux_stack(w);
 }
-__unsafe static __always_inline bool __safec_cb_func_eq(struct callback_head *cb, void *data)
+__unsafe static __always_inline bool __ksc_cb_func_eq(struct callback_head *cb, void *data)
 {
 	return cb->func == data;
 }
-__unsafe static __always_inline void *__safec_func_to_data(task_work_func_t func)
+__unsafe static __always_inline void *__ksc_func_to_data(task_work_func_t func)
 {
 	return func;
 }
-__unsafe static __always_inline bool __safec_cb_eq(struct callback_head *cb, void *data)
+__unsafe static __always_inline bool __ksc_cb_eq(struct callback_head *cb, void *data)
 {
 	return cb == data;
 }
-__unsafe static __always_inline void *__safec_cb_to_data(struct callback_head *cb)
+__unsafe static __always_inline void *__ksc_cb_to_data(struct callback_head *cb)
 {
 	return cb;
 }
 #else
-#define __safec_kasan_record_cb(w) kasan_record_aux_stack(w)
-#define __safec_cb_func_eq(cb, data) ((cb)->func == (data))
-#define __safec_func_to_data(func) ((void *)(func))
-#define __safec_cb_eq(cb, data) ((cb) == (data))
-#define __safec_cb_to_data(cb) ((void *)(cb))
+#define __ksc_kasan_record_cb(w) kasan_record_aux_stack(w)
+#define __ksc_cb_func_eq(cb, data) ((cb)->func == (data))
+#define __ksc_func_to_data(func) ((void *)(func))
+#define __ksc_cb_eq(cb, data) ((cb) == (data))
+#define __ksc_cb_to_data(cb) ((void *)(cb))
 #endif
 
 /**
@@ -94,7 +94,7 @@ __unsafe static __always_inline void *__safec_cb_to_data(struct callback_head *c
  * 0 if succeeds or -ESRCH.
  */
 __unsafe static __always_inline int
-__safec_task_work_enqueue(struct task_struct *task, struct callback_head *work)
+__ksc_task_work_enqueue(struct task_struct *task, struct callback_head *work)
 {
 	struct callback_head *__safec_nullable __single head;
 
@@ -109,7 +109,7 @@ __safec_task_work_enqueue(struct task_struct *task, struct callback_head *work)
 }
 
 __unsafe static __always_inline struct callback_head *__safec_nullable
-__safec_task_work_cancel_loop(struct task_struct *task,
+__ksc_task_work_cancel_loop(struct task_struct *task,
 			      bool (*match)(struct callback_head *, void *data),
 			      void *data)
 {
@@ -132,7 +132,7 @@ __safec_task_work_cancel_loop(struct task_struct *task,
 }
 
 __unsafe static __always_inline struct callback_head *__safec_nullable
-__safec_task_work_dequeue(struct task_struct *task)
+__ksc_task_work_dequeue(struct task_struct *task)
 {
 	struct callback_head *__safec_nullable __single work;
 	struct callback_head *__safec_nullable __single head;
@@ -152,13 +152,13 @@ __safec_task_work_dequeue(struct task_struct *task)
 }
 
 __unsafe static __always_inline bool
-__safec_is_current(const struct task_struct *task)
+__ksc_is_current(const struct task_struct *task)
 {
 	return task == current;
 }
 
 #ifdef CONFIG_IRQ_WORK
-__unsafe static __always_inline void __safec_nmi_notify_current(void)
+__unsafe static __always_inline void __ksc_nmi_notify_current(void)
 {
 	set_tsk_thread_flag(current, TIF_NOTIFY_RESUME);
 	irq_work_queue(this_cpu_ptr(&irq_work_NMI_resume));
@@ -169,15 +169,15 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		  enum task_work_notify_mode notify)
 {
 	if (notify == TWA_NMI_CURRENT) {
-		if (WARN_ON_ONCE(!__safec_is_current(task)))
+		if (WARN_ON_ONCE(!__ksc_is_current(task)))
 			return -EINVAL;
 		if (!IS_ENABLED(CONFIG_IRQ_WORK))
 			return -EINVAL;
 	} else {
-		__safec_kasan_record_cb(work);
+		__ksc_kasan_record_cb(work);
 	}
 
-	if (__safec_task_work_enqueue(task, work))
+	if (__ksc_task_work_enqueue(task, work))
 		return -ESRCH;
 
 	switch (notify) {
@@ -194,7 +194,7 @@ int task_work_add(struct task_struct *task, struct callback_head *work,
 		break;
 #ifdef CONFIG_IRQ_WORK
 	case TWA_NMI_CURRENT:
-		__safec_nmi_notify_current();
+		__ksc_nmi_notify_current();
 		break;
 #endif
 	default:
@@ -227,12 +227,12 @@ task_work_cancel_match(struct task_struct *task,
 	 * new entry before this work, we will find it again. Or
 	 * we raced with task_work_run(), *pprev == NULL/exited.
 	 */
-	return __safec_task_work_cancel_loop(task, match, data);
+	return __ksc_task_work_cancel_loop(task, match, data);
 }
 
 static bool task_work_func_match(struct callback_head *cb, void *data)
 {
-	return __safec_cb_func_eq(cb, data);
+	return __ksc_cb_func_eq(cb, data);
 }
 
 /**
@@ -247,7 +247,7 @@ static bool task_work_func_match(struct callback_head *cb, void *data)
  * The found work or NULL if not found.
  */
 __unsafe static __always_inline struct callback_head *
-__safec_task_work_cancel_func(struct task_struct *task, task_work_func_t func)
+__ksc_task_work_cancel_func(struct task_struct *task, task_work_func_t func)
 {
 	return task_work_cancel_match(task, task_work_func_match, (void *)func);
 }
@@ -255,12 +255,12 @@ __safec_task_work_cancel_func(struct task_struct *task, task_work_func_t func)
 struct callback_head *
 task_work_cancel_func(struct task_struct *task, task_work_func_t func)
 {
-	return __safec_task_work_cancel_func(task, func);
+	return __ksc_task_work_cancel_func(task, func);
 }
 
 static bool task_work_match(struct callback_head *cb, void *data)
 {
-	return __safec_cb_eq(cb, data);
+	return __ksc_cb_eq(cb, data);
 }
 
 /**
@@ -278,7 +278,7 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
 	struct callback_head *ret;
 
 	ret = task_work_cancel_match(task, task_work_match,
-				     __safec_cb_to_data(cb));
+				     __ksc_cb_to_data(cb));
 
 	return ret == cb;
 }
@@ -292,7 +292,7 @@ bool task_work_cancel(struct task_struct *task, struct callback_head *cb)
  * new work after task_work_run() returns.
  */
 __unsafe static __always_inline struct callback_head *__safec_nullable _Unchecked
-__safec_task_work_run_next_batch(void)
+__ksc_task_work_run_next_batch(void)
 {
 	struct task_struct *task = current;
 	struct callback_head *__safec_nullable __single work;
@@ -301,7 +301,7 @@ __safec_task_work_run_next_batch(void)
 	 * work->func() can do task_work_add(), do not set
 	 * work_exited unless the list is empty.
 	 */
-	work = __safec_task_work_dequeue(task);
+	work = __ksc_task_work_dequeue(task);
 	if (!work)
 		return NULL;
 	/*
@@ -320,7 +320,7 @@ void task_work_run(void)
 	struct callback_head *__safec_nullable next;
 
 	for (;;) {
-		__unsafe { work = __safec_task_work_run_next_batch(); }
+		__unsafe { work = __ksc_task_work_run_next_batch(); }
 		if (!work)
 			break;
 

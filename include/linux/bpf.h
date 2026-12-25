@@ -315,7 +315,7 @@ static inline bool btf_field_is_nmi_safe(enum btf_field_type type)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_bpf_long_memcpy(void *dst, const void *src, u32 count)
+__ksc_bpf_long_memcpy(void *dst, const void *src, u32 count)
 {
 	const long *__bidi_indexable lsrc =
 		__unsafe_forge_bidi_indexable(const long *, src,
@@ -335,7 +335,7 @@ static inline void bpf_long_memcpy(void *dst, const void *src, u32 size)
 	size /= sizeof(long);
 	if (!size)
 		return;
-	__safec_bpf_long_memcpy(dst, src, size);
+	__ksc_bpf_long_memcpy(dst, src, size);
 #else
 	const long *lsrc = src;
 	long *ldst = dst;
@@ -801,7 +801,7 @@ struct bpf_prog_ops {
 struct bpf_reg_state;
 struct bpf_verifier_ops {
 	/* return eBPF function prototype for verification */
-	const struct bpf_func_proto *
+	const struct bpf_func_proto *__safec_nullable
 	(*get_func_proto)(enum bpf_func_id func_id,
 			  const struct bpf_prog *prog);
 

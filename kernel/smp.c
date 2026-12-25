@@ -1127,7 +1127,7 @@ EXPORT_SYMBOL(setup_max_cpus);
 
 void __weak __init arch_disable_smp_support(void) { }
 
-static int __init nosmp(char *str)
+static int __init nosmp(char *__safec_nullable str)
 {
 	setup_max_cpus = 0;
 	arch_disable_smp_support();
@@ -1138,9 +1138,12 @@ static int __init nosmp(char *str)
 early_param("nosmp", nosmp);
 
 /* this is hard limit */
-static int __init nrcpus(char *str)
+static int __init nrcpus(char *__safec_nullable str)
 {
 	int nr_cpus;
+
+	if (!str)
+		return -EINVAL;
 
 	if (get_option(&str, &nr_cpus) && nr_cpus > 0 && nr_cpus < nr_cpu_ids)
 		set_nr_cpu_ids(nr_cpus);
@@ -1150,8 +1153,10 @@ static int __init nrcpus(char *str)
 
 early_param("nr_cpus", nrcpus);
 
-static int __init maxcpus(char *str)
+static int __init maxcpus(char *__safec_nullable str)
 {
+	if (!str)
+		return -EINVAL;
 	get_option(&str, &setup_max_cpus);
 	if (setup_max_cpus == 0)
 		arch_disable_smp_support();

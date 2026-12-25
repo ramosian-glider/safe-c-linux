@@ -206,12 +206,12 @@ fail:
 #endif /* CONFIG_X86_USER_SHADOW_STACK */
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_nop(void)
+__unsafe static __always_inline void __ksc_nop(void)
 {
 	asm volatile ("nop");
 }
 #undef nop
-#define nop() __safec_nop()
+#define nop() __ksc_nop()
 #else
 #define nop() asm volatile ("nop")
 #endif

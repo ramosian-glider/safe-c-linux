@@ -50,13 +50,13 @@ void add_wait_queue_priority(struct wait_queue_head *wq_head, struct wait_queue_
 EXPORT_SYMBOL_GPL(add_wait_queue_priority);
 
 __unsafe static __always_inline struct wait_queue_entry *
-__safec_wq_first(struct list_head *head)
+__ksc_wq_first(struct list_head *head)
 {
 	return list_first_entry(head, struct wait_queue_entry, entry);
 }
 
 __unsafe static __always_inline struct wait_queue_entry *__safec_nullable
-__safec_wq_first_or_null(struct list_head *head)
+__ksc_wq_first_or_null(struct list_head *head)
 {
 	struct list_head *__single n = head->next;
 
@@ -64,7 +64,7 @@ __safec_wq_first_or_null(struct list_head *head)
 }
 
 __unsafe static __always_inline struct wait_queue_entry *__safec_nullable
-__safec_wq_next_or_null(const struct list_head *head,
+__ksc_wq_next_or_null(const struct list_head *head,
 			const struct wait_queue_entry *curr)
 {
 	struct list_head *__single n = curr->entry.next;
@@ -73,40 +73,40 @@ __safec_wq_next_or_null(const struct list_head *head,
 }
 
 __unsafe static __always_inline void
-__safec_wake_up_pollfree(struct wait_queue_head *wq_head)
+__ksc_wake_up_pollfree(struct wait_queue_head *wq_head)
 {
 	__wake_up(wq_head, TASK_NORMAL, 0,
 		  __unsafe_forge_single(void *, poll_to_key(EPOLLHUP | POLLFREE)));
 }
 
-__unsafe static __always_inline void __safec_wq_set_state(int state)
+__unsafe static __always_inline void __ksc_wq_set_state(int state)
 {
 	set_current_state(state);
 }
 
-__unsafe static __always_inline void __safec_wq_set_state_raw(int state)
+__unsafe static __always_inline void __ksc_wq_set_state_raw(int state)
 {
 	__set_current_state(state);
 }
 
 __unsafe static __always_inline void
-__safec_wq_set_private_current(struct wait_queue_entry *wq_entry)
+__ksc_wq_set_private_current(struct wait_queue_entry *wq_entry)
 {
 	wq_entry->private = current;
 }
 
-__unsafe static __always_inline int __safec_wq_signal_pending_state(int state)
+__unsafe static __always_inline int __ksc_wq_signal_pending_state(int state)
 {
 	return signal_pending_state(state, current);
 }
 
-__unsafe static __always_inline int __safec_wq_signal_pending(void)
+__unsafe static __always_inline int __ksc_wq_signal_pending(void)
 {
 	return signal_pending(current);
 }
 
 __unsafe static __always_inline int
-__safec_wq_default_wake_key(struct wait_queue_entry *wq_entry, unsigned mode,
+__ksc_wq_default_wake_key(struct wait_queue_entry *wq_entry, unsigned mode,
 			    int sync, struct wait_bit_key *key)
 {
 	return default_wake_function(wq_entry, mode, sync, key);
@@ -122,7 +122,7 @@ int add_wait_queue_priority_exclusive(struct wait_queue_head *wq_head,
 	spin_lock_irqsave(&wq_head->lock, flags);
 
 	if (!list_empty(head) &&
-	    (__safec_wq_first(head)->flags & WQ_FLAG_PRIORITY)) {
+	    (__ksc_wq_first(head)->flags & WQ_FLAG_PRIORITY)) {
 		ret = -EBUSY;
 		goto out;
 	}
@@ -172,12 +172,12 @@ __unsafe static int __wake_up_common(struct wait_queue_head *wq_head, unsigned i
 
 	lockdep_assert_held(&wq_head->lock);
 
-	curr = __safec_wq_first_or_null(&wq_head->head);
+	curr = __ksc_wq_first_or_null(&wq_head->head);
 	while (curr) {
 		unsigned flags = curr->flags;
 		int ret;
 
-		next = __safec_wq_next_or_null(&wq_head->head, curr);
+		next = __ksc_wq_next_or_null(&wq_head->head, curr);
 		if ((flags & WQ_FLAG_POLL_EXCLUSIVE) && poll_woken) {
 			curr = next;
 			continue;
@@ -302,7 +302,7 @@ EXPORT_SYMBOL_GPL(__wake_up_sync);	/* For internal use only */
 
 void __wake_up_pollfree(struct wait_queue_head *wq_head)
 {
-	__safec_wake_up_pollfree(wq_head);
+	__ksc_wake_up_pollfree(wq_head);
 	/* POLLFREE must have cleared the queue. */
 	WARN_ON_ONCE(waitqueue_active(wq_head));
 }
@@ -328,7 +328,7 @@ prepare_to_wait(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_ent
 	spin_lock_irqsave(&wq_head->lock, flags);
 	if (list_empty(&wq_entry->entry))
 		__add_wait_queue(wq_head, wq_entry);
-	__safec_wq_set_state(state);
+	__ksc_wq_set_state(state);
 	spin_unlock_irqrestore(&wq_head->lock, flags);
 }
 EXPORT_SYMBOL(prepare_to_wait);
@@ -346,7 +346,7 @@ prepare_to_wait_exclusive(struct wait_queue_head *wq_head, struct wait_queue_ent
 		was_empty = list_empty(&wq_head->head);
 		__add_wait_queue_entry_tail(wq_head, wq_entry);
 	}
-	__safec_wq_set_state(state);
+	__ksc_wq_set_state(state);
 	spin_unlock_irqrestore(&wq_head->lock, flags);
 	return was_empty;
 }
@@ -355,7 +355,7 @@ EXPORT_SYMBOL(prepare_to_wait_exclusive);
 void init_wait_entry(struct wait_queue_entry *wq_entry, int flags)
 {
 	wq_entry->flags = flags;
-	__safec_wq_set_private_current(wq_entry);
+	__ksc_wq_set_private_current(wq_entry);
 	wq_entry->func = autoremove_wake_function;
 	INIT_LIST_HEAD(&wq_entry->entry);
 }
@@ -367,7 +367,7 @@ long prepare_to_wait_event(struct wait_queue_head *wq_head, struct wait_queue_en
 	long ret = 0;
 
 	spin_lock_irqsave(&wq_head->lock, flags);
-	if (__safec_wq_signal_pending_state(state)) {
+	if (__ksc_wq_signal_pending_state(state)) {
 		/*
 		 * Exclusive waiter must not fail if it was selected by wakeup,
 		 * it should "consume" the condition we were waiting for.
@@ -389,7 +389,7 @@ long prepare_to_wait_event(struct wait_queue_head *wq_head, struct wait_queue_en
 			else
 				__add_wait_queue(wq_head, wq_entry);
 		}
-		__safec_wq_set_state(state);
+		__ksc_wq_set_state(state);
 	}
 	spin_unlock_irqrestore(&wq_head->lock, flags);
 
@@ -409,8 +409,8 @@ int do_wait_intr(wait_queue_head_t *wq, wait_queue_entry_t *wait)
 	if (likely(list_empty(&wait->entry)))
 		__add_wait_queue_entry_tail(wq, wait);
 
-	__safec_wq_set_state(TASK_INTERRUPTIBLE);
-	if (__safec_wq_signal_pending())
+	__ksc_wq_set_state(TASK_INTERRUPTIBLE);
+	if (__ksc_wq_signal_pending())
 		return -ERESTARTSYS;
 
 	spin_unlock(&wq->lock);
@@ -426,8 +426,8 @@ int do_wait_intr_irq(wait_queue_head_t *wq, wait_queue_entry_t *wait)
 	if (likely(list_empty(&wait->entry)))
 		__add_wait_queue_entry_tail(wq, wait);
 
-	__safec_wq_set_state(TASK_INTERRUPTIBLE);
-	if (__safec_wq_signal_pending())
+	__ksc_wq_set_state(TASK_INTERRUPTIBLE);
+	if (__ksc_wq_signal_pending())
 		return -ERESTARTSYS;
 
 	spin_unlock_irq(&wq->lock);
@@ -451,7 +451,7 @@ void finish_wait(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_en
 {
 	unsigned long flags;
 
-	__safec_wq_set_state_raw(TASK_RUNNING);
+	__ksc_wq_set_state_raw(TASK_RUNNING);
 	/*
 	 * We can check for list emptiness outside the lock
 	 * IFF:
@@ -512,10 +512,10 @@ long wait_woken(struct wait_queue_entry *wq_entry, unsigned mode, long timeout)
 	 * either we see the store to wq_entry->flags in woken_wake_function()
 	 * or woken_wake_function() sees our store to current->state.
 	 */
-	__safec_wq_set_state(mode); /* A */
+	__ksc_wq_set_state(mode); /* A */
 	if (!(wq_entry->flags & WQ_FLAG_WOKEN) && !kthread_should_stop_or_park())
 		timeout = schedule_timeout(timeout);
-	__safec_wq_set_state_raw(TASK_RUNNING);
+	__ksc_wq_set_state_raw(TASK_RUNNING);
 
 	/*
 	 * The below executes an smp_mb(), which matches with the smp_mb() (C)
@@ -549,6 +549,6 @@ __unsafe int woken_wake_bit_function(struct wait_queue_entry *wq_entry, unsigned
 	smp_mb(); /* C */
 	wq_entry->flags |= WQ_FLAG_WOKEN;
 
-	return __safec_wq_default_wake_key(wq_entry, mode, sync, key);
+	return __ksc_wq_default_wake_key(wq_entry, mode, sync, key);
 }
 EXPORT_SYMBOL(woken_wake_bit_function);

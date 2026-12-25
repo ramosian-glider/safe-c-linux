@@ -74,8 +74,10 @@ tsc_unsafe_cstr(char *buf)
 	return __unsafe_forge_null_terminated(const char *, buf);
 }
 
-static int __init tsc_early_khz_setup(char *buf)
+static int __init tsc_early_khz_setup(char *__safec_nullable buf)
 {
+	if (!buf)
+		return -EINVAL;
 	return kstrtouint(tsc_unsafe_cstr(buf), 0, &tsc_early_khz);
 }
 early_param("tsc_early_khz", tsc_early_khz_setup);
@@ -359,9 +361,14 @@ enum {
 __unsafe static int no_sched_irq_time;
 __unsafe static int tsc_watchdog;
 
-static int __init tsc_setup(char *str)
+static int __init tsc_setup(char *__safec_nullable str)
 {
-	const char *__null_terminated s = tsc_unsafe_cstr(str);
+	const char *__null_terminated s;
+
+	if (!str)
+		return 0;
+
+	s = tsc_unsafe_cstr(str);
 
 	if (!strcmp(s, "reliable"))
 		tsc_clocksource_reliable = 1;
@@ -1267,23 +1274,23 @@ __unsafe static struct clocksource clocksource_tsc = {
 	.list			= LIST_HEAD_INIT(clocksource_tsc.list),
 };
 
-__unsafe static __always_inline void __safec_tsc_mark_unstable(void)
+__unsafe static __always_inline void __ksc_tsc_mark_unstable(void)
 {
 	clocksource_mark_unstable(&clocksource_tsc_early);
 	clocksource_mark_unstable(&clocksource_tsc);
 }
 
-__unsafe static __always_inline void __safec_tsc_register_tsc(u32 khz)
+__unsafe static __always_inline void __ksc_tsc_register_tsc(u32 khz)
 {
 	clocksource_register_khz(&clocksource_tsc, khz);
 }
 
-__unsafe static __always_inline void __safec_tsc_register_tsc_early(u32 khz)
+__unsafe static __always_inline void __ksc_tsc_register_tsc_early(u32 khz)
 {
 	clocksource_register_khz(&clocksource_tsc_early, khz);
 }
 
-__unsafe static __always_inline void __safec_tsc_unregister_tsc_early(void)
+__unsafe static __always_inline void __ksc_tsc_unregister_tsc_early(void)
 {
 	clocksource_unregister(&clocksource_tsc_early);
 }
@@ -1302,7 +1309,7 @@ void mark_tsc_unstable(char *reason)
 		clear_sched_clock_stable();
 	pr_info("Marking TSC unstable due to %s\n", reason);
 
-	__safec_tsc_mark_unstable();
+	__ksc_tsc_mark_unstable();
 }
 
 EXPORT_SYMBOL_GPL(mark_tsc_unstable);
@@ -1504,9 +1511,9 @@ out:
 	if (clocksource_tsc_early.flags & CLOCK_SOURCE_VALID_FOR_HRES)
 		clocksource_tsc.flags |= CLOCK_SOURCE_VALID_FOR_HRES;
 
-	__safec_tsc_register_tsc(tsc_khz);
+	__ksc_tsc_register_tsc(tsc_khz);
 unreg:
-	__safec_tsc_unregister_tsc_early();
+	__ksc_tsc_unregister_tsc_early();
 }
 
 
@@ -1516,7 +1523,7 @@ static int __init init_tsc_clocksource(void)
 		return 0;
 
 	if (tsc_unstable) {
-		__safec_tsc_unregister_tsc_early();
+		__ksc_tsc_unregister_tsc_early();
 		return 0;
 	}
 
@@ -1532,8 +1539,8 @@ static int __init init_tsc_clocksource(void)
 			have_art = true;
 			tsc_set_art_base();
 		}
-		__safec_tsc_register_tsc(tsc_khz);
-		__safec_tsc_unregister_tsc_early();
+		__ksc_tsc_register_tsc(tsc_khz);
+		__ksc_tsc_unregister_tsc_early();
 
 		if (!tsc_force_recalibrate)
 			return 0;
@@ -1665,7 +1672,7 @@ void __init tsc_init(void)
 	if (tsc_clocksource_reliable || tsc_watchdog == TSC_WATCHDOG_OFF)
 		tsc_disable_clocksource_watchdog();
 
-	__safec_tsc_register_tsc_early(tsc_khz);
+	__ksc_tsc_register_tsc_early(tsc_khz);
 	detect_art();
 }
 

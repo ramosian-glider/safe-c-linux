@@ -120,7 +120,7 @@ const struct attribute_group *__safec_nullable cache_get_priv_group(struct cache
  */
 #ifdef __SAFE_C__
 __unsafe static inline struct cacheinfo *__counted_by(num_leaves)
-__safec_cacheinfo_list(struct cacheinfo *_Unchecked __safec_nullable info_list,
+__ksc_cacheinfo_list(struct cacheinfo *_Unchecked __safec_nullable info_list,
 		       unsigned int num_leaves)
 {
 	return __unsafe_forge_bidi_indexable(struct cacheinfo *, info_list,
@@ -140,7 +140,7 @@ get_cpu_cacheinfo_level(int cpu, int level)
 	if (!raw_list)
 		return NULL;
 
-	info_list = __safec_cacheinfo_list(raw_list, ci->num_leaves);
+	info_list = __ksc_cacheinfo_list(raw_list, ci->num_leaves);
 	for (i = 0; i < ci->num_leaves; i++) {
 		if (info_list[i].level == level) {
 			if (info_list[i].attributes & CACHE_ID)

@@ -52,7 +52,7 @@ static inline const char *next_terminator(const char *first, const char *last)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_copy_bprm_buf_str(struct linux_binprm *bprm, size_t off)
+__ksc_copy_bprm_buf_str(struct linux_binprm *bprm, size_t off)
 {
 	return copy_string_kernel(
 		__unsafe_null_terminated_from_indexable(&bprm->buf[off]),
@@ -60,7 +60,7 @@ __safec_copy_bprm_buf_str(struct linux_binprm *bprm, size_t off)
 }
 
 __unsafe static __always_inline int
-__safec_change_bprm_interp(struct linux_binprm *bprm, size_t off)
+__ksc_change_bprm_interp(struct linux_binprm *bprm, size_t off)
 {
 	return bprm_change_interp(
 		__unsafe_null_terminated_from_indexable(&bprm->buf[off]),
@@ -208,16 +208,16 @@ static int load_script(struct linux_binprm *bprm)
 	bprm->argc++;
 #ifdef __SAFE_C__
 	if (has_arg) {
-		retval = __safec_copy_bprm_buf_str(bprm, arg_off);
+		retval = __ksc_copy_bprm_buf_str(bprm, arg_off);
 		if (retval < 0)
 			return retval;
 		bprm->argc++;
 	}
-	retval = __safec_copy_bprm_buf_str(bprm, name_off);
+	retval = __ksc_copy_bprm_buf_str(bprm, name_off);
 	if (retval)
 		return retval;
 	bprm->argc++;
-	retval = __safec_change_bprm_interp(bprm, name_off);
+	retval = __ksc_change_bprm_interp(bprm, name_off);
 	if (retval < 0)
 		return retval;
 

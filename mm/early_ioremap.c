@@ -22,7 +22,7 @@
 #ifdef CONFIG_MMU
 __unsafe static int early_ioremap_debug __initdata;
 
-static int __init early_ioremap_debug_setup(char *str)
+static int __init early_ioremap_debug_setup(char *__safec_nullable str)
 {
 	early_ioremap_debug = 1;
 
@@ -265,7 +265,7 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void __iomem *_Static
-__safec_early_ioremap_wrap(resource_size_t phys_addr, unsigned long size)
+__ksc_early_ioremap_wrap(resource_size_t phys_addr, unsigned long size)
 {
 	void __iomem *__single __safec_nullable ret =
 		__early_ioremap_impl(phys_addr, size, FIXMAP_PAGE_IO);
@@ -274,7 +274,7 @@ __safec_early_ioremap_wrap(resource_size_t phys_addr, unsigned long size)
 }
 
 __unsafe static __always_inline void *_Static
-__safec_early_memremap_wrap(resource_size_t phys_addr, unsigned long size,
+__ksc_early_memremap_wrap(resource_size_t phys_addr, unsigned long size,
 			    pgprot_t prot)
 {
 	void __iomem *__single __safec_nullable ret =
@@ -289,7 +289,7 @@ void __init __iomem *
 early_ioremap(resource_size_t phys_addr, unsigned long size)
 {
 #ifdef __SAFE_C__
-	return __safec_early_ioremap_wrap(phys_addr, size);
+	return __ksc_early_ioremap_wrap(phys_addr, size);
 #else
 	return __early_ioremap(phys_addr, size, FIXMAP_PAGE_IO);
 #endif
@@ -302,7 +302,7 @@ early_memremap(resource_size_t phys_addr, unsigned long size)
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_NORMAL);
 #ifdef __SAFE_C__
-	return __safec_early_memremap_wrap(phys_addr, size, prot);
+	return __ksc_early_memremap_wrap(phys_addr, size, prot);
 #else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
 #endif
@@ -314,7 +314,7 @@ early_memremap_ro(resource_size_t phys_addr, unsigned long size)
 	pgprot_t prot = early_memremap_pgprot_adjust(phys_addr, size,
 						     FIXMAP_PAGE_RO);
 #ifdef __SAFE_C__
-	return __safec_early_memremap_wrap(phys_addr, size, prot);
+	return __ksc_early_memremap_wrap(phys_addr, size, prot);
 #else
 	return (__force void *)__early_ioremap(phys_addr, size, prot);
 #endif
@@ -341,7 +341,7 @@ early_memremap_prot(resource_size_t phys_addr, unsigned long size,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_early_copy_chunk(void *dest, unsigned long dst_off, phys_addr_t src,
+__ksc_early_copy_chunk(void *dest, unsigned long dst_off, phys_addr_t src,
 			 unsigned long slop, unsigned long clen)
 {
 	void *__single __safec_nullable p;
@@ -381,7 +381,7 @@ int __init copy_from_early_mem(void *dest, phys_addr_t src, unsigned long size)
 		if (clen > MAX_MAP_CHUNK - slop)
 			clen = MAX_MAP_CHUNK - slop;
 #ifdef __SAFE_C__
-		if (__safec_early_copy_chunk(dest, dst_off, src, slop, clen))
+		if (__ksc_early_copy_chunk(dest, dst_off, src, slop, clen))
 			return -ENOMEM;
 		dst_off += clen;
 #else
@@ -427,7 +427,7 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_early_memunmap_wrap(void *addr, unsigned long size)
+__ksc_early_memunmap_wrap(void *addr, unsigned long size)
 {
 	early_iounmap((__force void __iomem *)addr, size);
 }
@@ -436,7 +436,7 @@ __safec_early_memunmap_wrap(void *addr, unsigned long size)
 void __init early_memunmap(void *addr, unsigned long size)
 {
 #ifdef __SAFE_C__
-	__safec_early_memunmap_wrap(addr, size);
+	__ksc_early_memunmap_wrap(addr, size);
 #else
 	early_iounmap((__force void __iomem *)addr, size);
 #endif

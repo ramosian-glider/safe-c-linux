@@ -78,7 +78,7 @@ EXPORT_SYMBOL(__siphash_aligned);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const u8 *__bidi_indexable
-__safec_siphash_u8_buf(const void *data, size_t len)
+__ksc_siphash_u8_buf(const void *data, size_t len)
 {
 	return __unsafe_forge_bidi_indexable(const u8 *, data, len);
 }
@@ -92,7 +92,7 @@ u64 __siphash_unaligned(const void *data, size_t len, const siphash_key_t *key)
 	const u8 left = len & (sizeof(u64) - 1);
 	u64 m;
 	PREAMBLE(len)
-	p = __safec_siphash_u8_buf(data, len);
+	p = __ksc_siphash_u8_buf(data, len);
 	end = p + len - (len % sizeof(u64));
 	for (; p != end; p += sizeof(u64)) {
 		m = get_unaligned_le64(p);
@@ -326,7 +326,7 @@ u32 __hsiphash_unaligned(const void *data, size_t len,
 	const u8 left = len & (sizeof(u64) - 1);
 	u64 m;
 	HPREAMBLE(len)
-	p = __safec_siphash_u8_buf(data, len);
+	p = __ksc_siphash_u8_buf(data, len);
 	end = p + len - (len % sizeof(u64));
 	for (; p != end; p += sizeof(u64)) {
 		m = get_unaligned_le64(p);

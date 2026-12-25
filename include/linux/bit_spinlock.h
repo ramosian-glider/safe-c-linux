@@ -20,7 +20,7 @@ context_lock_struct(__context_bitlock) { };
 #define __bitlock(bitnum, addr) ((struct __context_bitlock *)((bitnum) + (addr)))
 
 #ifdef __SAFE_C__
-#define __bit_spin_preempt_enable() __safec_preempt_enable()
+#define __bit_spin_preempt_enable() __ksc_preempt_enable()
 #else
 #define __bit_spin_preempt_enable() preempt_enable()
 #endif

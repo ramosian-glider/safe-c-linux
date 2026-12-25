@@ -1069,7 +1069,7 @@ void wb_memcg_offline(struct mem_cgroup *memcg)
 	memcg_cgwb_list->next = NULL;	/* prevent new wb's */
 	spin_unlock_irq(&cgwb_lock);
 
-	queue_work(__safec_wq_nonnull(system_dfl_wq), &cleanup_offline_cgwbs_work);
+	queue_work(__ksc_wq_nonnull(system_dfl_wq), &cleanup_offline_cgwbs_work);
 }
 
 /**

@@ -291,7 +291,7 @@ EXPORT_PER_CPU_SYMBOL_GPL(gdt_page);
 SYM_PIC_ALIAS(gdt_page);
 
 #ifdef CONFIG_X86_64
-static int __init x86_nopcid_setup(char *s)
+static int __init x86_nopcid_setup(char *__safec_nullable s)
 {
 	/* nopcid doesn't accept parameters */
 	if (s)
@@ -308,7 +308,7 @@ static int __init x86_nopcid_setup(char *s)
 early_param("nopcid", x86_nopcid_setup);
 #endif
 
-static int __init x86_noinvpcid_setup(char *s)
+static int __init x86_noinvpcid_setup(char *__safec_nullable s)
 {
 	/* noinvpcid doesn't accept parameters */
 	if (s)
@@ -598,10 +598,10 @@ static void __init setup_cr_pinning(void)
 	static_key_enable(&cr_pinning.key);
 }
 
-static __init int x86_nofsgsbase_setup(char *arg)
+static __init int x86_nofsgsbase_setup(char *__safec_nullable arg)
 {
 	/* Require an exact match without trailing characters. */
-	if (arg[0] != '\0')
+	if (!arg || arg[0] != '\0')
 		return 0;
 
 	/* Do not emit a message if the feature is not present. */
@@ -640,7 +640,7 @@ static __always_inline void setup_pku(struct cpuinfo_x86 *c)
 }
 
 #ifdef CONFIG_X86_INTEL_MEMORY_PROTECTION_KEYS
-static __init int setup_disable_pku(char *arg)
+static __init int setup_disable_pku(char *__safec_nullable arg)
 {
 	/*
 	 * Do not clear the X86_FEATURE_PKU bit.  All of the
@@ -2006,7 +2006,7 @@ static void __init early_identify_cpu(struct cpuinfo_x86 *c)
 	mca_bsp_init(c);
 }
 
-__unsafe static __always_inline void __safec_common_init_cpu_devs(void)
+__unsafe static __always_inline void __ksc_common_init_cpu_devs(void)
 {
 	const struct cpu_dev *const *__safec_bidi_indexable cdev;
 	const struct cpu_dev *const *__safec_bidi_indexable cdev_end;
@@ -2029,7 +2029,7 @@ __unsafe static __always_inline void __safec_common_init_cpu_devs(void)
 
 static void __init common_init_cpu_devs(void)
 {
-	__safec_common_init_cpu_devs();
+	__ksc_common_init_cpu_devs();
 }
 
 void __init init_cpu_devs(void)
@@ -2379,13 +2379,13 @@ void print_cpu_info(struct cpuinfo_x86 *c)
  * init.
  */
 
-static __init int setup_clearcpuid(char *arg)
+static __init int setup_clearcpuid(char *__safec_nullable arg)
 {
 	return 1;
 }
 __setup("clearcpuid=", setup_clearcpuid);
 
-static __init int setup_setcpuid(char *arg)
+static __init int setup_setcpuid(char *__safec_nullable arg)
 {
 	return 1;
 }
@@ -2870,8 +2870,10 @@ void __init arch_cpu_finalize_init(void)
 }
 
 /* Control TLB flushing methods */
-static int __init tlbi_setup(char *str)
+static int __init tlbi_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	if (!strcmp(common_cstr(str), "ipi"))
 		setup_clear_cpu_cap(X86_FEATURE_INVLPGB);
 

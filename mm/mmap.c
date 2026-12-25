@@ -1773,9 +1773,13 @@ find_vma_prev(struct mm_struct *mm, unsigned long addr,
 /* enforced gap between the expanding stack and other mappings. */
 unsigned long stack_guard_gap = 256UL<<PAGE_SHIFT;
 
-static int __init cmdline_parse_stack_guard_gap(char *p)
+static int __init cmdline_parse_stack_guard_gap(char *__safec_nullable p)
 {
 	unsigned long val;
+
+	if (!p)
+		return 0;
+
 #ifdef __SAFE_C__
 	bool ok;
 

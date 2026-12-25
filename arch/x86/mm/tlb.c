@@ -32,19 +32,19 @@ struct mm_struct __safec_loaded_mm_switching;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline struct mm_struct *_Unchecked
-__safec_tlbstate_loaded_mm_raw(void)
+__ksc_tlbstate_loaded_mm_raw(void)
 {
 	return this_cpu_read(cpu_tlbstate.loaded_mm);
 }
 
 __unsafe static __always_inline bool
-__safec_tlbstate_loaded_mm_is(const struct mm_struct *__safec_nullable mm)
+__ksc_tlbstate_loaded_mm_is(const struct mm_struct *__safec_nullable mm)
 {
 	return this_cpu_read(cpu_tlbstate.loaded_mm) == mm;
 }
 
 __unsafe static __always_inline bool
-__safec_tlbstate_loaded_mm_tracked(void)
+__ksc_tlbstate_loaded_mm_tracked(void)
 {
 	struct mm_struct *prev = this_cpu_read(cpu_tlbstate.loaded_mm);
 
@@ -52,131 +52,131 @@ __safec_tlbstate_loaded_mm_tracked(void)
 }
 
 __unsafe static __always_inline void
-__safec_tlbstate_set_loaded_mm(struct mm_struct *next)
+__ksc_tlbstate_set_loaded_mm(struct mm_struct *next)
 {
 	this_cpu_write(cpu_tlbstate.loaded_mm, next);
 }
 
 __unsafe static __always_inline bool
-__safec_tlbstate_loaded_mm_is_cpu(int cpu, const struct mm_struct *__safec_nullable mm)
+__ksc_tlbstate_loaded_mm_is_cpu(int cpu, const struct mm_struct *__safec_nullable mm)
 {
 	return READ_ONCE(per_cpu(cpu_tlbstate.loaded_mm, cpu)) == mm;
 }
 
 __unsafe static __always_inline bool
-__safec_tlbstate_loaded_mm_is_switching_cpu(int cpu)
+__ksc_tlbstate_loaded_mm_is_switching_cpu(int cpu)
 {
 	return READ_ONCE(per_cpu(cpu_tlbstate.loaded_mm, cpu)) == LOADED_MM_SWITCHING;
 }
 
-__unsafe static __always_inline u16 __safec_tlbstate_asid(void)
+__unsafe static __always_inline u16 __ksc_tlbstate_asid(void)
 {
 	return this_cpu_read(cpu_tlbstate.loaded_mm_asid);
 }
 
-__unsafe static __always_inline void __safec_tlbstate_set_asid(u16 asid)
+__unsafe static __always_inline void __ksc_tlbstate_set_asid(u16 asid)
 {
 	this_cpu_write(cpu_tlbstate.loaded_mm_asid, asid);
 }
 
-__unsafe static __always_inline u16 __safec_tlbstate_asid_cpu(int cpu)
+__unsafe static __always_inline u16 __ksc_tlbstate_asid_cpu(int cpu)
 {
 	return READ_ONCE(per_cpu(cpu_tlbstate.loaded_mm_asid, cpu));
 }
 
-__unsafe static __always_inline bool __safec_tlbstate_invalidate_other(void)
+__unsafe static __always_inline bool __ksc_tlbstate_invalidate_other(void)
 {
 	return this_cpu_read(cpu_tlbstate.invalidate_other);
 }
 
 __unsafe static __always_inline void
-__safec_tlbstate_set_invalidate_other(bool val)
+__ksc_tlbstate_set_invalidate_other(bool val)
 {
 	this_cpu_write(cpu_tlbstate.invalidate_other, val);
 }
 
-__unsafe static __always_inline u16 __safec_tlbstate_next_asid_inc(void)
+__unsafe static __always_inline u16 __ksc_tlbstate_next_asid_inc(void)
 {
 	return this_cpu_add_return(cpu_tlbstate.next_asid, 1);
 }
 
-__unsafe static __always_inline void __safec_tlbstate_set_next_asid(u16 val)
+__unsafe static __always_inline void __ksc_tlbstate_set_next_asid(u16 val)
 {
 	this_cpu_write(cpu_tlbstate.next_asid, val);
 }
 
 __unsafe static __always_inline unsigned long
-__safec_tlbstate_last_mm_spec(void)
+__ksc_tlbstate_last_mm_spec(void)
 {
 	return this_cpu_read(cpu_tlbstate.last_user_mm_spec);
 }
 
 __unsafe static __always_inline void
-__safec_tlbstate_set_last_mm_spec(unsigned long val)
+__ksc_tlbstate_set_last_mm_spec(unsigned long val)
 {
 	this_cpu_write(cpu_tlbstate.last_user_mm_spec, val);
 }
 
-__unsafe static __always_inline u64 __safec_tlbstate_ctx_id(u16 asid)
+__unsafe static __always_inline u64 __ksc_tlbstate_ctx_id(u16 asid)
 {
 	return this_cpu_read(cpu_tlbstate.ctxs[asid].ctx_id);
 }
 
 __unsafe static __always_inline void
-__safec_tlbstate_set_ctx_id(u16 asid, u64 val)
+__ksc_tlbstate_set_ctx_id(u16 asid, u64 val)
 {
 	this_cpu_write(cpu_tlbstate.ctxs[asid].ctx_id, val);
 }
 
-__unsafe static __always_inline u64 __safec_tlbstate_tlb_gen(u16 asid)
+__unsafe static __always_inline u64 __ksc_tlbstate_tlb_gen(u16 asid)
 {
 	return this_cpu_read(cpu_tlbstate.ctxs[asid].tlb_gen);
 }
 
 __unsafe static __always_inline void
-__safec_tlbstate_set_tlb_gen(u16 asid, u64 val)
+__ksc_tlbstate_set_tlb_gen(u16 asid, u64 val)
 {
 	this_cpu_write(cpu_tlbstate.ctxs[asid].tlb_gen, val);
 }
 
-__unsafe static __always_inline unsigned long __safec_tlbstate_cr4(void)
+__unsafe static __always_inline unsigned long __ksc_tlbstate_cr4(void)
 {
 	return this_cpu_read(cpu_tlbstate.cr4);
 }
 
-__unsafe static __always_inline bool __safec_tlbstate_is_lazy(void)
+__unsafe static __always_inline bool __ksc_tlbstate_is_lazy(void)
 {
 	return this_cpu_read(cpu_tlbstate_shared.is_lazy);
 }
 
-__unsafe static __always_inline void __safec_tlbstate_set_is_lazy(bool val)
+__unsafe static __always_inline void __ksc_tlbstate_set_is_lazy(bool val)
 {
 	this_cpu_write(cpu_tlbstate_shared.is_lazy, val);
 }
 
-__unsafe static __always_inline bool __safec_tlbstate_is_lazy_cpu(int cpu)
+__unsafe static __always_inline bool __ksc_tlbstate_is_lazy_cpu(int cpu)
 {
 	return per_cpu(cpu_tlbstate_shared.is_lazy, cpu);
 }
 
-__unsafe static __always_inline bool __safec_cpu_smt_active(void)
+__unsafe static __always_inline bool __ksc_cpu_smt_active(void)
 {
 	return this_cpu_read(cpu_info.smt_active);
 }
 
-__unsafe static __always_inline pid_t __safec_current_pid(void)
+__unsafe static __always_inline pid_t __ksc_current_pid(void)
 {
 	return current->pid;
 }
 
 __unsafe static __always_inline void
-__safec_l1d_task_work_add(struct task_struct *next)
+__ksc_l1d_task_work_add(struct task_struct *next)
 {
 	task_work_add(next, &next->l1d_flush_kill, TWA_RESUME);
 }
 
 static __always_inline bool
-__safec_info_in_asid_transition(const struct flush_tlb_info *info)
+__ksc_info_in_asid_transition(const struct flush_tlb_info *info)
 {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
@@ -187,7 +187,7 @@ __safec_info_in_asid_transition(const struct flush_tlb_info *info)
 }
 
 static __always_inline bool
-__safec_clear_wrong_cpu_mm(const struct flush_tlb_info *f,
+__ksc_clear_wrong_cpu_mm(const struct flush_tlb_info *f,
 			   struct mm_struct *_Unchecked loaded_mm)
 {
 #pragma clang diagnostic push
@@ -203,24 +203,24 @@ __safec_clear_wrong_cpu_mm(const struct flush_tlb_info *f,
 	return false;
 }
 
-__unsafe static __always_inline void __safec_inc_irq_stat_tlb(void)
+__unsafe static __always_inline void __ksc_inc_irq_stat_tlb(void)
 {
 	inc_irq_stat(TLB);
 }
 
-__unsafe static __always_inline void __safec_tlb_preempt_enable(void)
+__unsafe static __always_inline void __ksc_tlb_preempt_enable(void)
 {
 	preempt_enable();
 }
 
-__unsafe static __always_inline void __safec_put_cpu(void)
+__unsafe static __always_inline void __ksc_put_cpu(void)
 {
 	put_cpu();
 }
 #pragma clang diagnostic pop
 
 static __always_inline struct mm_struct *__safec_nullable
-__safec_flush_info_mm(const struct flush_tlb_info *info)
+__ksc_flush_info_mm(const struct flush_tlb_info *info)
 {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
@@ -410,9 +410,9 @@ static void clear_asid_other(void)
 	for (asid = 0; asid < TLB_NR_DYN_ASIDS; asid++) {
 		/* Do not need to flush the current asid */
 #ifdef __SAFE_C__
-		if (asid == __safec_tlbstate_asid())
+		if (asid == __ksc_tlbstate_asid())
 			continue;
-		__safec_tlbstate_set_ctx_id(asid, 0);
+		__ksc_tlbstate_set_ctx_id(asid, 0);
 #else
 		if (asid == this_cpu_read(cpu_tlbstate.loaded_mm_asid))
 			continue;
@@ -424,7 +424,7 @@ static void clear_asid_other(void)
 #endif
 	}
 #ifdef __SAFE_C__
-	__safec_tlbstate_set_invalidate_other(false);
+	__ksc_tlbstate_set_invalidate_other(false);
 #else
 	this_cpu_write(cpu_tlbstate.invalidate_other, false);
 #endif
@@ -463,15 +463,15 @@ static struct new_asid choose_new_asid(struct mm_struct *next, u64 next_tlb_gen)
 	}
 
 #ifdef __SAFE_C__
-	if (__safec_tlbstate_invalidate_other())
+	if (__ksc_tlbstate_invalidate_other())
 		clear_asid_other();
 
 	for (asid = 0; asid < TLB_NR_DYN_ASIDS; asid++) {
-		if (__safec_tlbstate_ctx_id(asid) != next->context.ctx_id)
+		if (__ksc_tlbstate_ctx_id(asid) != next->context.ctx_id)
 			continue;
 
 		ns.asid = asid;
-		ns.need_flush = (__safec_tlbstate_tlb_gen(asid) < next_tlb_gen);
+		ns.need_flush = (__ksc_tlbstate_tlb_gen(asid) < next_tlb_gen);
 		return ns;
 	}
 
@@ -479,10 +479,10 @@ static struct new_asid choose_new_asid(struct mm_struct *next, u64 next_tlb_gen)
 	 * We don't currently own an ASID slot on this CPU.
 	 * Allocate a slot.
 	 */
-	ns.asid = __safec_tlbstate_next_asid_inc() - 1;
+	ns.asid = __ksc_tlbstate_next_asid_inc() - 1;
 	if (ns.asid >= TLB_NR_DYN_ASIDS) {
 		ns.asid = 0;
-		__safec_tlbstate_set_next_asid(1);
+		__ksc_tlbstate_set_next_asid(1);
 	}
 #else
 	if (this_cpu_read(cpu_tlbstate.invalidate_other))
@@ -608,10 +608,10 @@ static bool mm_active_cpus_exceeds(struct mm_struct *mm, int threshold)
 	for_each_cpu(cpu, mm_cpumask(mm)) {
 		/* Skip the CPUs that aren't really running this process. */
 #ifdef __SAFE_C__
-		if (!__safec_tlbstate_loaded_mm_is_cpu(cpu, mm))
+		if (!__ksc_tlbstate_loaded_mm_is_cpu(cpu, mm))
 			continue;
 
-		if (__safec_tlbstate_is_lazy_cpu(cpu))
+		if (__ksc_tlbstate_is_lazy_cpu(cpu))
 			continue;
 #else
 		if (per_cpu(cpu_tlbstate.loaded_mm, cpu) != mm)
@@ -714,7 +714,7 @@ static void consider_global_asid(struct mm_struct *mm)
 
 	/* Check every once in a while. */
 #ifdef __SAFE_C__
-	if ((__safec_current_pid() & 0x1f) != (jiffies & 0x1f))
+	if ((__ksc_current_pid() & 0x1f) != (jiffies & 0x1f))
 #else
 	if ((current->pid & 0x1f) != (jiffies & 0x1f))
 #endif
@@ -731,7 +731,7 @@ static void consider_global_asid(struct mm_struct *mm)
 static void finish_asid_transition(struct flush_tlb_info *info)
 {
 #ifdef __SAFE_C__
-	struct mm_struct *mm = __safec_flush_info_mm(info);
+	struct mm_struct *mm = __ksc_flush_info_mm(info);
 #else
 	struct mm_struct *mm = info->mm;
 #endif
@@ -749,10 +749,10 @@ static void finish_asid_transition(struct flush_tlb_info *info)
 		 * the target mm with an out of date ASID.
 		 */
 #ifdef __SAFE_C__
-		while (__safec_tlbstate_loaded_mm_is_switching_cpu(cpu))
+		while (__ksc_tlbstate_loaded_mm_is_switching_cpu(cpu))
 			cpu_relax();
 
-		if (!__safec_tlbstate_loaded_mm_is_cpu(cpu, mm))
+		if (!__ksc_tlbstate_loaded_mm_is_cpu(cpu, mm))
 			continue;
 #else
 		while (READ_ONCE(per_cpu(cpu_tlbstate.loaded_mm, cpu)) == LOADED_MM_SWITCHING)
@@ -771,7 +771,7 @@ static void finish_asid_transition(struct flush_tlb_info *info)
 		 * that results in a (harmless) extra IPI.
 		 */
 #ifdef __SAFE_C__
-		if (__safec_tlbstate_asid_cpu(cpu) != bc_asid) {
+		if (__ksc_tlbstate_asid_cpu(cpu) != bc_asid) {
 			flush_tlb_multi(mm_cpumask(mm), info);
 			return;
 		}
@@ -791,7 +791,7 @@ static void broadcast_tlb_flush(struct flush_tlb_info *info)
 {
 	bool pmd = info->stride_shift == PMD_SHIFT;
 #ifdef __SAFE_C__
-	struct mm_struct *mm = __safec_flush_info_mm(info);
+	struct mm_struct *mm = __ksc_flush_info_mm(info);
 #else
 	struct mm_struct *mm = info->mm;
 #endif
@@ -841,7 +841,7 @@ static void broadcast_tlb_flush(struct flush_tlb_info *info)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_tlb_mark_user_pcid_flush(u16 asid)
+__ksc_tlb_mark_user_pcid_flush(u16 asid)
 {
 	__set_bit(kern_pcid(asid),
 		  (unsigned long *)this_cpu_ptr(&cpu_tlbstate.user_pcid_flush_mask));
@@ -851,7 +851,7 @@ __safec_tlb_mark_user_pcid_flush(u16 asid)
 static inline void tlb_mark_user_pcid_flush(u16 asid)
 {
 #ifdef __SAFE_C__
-	__safec_tlb_mark_user_pcid_flush(asid);
+	__ksc_tlb_mark_user_pcid_flush(asid);
 #else
 	__set_bit(kern_pcid(asid),
 		  (unsigned long *)this_cpu_ptr(&cpu_tlbstate.user_pcid_flush_mask));
@@ -910,7 +910,7 @@ static void load_new_mm_cr3(pgd_t *pgdir, u16 new_asid, unsigned long lam,
 void leave_mm(void)
 {
 #ifdef __SAFE_C__
-	if (__safec_tlbstate_loaded_mm_is(&init_mm))
+	if (__ksc_tlbstate_loaded_mm_is(&init_mm))
 		return;
 #else
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
@@ -929,7 +929,7 @@ void leave_mm(void)
 
 	/* Warn if we're not lazy. */
 #ifdef __SAFE_C__
-	WARN_ON(!__safec_tlbstate_is_lazy());
+	WARN_ON(!__ksc_tlbstate_is_lazy());
 #else
 	WARN_ON(!this_cpu_read(cpu_tlbstate_shared.is_lazy));
 #endif
@@ -978,14 +978,14 @@ static void l1d_flush_evaluate(unsigned long prev_mm, unsigned long next_mm,
 	 * user/guest
 	 */
 #ifdef __SAFE_C__
-	if (__safec_cpu_smt_active()) {
+	if (__ksc_cpu_smt_active()) {
 #else
 	if (this_cpu_read(cpu_info.smt_active)) {
 #endif
 		clear_ti_thread_flag(&next->thread_info, TIF_SPEC_L1D_FLUSH);
 		next->l1d_flush_kill.func = l1d_flush_force_sigbus;
 #ifdef __SAFE_C__
-		__safec_l1d_task_work_add(next);
+		__ksc_l1d_task_work_add(next);
 #else
 		task_work_add(next, &next->l1d_flush_kill, TWA_RESUME);
 #endif
@@ -1015,7 +1015,7 @@ static void cond_mitigation(struct task_struct *next)
 
 	next_mm = mm_mangle_tif_spec_bits(next);
 #ifdef __SAFE_C__
-	prev_mm = __safec_tlbstate_last_mm_spec();
+	prev_mm = __ksc_tlbstate_last_mm_spec();
 #else
 	prev_mm = this_cpu_read(cpu_tlbstate.last_user_mm_spec);
 #endif
@@ -1094,7 +1094,7 @@ static void cond_mitigation(struct task_struct *next)
 	}
 
 #ifdef __SAFE_C__
-	__safec_tlbstate_set_last_mm_spec(next_mm);
+	__ksc_tlbstate_set_last_mm_spec(next_mm);
 #else
 	this_cpu_write(cpu_tlbstate.last_user_mm_spec, next_mm);
 #endif
@@ -1117,7 +1117,7 @@ static inline void cr4_update_pce_mm(struct mm_struct *mm)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_cr4_update_pce_loaded(void)
+__unsafe static __always_inline void __ksc_cr4_update_pce_loaded(void)
 {
 	cr4_update_pce_mm(this_cpu_read(cpu_tlbstate.loaded_mm));
 }
@@ -1126,7 +1126,7 @@ __unsafe static __always_inline void __safec_cr4_update_pce_loaded(void)
 void cr4_update_pce(void *ignored)
 {
 #ifdef __SAFE_C__
-	__safec_cr4_update_pce_loaded();
+	__ksc_cr4_update_pce_loaded();
 #else
 	cr4_update_pce_mm(this_cpu_read(cpu_tlbstate.loaded_mm));
 #endif
@@ -1140,7 +1140,7 @@ static inline void cr4_update_pce_mm(struct mm_struct *mm) { }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 static __always_inline void
-__safec_finish_switch_mm(struct mm_struct *_Unchecked prev,
+__ksc_finish_switch_mm(struct mm_struct *_Unchecked prev,
 			 struct mm_struct *next)
 {
 	if (next != prev) {
@@ -1162,9 +1162,9 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 			struct task_struct *__safec_nullable tsk)
 {
 #ifdef __SAFE_C__
-	struct mm_struct *_Unchecked prev = __safec_tlbstate_loaded_mm_raw();
-	u16 prev_asid = __safec_tlbstate_asid();
-	bool was_lazy = __safec_tlbstate_is_lazy();
+	struct mm_struct *_Unchecked prev = __ksc_tlbstate_loaded_mm_raw();
+	u16 prev_asid = __ksc_tlbstate_asid();
+	bool was_lazy = __ksc_tlbstate_is_lazy();
 #else
 	struct mm_struct *prev = this_cpu_read(cpu_tlbstate.loaded_mm);
 	u16 prev_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
@@ -1209,7 +1209,7 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 #endif
 	if (was_lazy) {
 #ifdef __SAFE_C__
-		__safec_tlbstate_set_is_lazy(false);
+		__ksc_tlbstate_set_is_lazy(false);
 #else
 		this_cpu_write(cpu_tlbstate_shared.is_lazy, false);
 #endif
@@ -1231,7 +1231,7 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 		/* Not actually switching mm's */
 #ifdef __SAFE_C__
 		VM_WARN_ON(is_dyn_asid(prev_asid) &&
-			   __safec_tlbstate_ctx_id(prev_asid) !=
+			   __ksc_tlbstate_ctx_id(prev_asid) !=
 			   next->context.ctx_id);
 #else
 		VM_WARN_ON(is_dyn_asid(prev_asid) &&
@@ -1251,7 +1251,7 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 		 */
 #ifdef __SAFE_C__
 		if (IS_ENABLED(CONFIG_DEBUG_VM) &&
-		    WARN_ON_ONCE(__safec_tlbstate_loaded_mm_tracked() &&
+		    WARN_ON_ONCE(__ksc_tlbstate_loaded_mm_tracked() &&
 				 !cpumask_test_cpu(cpu, mm_cpumask(next))))
 			cpumask_set_cpu(cpu, mm_cpumask(next));
 #else
@@ -1292,7 +1292,7 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 		smp_mb();
 		next_tlb_gen = atomic64_read(&next->context.tlb_gen);
 #ifdef __SAFE_C__
-		if (__safec_tlbstate_tlb_gen(prev_asid) == next_tlb_gen)
+		if (__ksc_tlbstate_tlb_gen(prev_asid) == next_tlb_gen)
 #else
 		if (this_cpu_read(cpu_tlbstate.ctxs[prev_asid].tlb_gen) ==
 				next_tlb_gen)
@@ -1318,7 +1318,7 @@ void switch_mm_irqs_off(struct mm_struct *__safec_nullable unused,
 		 * CR3 and cpu_tlbstate.loaded_mm are not all in sync.
 		 */
 #ifdef __SAFE_C__
-		__safec_tlbstate_set_loaded_mm(LOADED_MM_SWITCHING);
+		__ksc_tlbstate_set_loaded_mm(LOADED_MM_SWITCHING);
 #else
 		this_cpu_write(cpu_tlbstate.loaded_mm, LOADED_MM_SWITCHING);
 #endif
@@ -1357,8 +1357,8 @@ reload_tlb:
 	if (ns.need_flush) {
 		VM_WARN_ON_ONCE(is_global_asid(ns.asid));
 #ifdef __SAFE_C__
-		__safec_tlbstate_set_ctx_id(ns.asid, next->context.ctx_id);
-		__safec_tlbstate_set_tlb_gen(ns.asid, next_tlb_gen);
+		__ksc_tlbstate_set_ctx_id(ns.asid, next->context.ctx_id);
+		__ksc_tlbstate_set_tlb_gen(ns.asid, next_tlb_gen);
 		__unsafe { load_new_mm_cr3(next->pgd, ns.asid, new_lam, true); }
 #else
 		this_cpu_write(cpu_tlbstate.ctxs[ns.asid].ctx_id, next->context.ctx_id);
@@ -1382,11 +1382,11 @@ reload_tlb:
 	barrier();
 
 #ifdef __SAFE_C__
-	__safec_tlbstate_set_loaded_mm(next);
-	__safec_tlbstate_set_asid(ns.asid);
+	__ksc_tlbstate_set_loaded_mm(next);
+	__ksc_tlbstate_set_asid(ns.asid);
 	cpu_tlbstate_update_lam(new_lam, mm_untag_mask(next));
 
-	__safec_finish_switch_mm(prev, next);
+	__ksc_finish_switch_mm(prev, next);
 #else
 	this_cpu_write(cpu_tlbstate.loaded_mm, next);
 	this_cpu_write(cpu_tlbstate.loaded_mm_asid, ns.asid);
@@ -1419,7 +1419,7 @@ reload_tlb:
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct mm_struct *
-__safec_swap_temporary_mm(struct mm_struct *temp_mm)
+__ksc_swap_temporary_mm(struct mm_struct *temp_mm)
 {
 	struct mm_struct *prev_mm;
 
@@ -1432,7 +1432,7 @@ __safec_swap_temporary_mm(struct mm_struct *temp_mm)
 }
 
 __unsafe static __always_inline void
-__safec_restore_temporary_mm(struct mm_struct *prev_mm)
+__ksc_restore_temporary_mm(struct mm_struct *prev_mm)
 {
 	cpumask_clear_cpu(smp_processor_id(),
 			  mm_cpumask(this_cpu_read(cpu_tlbstate.loaded_mm)));
@@ -1454,7 +1454,7 @@ struct mm_struct *use_temporary_mm(struct mm_struct *temp_mm)
 	 * restoring the previous mm.
 	 */
 #ifdef __SAFE_C__
-	prev_mm = __safec_swap_temporary_mm(temp_mm);
+	prev_mm = __ksc_swap_temporary_mm(temp_mm);
 #else
 	if (this_cpu_read(cpu_tlbstate_shared.is_lazy))
 		leave_mm();
@@ -1490,7 +1490,7 @@ void unuse_temporary_mm(struct mm_struct *prev_mm)
 
 	/* Clear the cpumask, to indicate no TLB flushing is needed anywhere */
 #ifdef __SAFE_C__
-	__safec_restore_temporary_mm(prev_mm);
+	__ksc_restore_temporary_mm(prev_mm);
 #else
 	cpumask_clear_cpu(smp_processor_id(), mm_cpumask(this_cpu_read(cpu_tlbstate.loaded_mm)));
 
@@ -1522,7 +1522,7 @@ void unuse_temporary_mm(struct mm_struct *prev_mm)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_tlbstate_init_loaded_mm(u64 tlb_gen)
+__ksc_tlbstate_init_loaded_mm(u64 tlb_gen)
 {
 	struct mm_struct *mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 	unsigned long lam = mm_lam_cr3_mask(mm);
@@ -1563,7 +1563,7 @@ __safec_tlbstate_init_loaded_mm(u64 tlb_gen)
 void initialize_tlbstate_and_flush(void)
 {
 #ifdef __SAFE_C__
-	__safec_tlbstate_init_loaded_mm(atomic64_read(&init_mm.context.tlb_gen));
+	__ksc_tlbstate_init_loaded_mm(atomic64_read(&init_mm.context.tlb_gen));
 #else
 	int i;
 	struct mm_struct *mm = this_cpu_read(cpu_tlbstate.loaded_mm);
@@ -1604,7 +1604,7 @@ void initialize_tlbstate_and_flush(void)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_flush_reload_global_asid(u32 loaded_mm_asid)
+__ksc_flush_reload_global_asid(u32 loaded_mm_asid)
 {
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 
@@ -1615,12 +1615,12 @@ __safec_flush_reload_global_asid(u32 loaded_mm_asid)
 	return false;
 }
 
-__unsafe static __always_inline u64 __safec_loaded_mm_ctx_id(void)
+__unsafe static __always_inline u64 __ksc_loaded_mm_ctx_id(void)
 {
 	return this_cpu_read(cpu_tlbstate.loaded_mm)->context.ctx_id;
 }
 
-__unsafe static __always_inline u64 __safec_loaded_mm_tlb_gen(void)
+__unsafe static __always_inline u64 __ksc_loaded_mm_tlb_gen(void)
 {
 	return atomic64_read(&this_cpu_read(cpu_tlbstate.loaded_mm)->context.tlb_gen);
 }
@@ -1646,8 +1646,8 @@ static void flush_tlb_func(void *info)
 	 */
 	const struct flush_tlb_info *f = tlb_info_from_arg(info);
 #ifdef __SAFE_C__
-	struct mm_struct *_Unchecked loaded_mm = __safec_tlbstate_loaded_mm_raw();
-	u32 loaded_mm_asid = __safec_tlbstate_asid();
+	struct mm_struct *_Unchecked loaded_mm = __ksc_tlbstate_loaded_mm_raw();
+	u32 loaded_mm_asid = __ksc_tlbstate_asid();
 #else
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 	u32 loaded_mm_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
@@ -1662,7 +1662,7 @@ static void flush_tlb_func(void *info)
 
 	if (!local) {
 #ifdef __SAFE_C__
-		__safec_inc_irq_stat_tlb();
+		__ksc_inc_irq_stat_tlb();
 #else
 		inc_irq_stat(TLB);
 #endif
@@ -1671,7 +1671,7 @@ static void flush_tlb_func(void *info)
 
 	/* The CPU was left in the mm_cpumask of the target mm. Clear it. */
 #ifdef __SAFE_C__
-	if (__safec_clear_wrong_cpu_mm(f, loaded_mm)) {
+	if (__ksc_clear_wrong_cpu_mm(f, loaded_mm)) {
 		trace_tlb_flush(TLB_REMOTE_WRONG_CPU, 0);
 		return;
 	}
@@ -1688,8 +1688,8 @@ static void flush_tlb_func(void *info)
 
 	/* Reload the ASID if transitioning into or out of a global ASID */
 #ifdef __SAFE_C__
-	if (__safec_flush_reload_global_asid(loaded_mm_asid))
-		loaded_mm_asid = __safec_tlbstate_asid();
+	if (__ksc_flush_reload_global_asid(loaded_mm_asid))
+		loaded_mm_asid = __ksc_tlbstate_asid();
 #else
 	if (mm_needs_global_asid(loaded_mm, loaded_mm_asid)) {
 		switch_mm_irqs_off(NULL, loaded_mm, (struct task_struct *__safec_nullable)0);
@@ -1702,10 +1702,10 @@ static void flush_tlb_func(void *info)
 		return;
 
 #ifdef __SAFE_C__
-	VM_WARN_ON(__safec_tlbstate_ctx_id(loaded_mm_asid) !=
-		   __safec_loaded_mm_ctx_id());
+	VM_WARN_ON(__ksc_tlbstate_ctx_id(loaded_mm_asid) !=
+		   __ksc_loaded_mm_ctx_id());
 
-	if (__safec_tlbstate_is_lazy()) {
+	if (__ksc_tlbstate_is_lazy()) {
 #else
 	VM_WARN_ON(this_cpu_read(cpu_tlbstate.ctxs[loaded_mm_asid].ctx_id) !=
 		   loaded_mm->context.ctx_id);
@@ -1726,7 +1726,7 @@ static void flush_tlb_func(void *info)
 	}
 
 #ifdef __SAFE_C__
-	local_tlb_gen = __safec_tlbstate_tlb_gen(loaded_mm_asid);
+	local_tlb_gen = __ksc_tlbstate_tlb_gen(loaded_mm_asid);
 #else
 	local_tlb_gen = this_cpu_read(cpu_tlbstate.ctxs[loaded_mm_asid].tlb_gen);
 #endif
@@ -1747,7 +1747,7 @@ static void flush_tlb_func(void *info)
 	 * contention.
 	 */
 #ifdef __SAFE_C__
-	mm_tlb_gen = __safec_loaded_mm_tlb_gen();
+	mm_tlb_gen = __ksc_loaded_mm_tlb_gen();
 #else
 	mm_tlb_gen = atomic64_read(&loaded_mm->context.tlb_gen);
 #endif
@@ -1833,7 +1833,7 @@ static void flush_tlb_func(void *info)
 
 	/* Both paths above update our state to mm_tlb_gen. */
 #ifdef __SAFE_C__
-	__safec_tlbstate_set_tlb_gen(loaded_mm_asid, mm_tlb_gen);
+	__ksc_tlbstate_set_tlb_gen(loaded_mm_asid, mm_tlb_gen);
 #else
 	this_cpu_write(cpu_tlbstate.ctxs[loaded_mm_asid].tlb_gen, mm_tlb_gen);
 #endif
@@ -1862,7 +1862,7 @@ static bool should_flush_tlb(int cpu, void *data)
 
 	/* Lazy TLB will get flushed at the next context switch. */
 #ifdef __SAFE_C__
-	if (__safec_tlbstate_is_lazy_cpu(cpu))
+	if (__ksc_tlbstate_is_lazy_cpu(cpu))
 #else
 	if (per_cpu(cpu_tlbstate_shared.is_lazy, cpu))
 #endif
@@ -1870,18 +1870,18 @@ static bool should_flush_tlb(int cpu, void *data)
 
 #ifdef __SAFE_C__
 	/* No mm means kernel memory flush. */
-	if (!__safec_flush_info_mm(info))
+	if (!__ksc_flush_info_mm(info))
 		return true;
 
 	/*
 	 * While switching, the remote CPU could have state from
 	 * either the prev or next mm. Assume the worst and flush.
 	 */
-	if (__safec_tlbstate_loaded_mm_is_switching_cpu(cpu))
+	if (__ksc_tlbstate_loaded_mm_is_switching_cpu(cpu))
 		return true;
 
 	/* The target mm is loaded, and the CPU is not lazy. */
-	if (__safec_tlbstate_loaded_mm_is_cpu(cpu, __safec_flush_info_mm(info)))
+	if (__ksc_tlbstate_loaded_mm_is_cpu(cpu, __ksc_flush_info_mm(info)))
 		return true;
 #else
 	/* No mm means kernel memory flush. */
@@ -1945,7 +1945,7 @@ STATIC_NOPV void native_flush_tlb_multi(const struct cpumask *cpumask,
 	 * doing a speculative memory access.
 	 */
 #ifdef __SAFE_C__
-	if (info->freed_tables || __safec_info_in_asid_transition(info))
+	if (info->freed_tables || __ksc_info_in_asid_transition(info))
 #else
 	if (info->freed_tables || mm_in_asid_transition(info->mm))
 #endif
@@ -2022,7 +2022,7 @@ void flush_tlb_mm_range(struct mm_struct *mm, unsigned long start,
 	} else if (cpumask_any_but(mm_cpumask(mm), cpu) < nr_cpu_ids) {
 		remote_flush = true;
 #ifdef __SAFE_C__
-	} else if (__safec_tlbstate_loaded_mm_is(mm)) {
+	} else if (__ksc_tlbstate_loaded_mm_is(mm)) {
 #else
 	} else if (mm == this_cpu_read(cpu_tlbstate.loaded_mm)) {
 #endif
@@ -2033,7 +2033,7 @@ void flush_tlb_mm_range(struct mm_struct *mm, unsigned long start,
 	}
 
 #ifdef __SAFE_C__
-	__safec_put_cpu();
+	__ksc_put_cpu();
 #else
 	put_cpu();
 #endif
@@ -2123,7 +2123,7 @@ void flush_tlb_kernel_range(unsigned long start, unsigned long end)
 	else
 		kernel_tlb_flush_range(&info);
 #ifdef __SAFE_C__
-	__safec_tlb_preempt_enable();
+	__ksc_tlb_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -2137,7 +2137,7 @@ void flush_tlb_kernel_range(unsigned long start, unsigned long end)
  * and needs to restore it.  It needs to be used very carefully.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned long __safec_build_loaded_cr3(void)
+__unsafe static __always_inline unsigned long __ksc_build_loaded_cr3(void)
 {
 	return build_cr3(this_cpu_read(cpu_tlbstate.loaded_mm)->pgd,
 			 this_cpu_read(cpu_tlbstate.loaded_mm_asid),
@@ -2149,7 +2149,7 @@ unsigned long __get_current_cr3_fast(void)
 {
 	unsigned long cr3 =
 #ifdef __SAFE_C__
-		__safec_build_loaded_cr3();
+		__ksc_build_loaded_cr3();
 #else
 		build_cr3(this_cpu_read(cpu_tlbstate.loaded_mm)->pgd,
 			  this_cpu_read(cpu_tlbstate.loaded_mm_asid),
@@ -2194,7 +2194,7 @@ void flush_tlb_one_kernel(unsigned long addr)
 	 * worth it.
 	 */
 #ifdef __SAFE_C__
-	__safec_tlbstate_set_invalidate_other(true);
+	__ksc_tlbstate_set_invalidate_other(true);
 #else
 	this_cpu_write(cpu_tlbstate.invalidate_other, true);
 #endif
@@ -2216,8 +2216,8 @@ STATIC_NOPV void native_flush_tlb_one_user(unsigned long addr)
 		return;
 
 #ifdef __SAFE_C__
-	loaded_mm_asid = __safec_tlbstate_asid();
-	cpu_pcide      = __safec_tlbstate_cr4() & X86_CR4_PCIDE;
+	loaded_mm_asid = __ksc_tlbstate_asid();
+	cpu_pcide      = __ksc_tlbstate_cr4() & X86_CR4_PCIDE;
 #else
 	loaded_mm_asid = this_cpu_read(cpu_tlbstate.loaded_mm_asid);
 	cpu_pcide      = this_cpu_read(cpu_tlbstate.cr4) & X86_CR4_PCIDE;
@@ -2265,7 +2265,7 @@ STATIC_NOPV void native_flush_tlb_global(void)
 	raw_local_irq_save(flags);
 
 #ifdef __SAFE_C__
-	__native_tlb_flush_global(__safec_tlbstate_cr4());
+	__native_tlb_flush_global(__ksc_tlbstate_cr4());
 #else
 	__native_tlb_flush_global(this_cpu_read(cpu_tlbstate.cr4));
 #endif
@@ -2286,7 +2286,7 @@ STATIC_NOPV void native_flush_tlb_local(void)
 	WARN_ON_ONCE(preemptible());
 
 #ifdef __SAFE_C__
-	invalidate_user_asid(__safec_tlbstate_asid());
+	invalidate_user_asid(__ksc_tlbstate_asid());
 #else
 	invalidate_user_asid(this_cpu_read(cpu_tlbstate.loaded_mm_asid));
 #endif
@@ -2348,7 +2348,7 @@ void arch_tlbbatch_flush(struct arch_tlbflush_unmap_batch *batch)
 	}
 
 #ifdef __SAFE_C__
-	__safec_put_cpu();
+	__ksc_put_cpu();
 #else
 	put_cpu();
 #endif
@@ -2367,7 +2367,7 @@ void arch_tlbbatch_flush(struct arch_tlbflush_unmap_batch *batch)
  * different mm.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_nmi_uaccess_okay(void)
+__unsafe static __always_inline bool __ksc_nmi_uaccess_okay(void)
 {
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 	struct mm_struct *current_mm = current->mm;
@@ -2386,7 +2386,7 @@ __unsafe static __always_inline bool __safec_nmi_uaccess_okay(void)
 bool nmi_uaccess_okay(void)
 {
 #ifdef __SAFE_C__
-	return __safec_nmi_uaccess_okay();
+	return __ksc_nmi_uaccess_okay();
 #else
 	struct mm_struct *loaded_mm = this_cpu_read(cpu_tlbstate.loaded_mm);
 	struct mm_struct *current_mm = current->mm;
@@ -2447,7 +2447,7 @@ static const struct file_operations fops_tlbflush = {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_create_tlb_debugfs(void)
+__ksc_create_tlb_debugfs(void)
 {
 	debugfs_create_file("tlb_single_page_flush_ceiling", S_IRUSR | S_IWUSR,
 			    arch_debugfs_dir, NULL, &fops_tlbflush);
@@ -2457,7 +2457,7 @@ __safec_create_tlb_debugfs(void)
 static int __init create_tlb_single_page_flush_ceiling(void)
 {
 #ifdef __SAFE_C__
-	__safec_create_tlb_debugfs();
+	__ksc_create_tlb_debugfs();
 #else
 	debugfs_create_file("tlb_single_page_flush_ceiling", S_IRUSR | S_IWUSR,
 			    arch_debugfs_dir, NULL, &fops_tlbflush);

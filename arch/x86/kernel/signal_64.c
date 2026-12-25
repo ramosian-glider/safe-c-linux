@@ -25,7 +25,7 @@
  * alone.  Using this generally makes no sense unless
  * user_64bit_mode(regs) would return true.
  */
-__unsafe static __always_inline u32 __safec_lar(u16 ss)
+__unsafe static __always_inline u32 __ksc_lar(u16 ss)
 {
 	u32 ar;
 
@@ -40,7 +40,7 @@ __unsafe static __always_inline u32 __safec_lar(u16 ss)
 
 static void force_valid_ss(struct pt_regs *regs)
 {
-	u32 ar = __safec_lar((u16)regs->ss);
+	u32 ar = __ksc_lar((u16)regs->ss);
 
 	/*
 	 * For a valid 64-bit user context, we need DPL 3, type
@@ -54,13 +54,13 @@ static void force_valid_ss(struct pt_regs *regs)
 		regs->ss = __USER_DS;
 }
 
-__unsafe static __always_inline void __safec_disable_restart(void)
+__unsafe static __always_inline void __ksc_disable_restart(void)
 {
 	current->restart_block.fn = do_no_restart_syscall;
 }
 
 __unsafe static __always_inline void __user *__safec_nullable
-__safec_sc_fpstate(const struct sigcontext *sc)
+__ksc_sc_fpstate(const struct sigcontext *sc)
 {
 	return __unsafe_forge_single(void __user *__safec_nullable,
 				     sc->fpstate);
@@ -73,7 +73,7 @@ static bool restore_sigcontext(struct pt_regs *regs,
 	struct sigcontext sc;
 
 	/* Always make any pending restarted system calls return -EINTR */
-	__safec_disable_restart();
+	__ksc_disable_restart();
 
 	if (copy_from_user(&sc, usc, offsetof(struct sigcontext, reserved1)))
 		return false;
@@ -112,7 +112,7 @@ static bool restore_sigcontext(struct pt_regs *regs,
 		force_valid_ss(regs);
 
 #ifdef __SAFE_C__
-	return fpu__restore_sig(__safec_sc_fpstate(&sc), 0);
+	return fpu__restore_sig(__ksc_sc_fpstate(&sc), 0);
 #else
 	return fpu__restore_sig((void __user *)sc.fpstate, 0);
 #endif
@@ -193,7 +193,7 @@ sigframe_from_void(void __user *__single p)
 }
 
 __unsafe static __always_inline unsigned long
-__safec_x64_setup_rt_frame_user(struct ksignal *ksig, struct pt_regs *regs,
+__ksc_x64_setup_rt_frame_user(struct ksignal *ksig, struct pt_regs *regs,
 				unsigned long uc_flags)
 {
 	sigset_t *set = sigmask_to_save();
@@ -254,7 +254,7 @@ int x64_setup_rt_frame(struct ksignal *ksig, struct pt_regs *regs)
 	uc_flags = frame_uc_flags(regs);
 
 #ifdef __SAFE_C__
-	frame_addr = __safec_x64_setup_rt_frame_user(ksig, regs, uc_flags);
+	frame_addr = __ksc_x64_setup_rt_frame_user(ksig, regs, uc_flags);
 	if (!frame_addr)
 		return -EFAULT;
 
@@ -347,14 +347,14 @@ Efault:
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct rt_sigframe __user *__single
-__safec_rt_sigframe_ptr(struct pt_regs *regs)
+__ksc_rt_sigframe_ptr(struct pt_regs *regs)
 {
 	return __unsafe_forge_single(struct rt_sigframe __user *,
 				     regs->sp - sizeof(long));
 }
 
 __unsafe static __always_inline bool
-__safec_rt_sigreturn_read(struct rt_sigframe __user *__single frame,
+__ksc_rt_sigreturn_read(struct rt_sigframe __user *__single frame,
 			  sigset_t *set, unsigned long *uc_flags)
 {
 	scoped_user_read_access(frame, badframe) {
@@ -370,7 +370,7 @@ badframe:
 #endif
 
 __unsafe static __always_inline void
-__safec_signal_fault(struct pt_regs *regs, unsigned long frame_addr,
+__ksc_signal_fault(struct pt_regs *regs, unsigned long frame_addr,
 		     const char *where)
 {
 	signal_fault(regs, __unsafe_forge_single(void __user *, frame_addr),
@@ -386,8 +386,8 @@ static long do_rt_sigreturn(struct pt_regs *regs)
 	prevent_single_step_upon_eretu(regs);
 
 #ifdef __SAFE_C__
-	frame = __safec_rt_sigframe_ptr(regs);
-	if (!__safec_rt_sigreturn_read(frame, &set, &uc_flags))
+	frame = __ksc_rt_sigframe_ptr(regs);
+	if (!__ksc_rt_sigreturn_read(frame, &set, &uc_flags))
 		goto badframe;
 #else
 	frame = (struct rt_sigframe __user *)(regs->sp - sizeof(long));
@@ -411,19 +411,19 @@ static long do_rt_sigreturn(struct pt_regs *regs)
 	return regs->ax;
 
 badframe:
-	__safec_signal_fault(regs, (unsigned long)frame, "rt_sigreturn");
+	__ksc_signal_fault(regs, (unsigned long)frame, "rt_sigreturn");
 	return 0;
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline long __safec_do_rt_sigreturn(void)
+__unsafe static __always_inline long __ksc_do_rt_sigreturn(void)
 {
 	return do_rt_sigreturn(current_pt_regs());
 }
 
 SYSCALL_DEFINE0(rt_sigreturn)
 {
-	return __safec_do_rt_sigreturn();
+	return __ksc_do_rt_sigreturn();
 }
 #else
 SYSCALL_DEFINE0(rt_sigreturn)

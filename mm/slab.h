@@ -213,30 +213,30 @@ void create_kmalloc_caches(void);
 __unsafe extern u8 kmalloc_size_index[24];
 
 #ifdef __SAFE_C__
-static inline struct slab *__safec_nullable __safec_virt_to_slab_legacy(const void *addr);
+static inline struct slab *__safec_nullable __ksc_virt_to_slab_legacy(const void *addr);
 __unsafe static inline struct slab *__safec_nullable virt_to_slab(const void *addr)
 {
-	return __safec_virt_to_slab_legacy(addr);
+	return __ksc_virt_to_slab_legacy(addr);
 }
-static inline void *__safec_slab_address_legacy(const struct slab *slab);
+static inline void *__ksc_slab_address_legacy(const struct slab *slab);
 __unsafe static inline void *slab_address(const struct slab *slab)
 {
-	return __safec_slab_address_legacy(slab);
+	return __ksc_slab_address_legacy(slab);
 }
-static inline struct slab *__safec_nullable __safec_page_slab_legacy(const struct page *page);
+static inline struct slab *__safec_nullable __ksc_page_slab_legacy(const struct page *page);
 __unsafe static inline struct slab *__safec_nullable page_slab(const struct page *page)
 {
-	return __safec_page_slab_legacy(page);
+	return __ksc_page_slab_legacy(page);
 }
-static inline size_t __safec_slab_size_legacy(const struct slab *slab);
+static inline size_t __ksc_slab_size_legacy(const struct slab *slab);
 __unsafe static inline size_t slab_size(const struct slab *slab)
 {
-	return __safec_slab_size_legacy(slab);
+	return __ksc_slab_size_legacy(slab);
 }
-static inline void *__safec_kvmalloc_obj_start_addr_legacy(void *head);
+static inline void *__ksc_kvmalloc_obj_start_addr_legacy(void *head);
 __unsafe static inline void *kvmalloc_obj_start_addr(void *head)
 {
-	return __safec_kvmalloc_obj_start_addr_legacy(head);
+	return __ksc_kvmalloc_obj_start_addr_legacy(head);
 }
 #endif /* __SAFE_C__ */
 
@@ -642,7 +642,7 @@ static_assert(sizeof(struct slab) <= sizeof(struct page));
 static_assert(IS_ALIGNED(offsetof(struct slab, freelist), sizeof(struct freelist_counters)));
 #endif
 
-static inline struct slab *__safec_nullable __safec_page_slab_legacy(const struct page *page)
+static inline struct slab *__safec_nullable __ksc_page_slab_legacy(const struct page *page)
 {
 	page = compound_head(page);
 	if (data_race(page->page_type >> 24) != PGTY_slab)
@@ -666,7 +666,7 @@ static inline struct slab *__safec_nullable __safec_page_slab_legacy(const struc
 #ifndef __SAFE_C__
 static inline struct slab *__safec_nullable page_slab(const struct page *page)
 {
-	return __safec_page_slab_legacy(page);
+	return __ksc_page_slab_legacy(page);
 }
 #endif
 
@@ -697,7 +697,7 @@ static inline struct slab *__safec_nullable page_slab(const struct page *page)
 	struct slab *:		(struct page *)s))
 #endif
 
-static inline void *__safec_slab_address_legacy(const struct slab *slab)
+static inline void *__ksc_slab_address_legacy(const struct slab *slab)
 {
 	return page_address(slab_page(slab));
 }
@@ -705,7 +705,7 @@ static inline void *__safec_slab_address_legacy(const struct slab *slab)
 #ifndef __SAFE_C__
 static inline void *slab_address(const struct slab *slab)
 {
-	return __safec_slab_address_legacy(slab);
+	return __ksc_slab_address_legacy(slab);
 }
 #endif
 
@@ -719,7 +719,7 @@ static inline pg_data_t *slab_pgdat(const struct slab *slab)
 	return NODE_DATA(slab_nid(slab));
 }
 
-static inline struct slab *__safec_nullable __safec_virt_to_slab_legacy(const void *addr)
+static inline struct slab *__safec_nullable __ksc_virt_to_slab_legacy(const void *addr)
 {
 	return page_slab(virt_to_page(addr));
 }
@@ -727,7 +727,7 @@ static inline struct slab *__safec_nullable __safec_virt_to_slab_legacy(const vo
 #ifndef __SAFE_C__
 static inline struct slab *__safec_nullable virt_to_slab(const void *addr)
 {
-	return __safec_virt_to_slab_legacy(addr);
+	return __ksc_virt_to_slab_legacy(addr);
 }
 #endif
 
@@ -736,7 +736,7 @@ static inline int slab_order(const struct slab *slab)
 	return compound_order(slab_page(slab));
 }
 
-static inline size_t __safec_slab_size_legacy(const struct slab *slab)
+static inline size_t __ksc_slab_size_legacy(const struct slab *slab)
 {
 	return PAGE_SIZE << slab_order(slab);
 }
@@ -744,7 +744,7 @@ static inline size_t __safec_slab_size_legacy(const struct slab *slab)
 #ifndef __SAFE_C__
 static inline size_t slab_size(const struct slab *slab)
 {
-	return __safec_slab_size_legacy(slab);
+	return __ksc_slab_size_legacy(slab);
 }
 #endif
 
@@ -791,7 +791,7 @@ static inline unsigned int obj_to_index(const struct kmem_cache *cache,
 	return __obj_to_index(cache, slab_address(slab), obj);
 }
 
-static inline void *__safec_kvmalloc_obj_start_addr_legacy(void *head)
+static inline void *__ksc_kvmalloc_obj_start_addr_legacy(void *head)
 {
 	unsigned long offset;
 
@@ -842,7 +842,7 @@ static inline void *__safec_kvmalloc_obj_start_addr_legacy(void *head)
 #ifndef __SAFE_C__
 static inline void *kvmalloc_obj_start_addr(void *head)
 {
-	return __safec_kvmalloc_obj_start_addr_legacy(head);
+	return __ksc_kvmalloc_obj_start_addr_legacy(head);
 }
 #endif
 

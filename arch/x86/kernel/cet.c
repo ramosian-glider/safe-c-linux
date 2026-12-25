@@ -57,7 +57,7 @@ __unsafe static struct ratelimit_state cpf_rate = {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static inline void __safec_record_user_cp_fault(unsigned long error_code)
+__unsafe static inline void __ksc_record_user_cp_fault(unsigned long error_code)
 {
 	struct task_struct *tsk = current;
 
@@ -65,7 +65,7 @@ __unsafe static inline void __safec_record_user_cp_fault(unsigned long error_cod
 	tsk->thread.trap_nr = X86_TRAP_CP;
 }
 
-__unsafe static inline bool __safec_should_log_user_cp_fault(void)
+__unsafe static inline bool __ksc_should_log_user_cp_fault(void)
 {
 	struct task_struct *tsk = current;
 
@@ -73,7 +73,7 @@ __unsafe static inline bool __safec_should_log_user_cp_fault(void)
 	       __ratelimit(&cpf_rate);
 }
 
-__unsafe static inline void __safec_cpf_log(const struct pt_regs *regs,
+__unsafe static inline void __ksc_cpf_log(const struct pt_regs *regs,
 					    unsigned long ssp,
 					    unsigned long error_code)
 {
@@ -85,24 +85,24 @@ __unsafe static inline void __safec_cpf_log(const struct pt_regs *regs,
 		 error_code & CP_ENCL ? " in enclave" : "");
 }
 
-__unsafe static inline void __safec_force_cp_fault(void)
+__unsafe static inline void __ksc_force_cp_fault(void)
 {
 	force_sig_fault(SIGSEGV, SEGV_CPERR,
 			__unsafe_forge_single(void __user *, 0));
 }
 
-__unsafe static inline void __safec_pr_missing_endbr(const struct pt_regs *regs)
+__unsafe static inline void __ksc_pr_missing_endbr(const struct pt_regs *regs)
 {
 	pr_err("Missing ENDBR: %pS\n", (void *)instruction_pointer(regs));
 }
 
-__unsafe static inline void __noreturn __safec_bug(void)
+__unsafe static inline void __noreturn __ksc_bug(void)
 {
 	BUG();
 }
 
 __unsafe static inline const char *__null_terminated
-__safec_ibt_setup_str(char *str)
+__ksc_ibt_setup_str(char *str)
 {
 	return __unsafe_forge_null_terminated(const char *, str);
 }
@@ -127,16 +127,16 @@ static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 	cond_local_irq_enable(regs);
 
 #ifdef __SAFE_C__
-	__safec_record_user_cp_fault(error_code);
+	__ksc_record_user_cp_fault(error_code);
 
 	/* Ratelimit to prevent log spamming. */
-	if (__safec_should_log_user_cp_fault()) {
-		__safec_cpf_log(regs, ssp, error_code);
+	if (__ksc_should_log_user_cp_fault()) {
+		__ksc_cpf_log(regs, ssp, error_code);
 		print_vma_addr(KERN_CONT " in ", regs->ip);
 		pr_cont("\n");
 	}
 
-	__safec_force_cp_fault();
+	__ksc_force_cp_fault();
 #else
 	{
 		struct task_struct *tsk = current;
@@ -164,7 +164,7 @@ static void do_user_cp_fault(struct pt_regs *regs, unsigned long error_code)
 __unsafe static __ro_after_init bool ibt_fatal = true;
 
 #ifdef __SAFE_C__
-__unsafe static inline void __safec_ibt_warn(struct pt_regs *regs)
+__unsafe static inline void __ksc_ibt_warn(struct pt_regs *regs)
 {
 	__warn(__FILE__, __LINE__, __unsafe_forge_single(void *, regs->ip),
 	       TAINT_WARN, regs, NULL);
@@ -213,14 +213,14 @@ static void do_kernel_cp_fault(struct pt_regs *regs, unsigned long error_code)
 	}
 
 #ifdef __SAFE_C__
-	__safec_pr_missing_endbr(regs);
+	__ksc_pr_missing_endbr(regs);
 	if (!ibt_fatal) {
 		printk(KERN_DEFAULT CUT_HERE);
-		__safec_ibt_warn(regs);
+		__ksc_ibt_warn(regs);
 		ibt_clear_fred_wfe(regs);
 		return;
 	}
-	__safec_bug();
+	__ksc_bug();
 #else
 	pr_err("Missing ENDBR: %pS\n", (void *)instruction_pointer(regs));
 	if (!ibt_fatal) {
@@ -234,12 +234,21 @@ static void do_kernel_cp_fault(struct pt_regs *regs, unsigned long error_code)
 #endif
 }
 
-static int __init ibt_setup(char *str)
+static int __init ibt_setup(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated s = __safec_ibt_setup_str(str);
+	const char *__null_terminated s;
 #else
-	const char *s = str;
+	const char *s;
+#endif
+
+	if (!str)
+		return 0;
+
+#ifdef __SAFE_C__
+	s = __ksc_ibt_setup_str(str);
+#else
+	s = str;
 #endif
 	if (!strcmp(s, "off"))
 		setup_clear_cpu_cap(X86_FEATURE_IBT);

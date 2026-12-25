@@ -482,7 +482,7 @@ enum wq_consts {
 #include <linux/workqueue_legacy.h>
 
 static __always_inline struct workqueue_struct *
-__safec_wq_nonnull(struct workqueue_struct *__safec_nullable wq)
+__ksc_wq_nonnull(struct workqueue_struct *__safec_nullable wq)
 {
 	if (unlikely(!wq))
 		__builtin_trap();
@@ -490,7 +490,7 @@ __safec_wq_nonnull(struct workqueue_struct *__safec_nullable wq)
 }
 
 __unsafe static __always_inline struct workqueue_struct *_Unchecked
-__safec_wq_nonnull_system_percpu(void)
+__ksc_wq_nonnull_system_percpu(void)
 {
 	struct workqueue_struct *__safec_nullable wq = system_percpu_wq;
 
@@ -511,8 +511,8 @@ extern struct workqueue_struct *system_freezable_power_efficient_wq;
 extern struct workqueue_struct *system_bh_wq;
 extern struct workqueue_struct *system_bh_highpri_wq;
 extern struct workqueue_struct *system_dfl_long_wq;
-#define __safec_wq_nonnull(wq) (wq)
-#define __safec_wq_nonnull_system_percpu() (system_percpu_wq)
+#define __ksc_wq_nonnull(wq) (wq)
+#define __ksc_wq_nonnull_system_percpu() (system_percpu_wq)
 #endif
 
 void workqueue_softirq_action(bool highpri);
@@ -781,7 +781,7 @@ static inline bool schedule_work_on(int cpu, struct work_struct *work)
 {
 	bool ret;
 
-	__unsafe { ret = queue_work_on(cpu, __safec_wq_nonnull_system_percpu(), work); }
+	__unsafe { ret = queue_work_on(cpu, __ksc_wq_nonnull_system_percpu(), work); }
 	return ret;
 }
 
@@ -803,7 +803,7 @@ static inline bool schedule_work(struct work_struct *work)
 {
 	bool ret;
 
-	__unsafe { ret = queue_work(__safec_wq_nonnull_system_percpu(), work); }
+	__unsafe { ret = queue_work(__ksc_wq_nonnull_system_percpu(), work); }
 	return ret;
 }
 
@@ -847,24 +847,24 @@ extern void __warn_flushing_systemwide_wq(void)
 	;
 
 #ifdef __SAFE_C__
-static __always_inline void __safec_flush_scheduled_work(void)
+static __always_inline void __ksc_flush_scheduled_work(void)
 {
 	__warn_flushing_systemwide_wq();
-	__unsafe { __flush_workqueue(__safec_wq_nonnull_system_percpu()); }
+	__unsafe { __flush_workqueue(__ksc_wq_nonnull_system_percpu()); }
 }
-#define flush_scheduled_work() __safec_flush_scheduled_work()
+#define flush_scheduled_work() __ksc_flush_scheduled_work()
 #else
 /* Please stop using this function, for this function will be removed in near future. */
 #define flush_scheduled_work()						\
 ({									\
 	__warn_flushing_systemwide_wq();				\
-	__flush_workqueue(__safec_wq_nonnull_system_percpu());		\
+	__flush_workqueue(__ksc_wq_nonnull_system_percpu());		\
 })
 #endif
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_is_systemwide_wq(const struct workqueue_struct *__safec_nullable _wq)
+__ksc_is_systemwide_wq(const struct workqueue_struct *__safec_nullable _wq)
 {
 	return (__builtin_constant_p(_wq == system_percpu_wq) &&
 		_wq == system_percpu_wq) ||
@@ -888,7 +888,7 @@ __safec_is_systemwide_wq(const struct workqueue_struct *__safec_nullable _wq)
 ({									\
 	struct workqueue_struct *_wq = (wq);				\
 									\
-	if (__safec_is_systemwide_wq(_wq))				\
+	if (__ksc_is_systemwide_wq(_wq))				\
 		__warn_flushing_systemwide_wq();			\
 	__flush_workqueue(_wq);						\
 })
@@ -933,7 +933,7 @@ static inline bool schedule_delayed_work_on(int cpu, struct delayed_work *dwork,
 	bool ret;
 
 	__unsafe {
-		ret = queue_delayed_work_on(cpu, __safec_wq_nonnull_system_percpu(),
+		ret = queue_delayed_work_on(cpu, __ksc_wq_nonnull_system_percpu(),
 					    dwork, delay);
 	}
 	return ret;
@@ -953,7 +953,7 @@ static inline bool schedule_delayed_work(struct delayed_work *dwork,
 	bool ret;
 
 	__unsafe {
-		ret = queue_delayed_work(__safec_wq_nonnull_system_percpu(),
+		ret = queue_delayed_work(__ksc_wq_nonnull_system_percpu(),
 					 dwork, delay);
 	}
 	return ret;

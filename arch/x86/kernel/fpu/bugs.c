@@ -14,7 +14,7 @@
 __unsafe static double __initdata x = 4195835.0;
 __unsafe static double __initdata y = 3145727.0;
 
-__unsafe static inline s32 __init __safec_fdiv_check(void)
+__unsafe static inline s32 __init __ksc_fdiv_check(void)
 {
 	s32 fdiv_bug;
 
@@ -33,7 +33,7 @@ __unsafe static inline s32 __init __safec_fdiv_check(void)
 	return fdiv_bug;
 }
 
-__unsafe static __always_inline void __safec_set_fdiv_bug(void)
+__unsafe static __always_inline void __ksc_set_fdiv_bug(void)
 {
 	set_cpu_bug(&boot_cpu_data, X86_BUG_FDIV);
 }
@@ -61,12 +61,12 @@ void __init fpu__init_check_bugs(void)
 	 *
 	 * Test for the divl bug: http://en.wikipedia.org/wiki/Fdiv_bug
 	 */
-	fdiv_bug = __safec_fdiv_check();
+	fdiv_bug = __ksc_fdiv_check();
 
 	kernel_fpu_end();
 
 	if (fdiv_bug) {
-		__safec_set_fdiv_bug();
+		__ksc_set_fdiv_bug();
 		pr_warn("Hmm, FPU with FDIV bug\n");
 	}
 }

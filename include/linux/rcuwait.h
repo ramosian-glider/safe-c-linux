@@ -47,19 +47,19 @@ __unsafe static inline void prepare_to_rcuwait(struct rcuwait *w)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_rcuwait_set_current_state(unsigned int state)
+__ksc_rcuwait_set_current_state(unsigned int state)
 {
 	set_current_state(state);
 }
 
 __unsafe static __always_inline bool
-__safec_rcuwait_signal_pending_state(unsigned int state)
+__ksc_rcuwait_signal_pending_state(unsigned int state)
 {
 	return signal_pending_state(state, current);
 }
 #else
-#define __safec_rcuwait_set_current_state(state) set_current_state(state)
-#define __safec_rcuwait_signal_pending_state(state) signal_pending_state(state, current)
+#define __ksc_rcuwait_set_current_state(state) set_current_state(state)
+#define __ksc_rcuwait_signal_pending_state(state) signal_pending_state(state, current)
 #endif
 
 extern void finish_rcuwait(struct rcuwait *w);
@@ -73,11 +73,11 @@ extern void finish_rcuwait(struct rcuwait *w);
 		 * Implicit barrier (A) pairs with (B) in		\
 		 * rcuwait_wake_up().					\
 		 */							\
-		__safec_rcuwait_set_current_state(state);		\
+		__ksc_rcuwait_set_current_state(state);		\
 		if (condition)						\
 			break;						\
 									\
-		if (__safec_rcuwait_signal_pending_state(state)) {	\
+		if (__ksc_rcuwait_signal_pending_state(state)) {	\
 			__ret = -EINTR;					\
 			break;						\
 		}							\

@@ -584,8 +584,8 @@ void __pci_bus_assign_resources(const struct pci_bus *bus,
 				struct list_head *__safec_nullable fail_head);
 bool pci_bus_clip_resource(struct pci_dev *dev, int idx);
 void pci_walk_bus_locked(struct pci_bus *top,
-			 int (*cb)(struct pci_dev *, void *),
-			 void *userdata);
+			 int (*cb)(struct pci_dev *, void *__safec_nullable),
+			 void *__safec_nullable userdata);
 
 const char *pci_resource_name(struct pci_dev *dev, unsigned int i);
 bool pci_resource_is_optional(const struct pci_dev *dev, int resno);

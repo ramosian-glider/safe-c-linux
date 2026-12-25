@@ -250,13 +250,13 @@ static __always_inline unsigned long _compound_head(const struct page *page)
 }
 
 __unsafe static __always_inline const struct page *
-__safec_compound_head_const(const struct page *page)
+__ksc_compound_head_const(const struct page *page)
 {
 	return __unsafe_forge_single(const struct page *, _compound_head(page));
 }
 
 __unsafe static __always_inline struct page *
-__safec_compound_head(const struct page *page)
+__ksc_compound_head(const struct page *page)
 {
 	return __unsafe_forge_single(struct page *, _compound_head(page));
 }
@@ -264,8 +264,8 @@ __safec_compound_head(const struct page *page)
 #define compound_head(page)						\
 	__builtin_choose_expr(						\
 		__same_type(const typeof(*(page)) *, typeof(*(page)) *), \
-		__safec_compound_head_const(page),			\
-		__safec_compound_head(page))
+		__ksc_compound_head_const(page),			\
+		__ksc_compound_head(page))
 
 static __always_inline void set_compound_head(struct page *tail,
 		const struct page *head, unsigned int order)
@@ -311,14 +311,14 @@ static __always_inline void clear_compound_head(struct page *page)
  * Return: The folio which contains this page.
  */
 __unsafe static __always_inline const struct folio *
-__safec_page_folio_const(const struct page *__safec_nullable p)
+__ksc_page_folio_const(const struct page *__safec_nullable p)
 {
 	return __unsafe_forge_single(const struct folio *,
 		_compound_head(__unsafe_forge_single(const struct page *, p)));
 }
 
 __unsafe static __always_inline struct folio *
-__safec_page_folio(const struct page *__safec_nullable p)
+__ksc_page_folio(const struct page *__safec_nullable p)
 {
 	return __unsafe_forge_single(struct folio *,
 		_compound_head(__unsafe_forge_single(const struct page *, p)));
@@ -327,8 +327,8 @@ __safec_page_folio(const struct page *__safec_nullable p)
 #define page_folio(p)							\
 	__builtin_choose_expr(						\
 		__same_type(const typeof(*(p)) *, typeof(*(p)) *),	\
-		__safec_page_folio_const(p),				\
-		__safec_page_folio(p))
+		__ksc_page_folio_const(p),				\
+		__ksc_page_folio(p))
 
 /**
  * folio_page - Return a page from a folio.
@@ -550,14 +550,14 @@ PF_NO_COMPOUND_mut(struct page *page, bool enforce)
 }
 
 __unsafe static __always_inline const struct page *
-__safec_pf_second_const(const struct page *page)
+__ksc_pf_second_const(const struct page *page)
 {
 	return __unsafe_forge_single(const struct page *,
 		(unsigned long)page + sizeof(struct page));
 }
 
 __unsafe static __always_inline struct page *
-__safec_pf_second(const struct page *page)
+__ksc_pf_second(const struct page *page)
 {
 	return __unsafe_forge_single(struct page *,
 		(unsigned long)page + sizeof(struct page));
@@ -569,7 +569,7 @@ PF_SECOND_const(const struct page *page, bool enforce)
 	const struct page *__p2;
 
 	VM_BUG_ON_PGFLAGS(!PageHead(page), page);
-	__p2 = __safec_pf_second_const(page);
+	__p2 = __ksc_pf_second_const(page);
 	return __pf_poisoned_check_const(__p2);
 }
 
@@ -579,7 +579,7 @@ PF_SECOND_mut(struct page *page, bool enforce)
 	struct page *__p2;
 
 	VM_BUG_ON_PGFLAGS(!PageHead(page), page);
-	__p2 = __safec_pf_second(page);
+	__p2 = __ksc_pf_second(page);
 	VM_BUG_ON_PGFLAGS(PagePoisoned(__p2), __p2);
 	return __p2;
 }

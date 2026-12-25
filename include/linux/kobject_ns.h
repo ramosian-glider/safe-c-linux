@@ -40,7 +40,7 @@ enum kobj_ns_type {
 struct kobj_ns_type_operations {
 	enum kobj_ns_type type;
 	bool (*current_may_mount)(void);
-	struct ns_common *(*grab_current_ns)(void);
+	struct ns_common *__safec_nullable (*grab_current_ns)(void);
 	const struct ns_common *(*netlink_ns)(struct sock *sk);
 	const struct ns_common *(*initial_ns)(void);
 	void (*drop_ns)(struct ns_common *);

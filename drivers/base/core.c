@@ -2035,7 +2035,7 @@ static void device_links_purge(struct device *dev)
 
 __unsafe static u32 fw_devlink_flags = FW_DEVLINK_FLAGS_RPM;
 #ifdef __SAFE_C__
-__unsafe static __always_inline int fw_devlink_setup_impl(char *arg)
+__unsafe static __always_inline int fw_devlink_setup_impl(char *__safec_nullable arg)
 {
 	const char *__null_terminated s;
 
@@ -2055,7 +2055,7 @@ __unsafe static __always_inline int fw_devlink_setup_impl(char *arg)
 	return 0;
 }
 #endif
-static int __init fw_devlink_setup(char *arg)
+static int __init fw_devlink_setup(char *__safec_nullable arg)
 {
 #ifdef __SAFE_C__
 	return fw_devlink_setup_impl(arg);
@@ -2080,8 +2080,10 @@ static int __init fw_devlink_setup(char *arg)
 early_param("fw_devlink", fw_devlink_setup);
 
 __unsafe static bool fw_devlink_strict;
-static int __init fw_devlink_strict_setup(char *arg)
+static int __init fw_devlink_strict_setup(char *__safec_nullable arg)
 {
+	if (!arg)
+		return -EINVAL;
 	__unsafe {
 		return kstrtobool(arg, &fw_devlink_strict);
 	}
@@ -2098,7 +2100,7 @@ __unsafe static int fw_devlink_sync_state = FW_DEVLINK_SYNC_STATE_TIMEOUT;
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int fw_devlink_sync_state_setup_impl(char *arg)
+__unsafe static __always_inline int fw_devlink_sync_state_setup_impl(char *__safec_nullable arg)
 {
 	const char *__null_terminated s;
 
@@ -2116,7 +2118,7 @@ __unsafe static __always_inline int fw_devlink_sync_state_setup_impl(char *arg)
 	return -EINVAL;
 }
 #endif
-static int __init fw_devlink_sync_state_setup(char *arg)
+static int __init fw_devlink_sync_state_setup(char *__safec_nullable arg)
 {
 #ifdef __SAFE_C__
 	return fw_devlink_sync_state_setup_impl(arg);

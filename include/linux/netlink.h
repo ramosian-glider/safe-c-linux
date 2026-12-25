@@ -34,12 +34,12 @@ struct netlink_skb_parms {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct netlink_skb_parms *
-__safec_netlink_cb(const struct sk_buff *skb)
+__ksc_netlink_cb(const struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct netlink_skb_parms *,
 				     (void *)skb->cb);
 }
-#define NETLINK_CB(skb)		(*__safec_netlink_cb(skb))
+#define NETLINK_CB(skb)		(*__ksc_netlink_cb(skb))
 #else
 #define NETLINK_CB(skb)		(*(struct netlink_skb_parms*)&((skb)->cb))
 #endif
@@ -121,14 +121,14 @@ struct netlink_ext_ack {
  */
 #ifdef __SAFE_C__
 __unsafe static inline const char *__single __null_terminated
-__safec_extack_fmt_msg(const char *__bidi_indexable buf)
+__ksc_extack_fmt_msg(const char *__bidi_indexable buf)
 {
 	return __unsafe_forge_null_terminated(const char *, buf);
 }
 
 #define __nl_set_extack_fmt_msg(__extack) do {				       \
 	const char *__single __null_terminated __safec_msg =		       \
-		__safec_extack_fmt_msg((__extack)->_msg_buf);		       \
+		__ksc_extack_fmt_msg((__extack)->_msg_buf);		       \
 	do_trace_netlink_extack(__safec_msg);				       \
 	__unsafe { (__extack)->_msg = __safec_msg; }			       \
 } while (0)

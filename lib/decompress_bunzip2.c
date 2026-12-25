@@ -122,7 +122,7 @@ __unsafe static void INIT _bunzip_error(void (*error)(char *x), const char *msg)
 	_bunzip_error_impl(error, msg);
 }
 
-__unsafe static inline long __safec_bunzip_fill(struct bunzip_data *bd)
+__unsafe static inline long __ksc_bunzip_fill(struct bunzip_data *bd)
 {
 	return bd->fill(__unsafe_forge_single(void *, bd->inbuf),
 			BZIP2_IOBUF_SIZE);
@@ -143,7 +143,7 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 		if (bd->inbufPos == bd->inbufCount) {
 			if (bd->io_error)
 				return 0;
-			bd->inbufCount = __safec_bunzip_fill(bd);
+			bd->inbufCount = __ksc_bunzip_fill(bd);
 			if (bd->inbufCount <= 0) {
 				bd->io_error = RETVAL_UNEXPECTED_INPUT_EOF;
 				return 0;
@@ -179,7 +179,7 @@ static unsigned int INIT get_bits(struct bunzip_data *bd, char bits_wanted)
 
 #ifdef __SAFE_C__
 __unsafe static inline int
-__safec_bunzip_dbuf_fill(struct bunzip_data *bd, int dbufCount, int t, unsigned char uc)
+__ksc_bunzip_dbuf_fill(struct bunzip_data *bd, int dbufCount, int t, unsigned char uc)
 {
 	while (t--)
 		bd->dbuf[dbufCount++] = uc;
@@ -187,13 +187,13 @@ __safec_bunzip_dbuf_fill(struct bunzip_data *bd, int dbufCount, int t, unsigned 
 }
 
 __unsafe static inline void
-__safec_bunzip_dbuf_set(struct bunzip_data *bd, int idx, unsigned int val)
+__ksc_bunzip_dbuf_set(struct bunzip_data *bd, int idx, unsigned int val)
 {
 	bd->dbuf[idx] = val;
 }
 
 __unsafe static inline int
-__safec_bunzip_bwt_finish(struct bunzip_data *bd, int dbufCount, unsigned int origPtr)
+__ksc_bunzip_bwt_finish(struct bunzip_data *bd, int dbufCount, unsigned int origPtr)
 {
 	unsigned int *__unsafe_indexable dbuf = bd->dbuf;
 	int *byteCount = bd->byteCount;
@@ -547,7 +547,7 @@ got_huff_bits:
 			uc = bd->symToByte[bd->mtfSymbol[0]];
 			bd->byteCount[uc] += t;
 #ifdef __SAFE_C__
-			dbufCount = __safec_bunzip_dbuf_fill(bd, dbufCount, t, uc);
+			dbufCount = __ksc_bunzip_dbuf_fill(bd, dbufCount, t, uc);
 #else
 			while (t--)
 				bd->dbuf[dbufCount++] = uc;
@@ -582,7 +582,7 @@ got_huff_bits:
 		/* We have our literal byte.  Save it into dbuf. */
 		bd->byteCount[uc]++;
 #ifdef __SAFE_C__
-		__safec_bunzip_dbuf_set(bd, dbufCount++, (unsigned int)uc);
+		__ksc_bunzip_dbuf_set(bd, dbufCount++, (unsigned int)uc);
 #else
 		bd->dbuf[dbufCount++] = (unsigned int)uc;
 #endif
@@ -595,7 +595,7 @@ got_huff_bits:
 	   http://dogma.net/markn/articles/bwt/bwt.htm
 	 */
 #ifdef __SAFE_C__
-	return __safec_bunzip_bwt_finish(bd, dbufCount, origPtr);
+	return __ksc_bunzip_bwt_finish(bd, dbufCount, origPtr);
 #else
 	dbuf = bd->dbuf;
 	byteCount = bd->byteCount;
@@ -759,26 +759,26 @@ static long INIT nofill(void *buf, unsigned long len)
 /* Allocate the structure, read file header.  If in_fd ==-1, inbuf must contain
    a complete bunzip file (len bytes long).  If in_fd!=-1, inbuf and len are
    ignored, and data is read from file handle into temporary buffer. */
-__unsafe static inline void __safec_bunzip_zero_bd(struct bunzip_data *bd)
+__unsafe static inline void __ksc_bunzip_zero_bd(struct bunzip_data *bd)
 {
 	memset(bd, 0, sizeof(*bd));
 }
 
 __unsafe static inline unsigned char *_Unchecked __unsafe_indexable __safec_nullable
-__safec_bunzip_inbuf(void *inbuf)
+__ksc_bunzip_inbuf(void *inbuf)
 {
 	return (unsigned char *_Unchecked __unsafe_indexable)inbuf;
 }
 
 #ifdef __SAFE_C__
 __unsafe static inline unsigned int *_Unchecked __unsafe_indexable __safec_nullable
-__safec_bunzip_alloc_dbuf(struct bunzip_data *bd, unsigned long sz)
+__ksc_bunzip_alloc_dbuf(struct bunzip_data *bd, unsigned long sz)
 {
 	return (unsigned int *_Unchecked __unsafe_indexable)large_malloc(sz);
 }
 
 __unsafe static inline struct bunzip_data *__single __safec_nullable _Owned
-__safec_bunzip_alloc_bd(void)
+__ksc_bunzip_alloc_bd(void)
 {
 #ifndef PREBOOT
 	return (struct bunzip_data *__single __safec_nullable _Owned)
@@ -798,9 +798,9 @@ static int INIT start_bunzip(struct bunzip_data *bd, void *inbuf, long len,
 		(((unsigned int)'B') << 24)+(((unsigned int)'Z') << 16)
 		+(((unsigned int)'h') << 8)+(unsigned int)'0';
 
-	__safec_bunzip_zero_bd(bd);
+	__ksc_bunzip_zero_bd(bd);
 	/* Setup input buffer */
-	bd->inbuf = __safec_bunzip_inbuf(inbuf);
+	bd->inbuf = __ksc_bunzip_inbuf(inbuf);
 	bd->inbufCount = len;
 	if (fill != NULL)
 		bd->fill = fill;
@@ -828,7 +828,7 @@ static int INIT start_bunzip(struct bunzip_data *bd, void *inbuf, long len,
 	{
 		unsigned int *_Unchecked __unsafe_indexable __safec_nullable dbuf;
 
-		dbuf = __safec_bunzip_alloc_dbuf(bd, bd->dbufSize * sizeof(int));
+		dbuf = __ksc_bunzip_alloc_dbuf(bd, bd->dbufSize * sizeof(int));
 		if (!dbuf)
 			return RETVAL_OUT_OF_MEMORY;
 		bd->dbuf = dbuf;
@@ -842,13 +842,13 @@ static int INIT start_bunzip(struct bunzip_data *bd, void *inbuf, long len,
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline unsigned char *__safec_advance_outbuf(unsigned char *outbuf, int n)
+__unsafe static inline unsigned char *__ksc_advance_outbuf(unsigned char *outbuf, int n)
 {
 	return __unsafe_forge_single(unsigned char *,
 		((unsigned char *__unsafe_indexable)outbuf) + n);
 }
 
-__unsafe static inline void __safec_bunzip_free_dbuf(struct bunzip_data *bd)
+__unsafe static inline void __ksc_bunzip_free_dbuf(struct bunzip_data *bd)
 {
 	if (bd->dbuf)
 		large_free(__unsafe_forge_single(void *, bd->dbuf));
@@ -856,13 +856,13 @@ __unsafe static inline void __safec_bunzip_free_dbuf(struct bunzip_data *bd)
 #endif
 
 __unsafe static inline void
-__safec_bunzip_free_bd(struct bunzip_data *__single __safec_nullable _Owned bd)
+__ksc_bunzip_free_bd(struct bunzip_data *__single __safec_nullable _Owned bd)
 {
 	free(bd);
 }
 
 __unsafe static inline void
-__safec_bunzip_free_buf(unsigned char *__safec_nullable _Owned p)
+__ksc_bunzip_free_buf(unsigned char *__safec_nullable _Owned p)
 {
 	if (p)
 		free(p);
@@ -885,7 +885,7 @@ static int INIT __bunzip2_run(struct bunzip_data *bd, void *inbuf, long len,
 				break;
 			if (!flush)
 #ifdef __SAFE_C__
-				outbuf = __safec_advance_outbuf(outbuf, i);
+				outbuf = __ksc_advance_outbuf(outbuf, i);
 #else
 				outbuf += i;
 #endif
@@ -906,7 +906,7 @@ static int INIT __bunzip2_run(struct bunzip_data *bd, void *inbuf, long len,
 		_bunzip_error(error, "Compressed file ends unexpectedly");
 	}
 #ifdef __SAFE_C__
-	__safec_bunzip_free_dbuf(bd);
+	__ksc_bunzip_free_dbuf(bd);
 #else
 	if (bd->dbuf)
 		large_free(bd->dbuf);
@@ -966,7 +966,7 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 		}
 	}
 #ifdef __SAFE_C__
-	bd = __safec_bunzip_alloc_bd();
+	bd = __ksc_bunzip_alloc_bd();
 #else
 	bd = malloc(sizeof(struct bunzip_data));
 #endif
@@ -979,11 +979,11 @@ STATIC int INIT bunzip2(unsigned char *buf, long len,
 	else if (outbuf)
 		i = __bunzip2_in(bd, buf, alloc_inbuf, len, fill, flush, outbuf, pos, error);
 #ifdef __SAFE_C__
-	__safec_bunzip_free_bd(bd);
+	__ksc_bunzip_free_bd(bd);
 exit_1:
-	__safec_bunzip_free_buf(alloc_inbuf);
+	__ksc_bunzip_free_buf(alloc_inbuf);
 exit_0:
-	__safec_bunzip_free_buf(alloc_outbuf);
+	__ksc_bunzip_free_buf(alloc_outbuf);
 #else
 	free(bd);
 exit_1:

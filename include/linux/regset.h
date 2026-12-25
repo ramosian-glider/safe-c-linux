@@ -176,7 +176,7 @@ struct _View membuf {
 
 #ifdef __SAFE_C__
 static inline void *__sized_by(left - n)
-__safec_membuf_advance(void *__sized_by(left) p, size_t left, size_t n)
+__ksc_membuf_advance(void *__sized_by(left) p, size_t left, size_t n)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(void *,
@@ -192,7 +192,7 @@ static inline int membuf_zero(struct membuf *s, size_t size)
 			size = s->left;
 		memset(s->p, 0, size);
 #ifdef __SAFE_C__
-		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, size),
+		_Set(s->p, s->left, __ksc_membuf_advance(s->p, s->left, size),
 		     s->left - size);
 #else
 		s->p += size;
@@ -209,7 +209,7 @@ static inline int membuf_write(struct membuf *s, const void *__safec_sized_by(si
 
 		memcpy(s->p, v, chunk);
 #ifdef __SAFE_C__
-		_Set(s->p, s->left, __safec_membuf_advance(s->p, s->left, chunk),
+		_Set(s->p, s->left, __ksc_membuf_advance(s->p, s->left, chunk),
 		     s->left - chunk);
 #else
 		s->p += chunk;
@@ -227,7 +227,7 @@ static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
 		offs = left;
 #ifdef __SAFE_C__
 	return (struct membuf) {
-		.p = __safec_membuf_advance(s->p, left, offs),
+		.p = __ksc_membuf_advance(s->p, left, offs),
 		.left = left - offs,
 	};
 #else
@@ -253,7 +253,7 @@ static inline struct membuf membuf_at(const struct membuf *s, size_t offs)
 			__unsafe { *(typeof(__v + 0) *)__s->p = __v; } \
 		}					\
 		_Set(__s->p, __s->left,			\
-		     __safec_membuf_advance(__s->p, __s->left, __size), \
+		     __ksc_membuf_advance(__s->p, __s->left, __size), \
 		     __s->left - __size);		\
 	}						\
 	__s->left;})

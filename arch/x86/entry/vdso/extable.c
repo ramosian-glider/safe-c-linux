@@ -11,7 +11,7 @@ struct vdso_exception_table_entry {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_vdso_extable_lookup(unsigned long ip, unsigned long *fixup_ip)
+__ksc_vdso_extable_lookup(unsigned long ip, unsigned long *fixup_ip)
 {
 	const struct vdso_image *image = current->mm->context.vdso_image;
 	const struct vdso_exception_table_entry *extable;
@@ -52,7 +52,7 @@ bool fixup_vdso_exception(struct pt_regs *regs, int trapnr,
 	if (trapnr == X86_TRAP_DB || trapnr == X86_TRAP_BP)
 		return false;
 
-	if (!__safec_vdso_extable_lookup(regs->ip, &fixup_ip))
+	if (!__ksc_vdso_extable_lookup(regs->ip, &fixup_ip))
 		return false;
 
 	regs->ip = fixup_ip;

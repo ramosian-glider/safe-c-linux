@@ -243,12 +243,12 @@ static inline int device_init_wakeup(struct device *dev, bool enable)
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline void *__safec_device_to_void(struct device *dev)
+__unsafe static inline void *__ksc_device_to_void(struct device *dev)
 {
 	return dev;
 }
 
-__unsafe static inline struct device *__safec_void_to_device(void *data)
+__unsafe static inline struct device *__ksc_void_to_device(void *data)
 {
 	return data;
 }
@@ -257,7 +257,7 @@ __unsafe static inline struct device *__safec_void_to_device(void *data)
 static void device_disable_wakeup(void *dev)
 {
 #ifdef __SAFE_C__
-	device_init_wakeup(__safec_void_to_device(dev), false);
+	device_init_wakeup(__ksc_void_to_device(dev), false);
 #else
 	device_init_wakeup(dev, false);
 #endif
@@ -274,7 +274,7 @@ static inline int devm_device_init_wakeup(struct device *dev)
 	device_init_wakeup(dev, true);
 #ifdef __SAFE_C__
 	return devm_add_action_or_reset(dev, device_disable_wakeup,
-					__safec_device_to_void(dev));
+					__ksc_device_to_void(dev));
 #else
 	return devm_add_action_or_reset(dev, device_disable_wakeup, dev);
 #endif

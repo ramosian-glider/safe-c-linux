@@ -426,7 +426,7 @@ static void __folio_batch_add_and_move(struct folio_batch __percpu *fbatch,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_folio_batch_add_and_move(struct folio *folio,
+__ksc_folio_batch_add_and_move(struct folio *folio,
 				 size_t fbatch_off,
 				 unsigned long move_fn_raw, bool disable_irq)
 {
@@ -438,7 +438,7 @@ __safec_folio_batch_add_and_move(struct folio *folio,
 				   disable_irq);
 }
 #define folio_batch_add_and_move(folio, op)		\
-	__safec_folio_batch_add_and_move(		\
+	__ksc_folio_batch_add_and_move(		\
 		folio,					\
 		offsetof(struct cpu_fbatches, op),	\
 		(unsigned long)op,			\

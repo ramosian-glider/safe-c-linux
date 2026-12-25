@@ -76,11 +76,11 @@ static inline void copy_user_page(void *to, void *from, unsigned long vaddr,
 
 #ifndef __va
 #ifdef __SAFE_C__
-__unsafe static __always_inline void *__safec_va(unsigned long x)
+__unsafe static __always_inline void *__ksc_va(unsigned long x)
 {
 	return __unsafe_forge_single(void *, x + PAGE_OFFSET);
 }
-#define __va(x)			__safec_va((unsigned long)(x))
+#define __va(x)			__ksc_va((unsigned long)(x))
 #else
 #define __va(x)			((void *)((unsigned long)(x)+PAGE_OFFSET))
 #endif

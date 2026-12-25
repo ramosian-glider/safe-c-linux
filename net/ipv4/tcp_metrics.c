@@ -1031,7 +1031,7 @@ static struct genl_family tcp_metrics_nl_family __ro_after_init = {
 };
 
 static unsigned int tcpmhash_entries __initdata;
-static int __init set_tcpmhash_entries(char *str)
+static int __init set_tcpmhash_entries(char *__safec_nullable str)
 {
 	ssize_t ret;
 

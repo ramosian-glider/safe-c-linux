@@ -19,68 +19,68 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct perf_buffer *
-__safec_handle_rb(const struct perf_output_handle *handle)
+__ksc_handle_rb(const struct perf_output_handle *handle)
 {
 	return handle->rb;
 }
 
 __unsafe static __always_inline struct perf_event *__safec_nullable
-__safec_handle_event(const struct perf_output_handle *handle)
+__ksc_handle_event(const struct perf_output_handle *handle)
 {
 	return handle->event;
 }
 
 __unsafe static __always_inline struct perf_buffer *__safec_nullable
-__safec_event_rb(const struct perf_event *event)
+__ksc_event_rb(const struct perf_event *event)
 {
 	return rcu_dereference(event->rb);
 }
 
 static __always_inline unsigned long
-__safec_rb_user_data_tail(const struct perf_buffer *rb)
+__ksc_rb_user_data_tail(const struct perf_buffer *rb)
 {
 	__unsafe { return READ_ONCE(rb->user_page->data_tail); }
 }
 
 static __always_inline unsigned long
-__safec_rb_user_aux_tail(const struct perf_buffer *rb)
+__ksc_rb_user_aux_tail(const struct perf_buffer *rb)
 {
 	__unsafe { return READ_ONCE(rb->user_page->aux_tail); }
 }
 
 __unsafe static __always_inline void
-__safec_rb_set_data_head(const struct perf_buffer *rb, unsigned long head)
+__ksc_rb_set_data_head(const struct perf_buffer *rb, unsigned long head)
 {
 	WRITE_ONCE(rb->user_page->data_head, head);
 }
 
 __unsafe static __always_inline void
-__safec_rb_set_aux_head(const struct perf_buffer *rb, unsigned long head)
+__ksc_rb_set_aux_head(const struct perf_buffer *rb, unsigned long head)
 {
 	WRITE_ONCE(rb->user_page->aux_head, head);
 }
 
 static __always_inline void *__safec_nullable
-__safec_rb_aux_priv(const struct perf_buffer *rb)
+__ksc_rb_aux_priv(const struct perf_buffer *rb)
 {
 	__unsafe { return rb->aux_priv; }
 }
 
 __unsafe static __always_inline void
-__safec_perf_wakeup_kill(struct perf_event *event)
+__ksc_perf_wakeup_kill(struct perf_event *event)
 {
 	if (*perf_event_fasync(event) && !event->pending_kill)
 		event->pending_kill = POLL_IN;
 }
 
 __unsafe static __always_inline struct perf_event *
-__safec_event_parent(struct perf_event *event)
+__ksc_event_parent(struct perf_event *event)
 {
 	return event->parent ? event->parent : event;
 }
 
 __unsafe static __always_inline void
-__safec_perf_aux_output_end_finish(struct perf_output_handle *handle)
+__ksc_perf_aux_output_end_finish(struct perf_output_handle *handle)
 {
 	struct perf_buffer *rb = handle->rb;
 
@@ -92,18 +92,18 @@ __safec_perf_aux_output_end_finish(struct perf_output_handle *handle)
 }
 
 __unsafe static __always_inline void
-__safec_kfree_rb(struct perf_buffer *rb)
+__ksc_kfree_rb(struct perf_buffer *rb)
 {
 	kfree(rb);
 }
 
-__unsafe static __always_inline void __safec_rb_preempt_enable(void)
+__unsafe static __always_inline void __ksc_rb_preempt_enable(void)
 {
 	preempt_enable();
 }
 
 __unsafe static __always_inline void
-__safec_handle_init(struct perf_output_handle *handle,
+__ksc_handle_init(struct perf_output_handle *handle,
 		    const struct perf_buffer *rb,
 		    const struct perf_event *event)
 {
@@ -112,7 +112,7 @@ __safec_handle_init(struct perf_output_handle *handle,
 }
 
 static __always_inline void
-__safec_rb_free_aux_priv(struct perf_buffer *rb)
+__ksc_rb_free_aux_priv(struct perf_buffer *rb)
 {
 	__unsafe {
 		if (rb->free_aux)
@@ -121,7 +121,7 @@ __safec_rb_free_aux_priv(struct perf_buffer *rb)
 }
 
 __unsafe static __always_inline void
-__safec_handle_set_addr_page(struct perf_output_handle *handle,
+__ksc_handle_set_addr_page(struct perf_output_handle *handle,
 			     const struct perf_buffer *rb,
 			     unsigned long offset)
 {
@@ -130,20 +130,20 @@ __safec_handle_set_addr_page(struct perf_output_handle *handle,
 }
 
 __unsafe static __always_inline bool
-__safec_is_write_backward(const struct perf_event *event)
+__ksc_is_write_backward(const struct perf_event *event)
 {
 	return is_write_backward(event);
 }
 
 __unsafe static __always_inline void
-__safec_rb_init_user(struct perf_buffer *rb)
+__ksc_rb_init_user(struct perf_buffer *rb)
 {
 	mutex_init(&rb->aux_mutex);
 	rb->mmap_user = get_current_user();
 }
 
 __unsafe static __always_inline void *
-__safec_rb_aux_page_addr(const struct perf_buffer *rb, unsigned long from)
+__ksc_rb_aux_page_addr(const struct perf_buffer *rb, unsigned long from)
 {
 	perf_page_ptr_t *__unsafe_indexable pages =
 		(perf_page_ptr_t *__unsafe_indexable)rb->aux_pages;
@@ -154,19 +154,19 @@ __safec_rb_aux_page_addr(const struct perf_buffer *rb, unsigned long from)
 }
 
 __unsafe static __always_inline struct page *
-__safec_rb_user_page(const struct perf_buffer *rb)
+__ksc_rb_user_page(const struct perf_buffer *rb)
 {
 	return virt_to_page(rb->user_page);
 }
 
 __unsafe static __always_inline struct page *
-__safec_rb_data_page(const struct perf_buffer *rb, unsigned long idx)
+__ksc_rb_data_page(const struct perf_buffer *rb, unsigned long idx)
 {
 	return virt_to_page(rb->data_pages[idx]);
 }
 
 __unsafe static __always_inline struct page *__safec_nullable
-__safec_rb_aux_page_nospec(const struct perf_buffer *rb, unsigned long pgoff)
+__ksc_rb_aux_page_nospec(const struct perf_buffer *rb, unsigned long pgoff)
 {
 	int aux_pgoff = array_index_nospec(pgoff - rb->aux_pgoff, rb->aux_nr_pages);
 	perf_page_ptr_t *__unsafe_indexable pages;
@@ -178,13 +178,13 @@ __safec_rb_aux_page_nospec(const struct perf_buffer *rb, unsigned long pgoff)
 }
 
 __unsafe static __always_inline void
-__safec_rb_free_user_page(struct perf_buffer *rb)
+__ksc_rb_free_user_page(struct perf_buffer *rb)
 {
 	__free_page(virt_to_page(rb->user_page));
 }
 
 __unsafe static __always_inline void
-__safec_rb_free_data_page(struct perf_buffer *rb, int i)
+__ksc_rb_free_data_page(struct perf_buffer *rb, int i)
 {
 	__free_page(virt_to_page(rb->data_pages[i]));
 }
@@ -193,9 +193,9 @@ __safec_rb_free_data_page(struct perf_buffer *rb, int i)
 static void perf_output_wakeup(struct perf_output_handle *handle)
 {
 #ifdef __SAFE_C__
-	struct perf_event *__safec_nullable event = __safec_handle_event(handle);
+	struct perf_event *__safec_nullable event = __ksc_handle_event(handle);
 
-	atomic_set(&__safec_handle_rb(handle)->poll, EPOLLIN | EPOLLRDNORM);
+	atomic_set(&__ksc_handle_rb(handle)->poll, EPOLLIN | EPOLLRDNORM);
 #else
 	struct perf_event *event = handle->event;
 
@@ -208,7 +208,7 @@ static void perf_output_wakeup(struct perf_output_handle *handle)
 	event->pending_wakeup = 1;
 
 #ifdef __SAFE_C__
-	__safec_perf_wakeup_kill(event);
+	__ksc_perf_wakeup_kill(event);
 #else
 	if (*perf_event_fasync(event) && !event->pending_kill)
 		event->pending_kill = POLL_IN;
@@ -228,7 +228,7 @@ static void perf_output_wakeup(struct perf_output_handle *handle)
 static void perf_output_get_handle(struct perf_output_handle *handle)
 {
 #ifdef __SAFE_C__
-	struct perf_buffer *rb = __safec_handle_rb(handle);
+	struct perf_buffer *rb = __ksc_handle_rb(handle);
 #else
 	struct perf_buffer *rb = handle->rb;
 #endif
@@ -246,7 +246,7 @@ static void perf_output_get_handle(struct perf_output_handle *handle)
 static void perf_output_put_handle(struct perf_output_handle *handle)
 {
 #ifdef __SAFE_C__
-	struct perf_buffer *rb = __safec_handle_rb(handle);
+	struct perf_buffer *rb = __ksc_handle_rb(handle);
 #else
 	struct perf_buffer *rb = handle->rb;
 #endif
@@ -308,7 +308,7 @@ again:
 	 */
 	smp_wmb(); /* B, matches C */
 #ifdef __SAFE_C__
-	__safec_rb_set_data_head(rb, head);
+	__ksc_rb_set_data_head(rb, head);
 #else
 	WRITE_ONCE(rb->user_page->data_head, head);
 #endif
@@ -336,7 +336,7 @@ again:
 
 out:
 #ifdef __SAFE_C__
-	__safec_rb_preempt_enable();
+	__ksc_rb_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -373,14 +373,14 @@ __perf_output_begin(struct perf_output_handle *handle,
 	 * For inherited events we send all the output towards the parent.
 	 */
 #ifdef __SAFE_C__
-	event = __safec_event_parent(event);
+	event = __ksc_event_parent(event);
 #else
 	if (event->parent)
 		event = event->parent;
 #endif
 
 #ifdef __SAFE_C__
-	rb = __safec_event_rb(event);
+	rb = __ksc_event_rb(event);
 #else
 	rb = rcu_dereference(event->rb);
 #endif
@@ -396,7 +396,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 	}
 
 #ifdef __SAFE_C__
-	__safec_handle_init(handle, rb, event);
+	__ksc_handle_init(handle, rb, event);
 #else
 	handle->rb    = rb;
 	handle->event = event;
@@ -416,7 +416,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 	do {
 		head = offset;
 #ifdef __SAFE_C__
-		tail = __safec_rb_user_data_tail(rb);
+		tail = __ksc_rb_user_data_tail(rb);
 #else
 		__unsafe { tail = READ_ONCE(rb->user_page->data_tail); }
 #endif
@@ -463,7 +463,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 	handle->page = (offset >> page_shift) & (rb->nr_pages - 1);
 	offset &= (1UL << page_shift) - 1;
 #ifdef __SAFE_C__
-	__safec_handle_set_addr_page(handle, rb, offset);
+	__ksc_handle_set_addr_page(handle, rb, offset);
 #else
 	handle->addr = rb->data_pages[handle->page] + offset;
 #endif
@@ -514,7 +514,7 @@ int perf_output_begin(struct perf_output_handle *handle,
 
 #ifdef __SAFE_C__
 	return __perf_output_begin(handle, data, event, size,
-				   unlikely(__safec_is_write_backward(event)));
+				   unlikely(__ksc_is_write_backward(event)));
 #else
 	return __perf_output_begin(handle, data, event, size,
 				   unlikely(is_write_backward(event)));
@@ -568,7 +568,7 @@ ring_buffer_init(struct perf_buffer *rb, long watermark, int flags)
 		rb->paused = 1;
 
 #ifdef __SAFE_C__
-	__safec_rb_init_user(rb);
+	__ksc_rb_init_user(rb);
 #else
 	mutex_init(&rb->aux_mutex);
 	rb->mmap_user = get_current_user();
@@ -612,7 +612,7 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	unsigned int nest;
 
 #ifdef __SAFE_C__
-	output_event = __safec_event_parent(event);
+	output_event = __ksc_event_parent(event);
 #else
 	if (output_event->parent)
 		output_event = output_event->parent;
@@ -657,7 +657,7 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	aux_head = rb->aux_head;
 
 #ifdef __SAFE_C__
-	__safec_handle_init(handle, rb, event);
+	__ksc_handle_init(handle, rb, event);
 #else
 	handle->rb = rb;
 	handle->event = event;
@@ -673,7 +673,7 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	 */
 	if (!rb->aux_overwrite) {
 #ifdef __SAFE_C__
-		aux_tail = __safec_rb_user_aux_tail(rb);
+		aux_tail = __ksc_rb_user_aux_tail(rb);
 #else
 		aux_tail = READ_ONCE(rb->user_page->aux_tail);
 #endif
@@ -688,7 +688,7 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 		 */
 		if (!handle->size) { /* A, matches D */
 #ifdef __SAFE_C__
-			struct perf_event *ev = __safec_handle_event(handle);
+			struct perf_event *ev = __ksc_handle_event(handle);
 
 			if (ev)
 				perf_event_disable_inatomic(ev);
@@ -705,7 +705,7 @@ void *perf_aux_output_begin(struct perf_output_handle *handle,
 	}
 
 #ifdef __SAFE_C__
-	return __safec_rb_aux_priv(__safec_handle_rb(handle));
+	return __ksc_rb_aux_priv(__ksc_handle_rb(handle));
 #else
 	return handle->rb->aux_priv;
 #endif
@@ -749,7 +749,7 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 {
 	bool wakeup = !!(handle->aux_flags & PERF_AUX_FLAG_TRUNCATED);
 #ifdef __SAFE_C__
-	struct perf_buffer *rb = __safec_handle_rb(handle);
+	struct perf_buffer *rb = __ksc_handle_rb(handle);
 #else
 	struct perf_buffer *rb = handle->rb;
 #endif
@@ -787,7 +787,7 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	    (handle->aux_flags & ~(u64)(PERF_AUX_FLAG_PMU_FORMAT_TYPE_MASK |
 					PERF_AUX_FLAG_OVERWRITE))) {
 #ifdef __SAFE_C__
-		struct perf_event *__safec_nullable ev = __safec_handle_event(handle);
+		struct perf_event *__safec_nullable ev = __ksc_handle_event(handle);
 
 		if (ev)
 			perf_event_aux_event(ev, aux_head, size,
@@ -802,8 +802,8 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	}
 
 #ifdef __SAFE_C__
-	rb = __safec_handle_rb(handle);
-	__safec_rb_set_aux_head(rb, rb->aux_head);
+	rb = __ksc_handle_rb(handle);
+	__ksc_rb_set_aux_head(rb, rb->aux_head);
 #else
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
 #endif
@@ -813,7 +813,7 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	if (wakeup) {
 		if (handle->aux_flags & PERF_AUX_FLAG_TRUNCATED) {
 #ifdef __SAFE_C__
-			struct perf_event *__safec_nullable ev = __safec_handle_event(handle);
+			struct perf_event *__safec_nullable ev = __ksc_handle_event(handle);
 
 			if (ev)
 				perf_event_disable_inatomic(ev);
@@ -828,7 +828,7 @@ void perf_aux_output_end(struct perf_output_handle *handle, unsigned long size)
 	}
 
 #ifdef __SAFE_C__
-	__safec_perf_aux_output_end_finish(handle);
+	__ksc_perf_aux_output_end_finish(handle);
 #else
 	handle->event = NULL;
 
@@ -847,7 +847,7 @@ EXPORT_SYMBOL_GPL(perf_aux_output_end);
 int perf_aux_output_skip(struct perf_output_handle *handle, unsigned long size)
 {
 #ifdef __SAFE_C__
-	struct perf_buffer *rb = __safec_handle_rb(handle);
+	struct perf_buffer *rb = __ksc_handle_rb(handle);
 #else
 	struct perf_buffer *rb = handle->rb;
 #endif
@@ -858,14 +858,14 @@ int perf_aux_output_skip(struct perf_output_handle *handle, unsigned long size)
 	rb->aux_head += size;
 
 #ifdef __SAFE_C__
-	__safec_rb_set_aux_head(rb, rb->aux_head);
+	__ksc_rb_set_aux_head(rb, rb->aux_head);
 #else
 	WRITE_ONCE(rb->user_page->aux_head, rb->aux_head);
 #endif
 	if (rb_need_aux_wakeup(rb)) {
 		perf_output_wakeup(handle);
 #ifdef __SAFE_C__
-		rb = __safec_handle_rb(handle);
+		rb = __ksc_handle_rb(handle);
 #endif
 		handle->wakeup = rb->aux_wakeup + rb->aux_watermark;
 	}
@@ -881,10 +881,10 @@ void *__safec_nullable perf_get_aux(struct perf_output_handle *handle)
 {
 	/* this is only valid between perf_aux_output_begin and *_end */
 #ifdef __SAFE_C__
-	if (!__safec_handle_event(handle))
+	if (!__ksc_handle_event(handle))
 		return NULL;
 
-	return __safec_rb_aux_priv(__safec_handle_rb(handle));
+	return __ksc_rb_aux_priv(__ksc_handle_rb(handle));
 #else
 	if (!handle->event)
 		return NULL;
@@ -902,7 +902,7 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 			  unsigned long from, unsigned long to)
 {
 #ifdef __SAFE_C__
-	struct perf_buffer *rb = __safec_handle_rb(aux_handle);
+	struct perf_buffer *rb = __ksc_handle_rb(aux_handle);
 #else
 	struct perf_buffer *rb = aux_handle->rb;
 #endif
@@ -920,7 +920,7 @@ long perf_output_copy_aux(struct perf_output_handle *aux_handle,
 			break;
 
 #ifdef __SAFE_C__
-		addr = __safec_rb_aux_page_addr(rb, from);
+		addr = __ksc_rb_aux_page_addr(rb, from);
 #else
 		addr = rb->aux_pages[from >> PAGE_SHIFT];
 		addr += offset_in_page(from);
@@ -999,7 +999,7 @@ static void __rb_free_aux(struct perf_buffer *rb)
 
 	if (rb->aux_priv) {
 #ifdef __SAFE_C__
-		__safec_rb_free_aux_priv(rb);
+		__ksc_rb_free_aux_priv(rb);
 #else
 		if (rb->free_aux)
 			rb->free_aux(rb->aux_priv);
@@ -1054,7 +1054,7 @@ static void __rb_free_aux(struct perf_buffer *rb)
 
 	if (rb->aux_priv) {
 #ifdef __SAFE_C__
-		__safec_rb_free_aux_priv(rb);
+		__ksc_rb_free_aux_priv(rb);
 #else
 		if (rb->free_aux)
 			rb->free_aux(rb->aux_priv);
@@ -1247,9 +1247,9 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 
 	if (pgoff == 0)
 #ifdef __SAFE_C__
-		return __safec_rb_user_page(rb);
+		return __ksc_rb_user_page(rb);
 
-	return __safec_rb_data_page(rb, pgoff - 1);
+	return __ksc_rb_data_page(rb, pgoff - 1);
 #else
 		return virt_to_page(rb->user_page);
 
@@ -1340,10 +1340,10 @@ void rb_free(struct perf_buffer *rb)
 	int i;
 
 #ifdef __SAFE_C__
-	__safec_rb_free_user_page(rb);
+	__ksc_rb_free_user_page(rb);
 	for (i = 0; i < rb->nr_pages; i++)
-		__safec_rb_free_data_page(rb, i);
-	__safec_kfree_rb(rb);
+		__ksc_rb_free_data_page(rb, i);
+	__ksc_kfree_rb(rb);
 #else
 	perf_mmap_free_page(rb->user_page);
 	for (i = 0; i < rb->nr_pages; i++)
@@ -1433,7 +1433,7 @@ perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 		/* AUX space */
 		if (pgoff >= rb->aux_pgoff) {
 #ifdef __SAFE_C__
-			return __safec_rb_aux_page_nospec(rb, pgoff);
+			return __ksc_rb_aux_page_nospec(rb, pgoff);
 #else
 			int aux_pgoff = array_index_nospec(pgoff - rb->aux_pgoff, rb->aux_nr_pages);
 			if (!rb->aux_pages)

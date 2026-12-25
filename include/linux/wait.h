@@ -88,7 +88,7 @@ extern void __init_waitqueue_head(struct wait_queue_head *wq_head, const char *n
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static inline void *__safec_wait_priv_task(struct task_struct *t)
+__unsafe static inline void *__ksc_wait_priv_task(struct task_struct *t)
 {
 	return t;
 }
@@ -98,7 +98,7 @@ static inline void init_waitqueue_entry(struct wait_queue_entry *wq_entry, struc
 {
 	wq_entry->flags		= 0;
 #ifdef __SAFE_C__
-	wq_entry->private	= __safec_wait_priv_task(p);
+	wq_entry->private	= __ksc_wait_priv_task(p);
 #else
 	wq_entry->private	= p;
 #endif
@@ -1249,7 +1249,7 @@ int autoremove_wake_function(struct wait_queue_entry *wq_entry, unsigned mode, i
 #ifdef __SAFE_C__
 #define DEFINE_WAIT_FUNC(name, function)					\
 	struct wait_queue_entry name = {					\
-		.private	= __safec_wait_priv_task(current),		\
+		.private	= __ksc_wait_priv_task(current),		\
 		.func		= function,					\
 		.entry		= LIST_HEAD_INIT((name).entry),			\
 	}
@@ -1258,7 +1258,7 @@ int autoremove_wake_function(struct wait_queue_entry *wq_entry, unsigned mode, i
 
 #define init_wait_func(wait, function)						\
 	do {									\
-		(wait)->private = __safec_wait_priv_task(current);		\
+		(wait)->private = __ksc_wait_priv_task(current);		\
 		(wait)->func = function;					\
 		INIT_LIST_HEAD(&(wait)->entry);					\
 		(wait)->flags = 0;						\

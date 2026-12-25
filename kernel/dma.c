@@ -117,12 +117,12 @@ void free_dma(unsigned int dmanr)
 #ifdef MAX_DMA_CHANNELS
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_dma_seq_printf(struct seq_file *m, int ch, const char *__null_terminated dev_id)
+__ksc_dma_seq_printf(struct seq_file *m, int ch, const char *__null_terminated dev_id)
 {
 	seq_printf(m, "%2d: %s\n", ch, dev_id);
 }
 #else
-#define __safec_dma_seq_printf(m, ch, dev_id) seq_printf((m), "%2d: %s\n", (ch), (dev_id))
+#define __ksc_dma_seq_printf(m, ch, dev_id) seq_printf((m), "%2d: %s\n", (ch), (dev_id))
 #endif
 
 static int proc_dma_show(struct seq_file *m, void *v)
@@ -134,7 +134,7 @@ static int proc_dma_show(struct seq_file *m, void *v)
 			const char *__null_terminated dev_id;
 
 			__unsafe { dev_id = dma_chan_busy[i].device_id; }
-			__safec_dma_seq_printf(m, i, dev_id);
+			__ksc_dma_seq_printf(m, i, dev_id);
 		}
 	}
 	return 0;

@@ -22,27 +22,27 @@
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline unsigned long __safec_read_syscall_work(void)
+__unsafe static __always_inline unsigned long __ksc_read_syscall_work(void)
 {
 	return READ_ONCE(current_thread_info()->syscall_work);
 }
 
 __unsafe static __always_inline long
-__safec_entry_syscall_get_nr(const struct pt_regs *regs)
+__ksc_entry_syscall_get_nr(const struct pt_regs *regs)
 {
 	return syscall_get_nr(current, regs);
 }
 
 __unsafe static __always_inline long
-__safec_entry_syscall_get_return_value(const struct pt_regs *regs)
+__ksc_entry_syscall_get_return_value(const struct pt_regs *regs)
 {
 	return syscall_get_return_value(current, regs);
 }
 #pragma clang diagnostic pop
 #else
-#define __safec_read_syscall_work() READ_ONCE(current_thread_info()->syscall_work)
-#define __safec_entry_syscall_get_nr(regs) syscall_get_nr(current, regs)
-#define __safec_entry_syscall_get_return_value(regs) \
+#define __ksc_read_syscall_work() READ_ONCE(current_thread_info()->syscall_work)
+#define __ksc_entry_syscall_get_nr(regs) syscall_get_nr(current, regs)
+#define __ksc_entry_syscall_get_return_value(regs) \
 	syscall_get_return_value(current, regs)
 #endif
 
@@ -117,7 +117,7 @@ static __always_inline bool syscall_trace_enter(struct pt_regs *regs, unsigned l
 			return false;
 
 		/* ptrace might have changed work flags */
-		work = __safec_read_syscall_work();
+		work = __ksc_read_syscall_work();
 	}
 
 	/* Do seccomp after ptrace, to catch any tracer changes. */
@@ -166,7 +166,7 @@ static __always_inline bool syscall_trace_enter(struct pt_regs *regs, unsigned l
  */
 static __always_inline bool syscall_enter_from_user_mode_work(struct pt_regs *regs, long *syscall)
 {
-	unsigned long work = __safec_read_syscall_work();
+	unsigned long work = __ksc_read_syscall_work();
 
 	if (!(work & SYSCALL_WORK_ENTER))
 		return true;
@@ -175,7 +175,7 @@ static __always_inline bool syscall_enter_from_user_mode_work(struct pt_regs *re
 		return false;
 
 	/* Reread the syscall number as it might have been modified */
-	*syscall = __safec_entry_syscall_get_nr(regs);
+	*syscall = __ksc_entry_syscall_get_nr(regs);
 
 	return true;
 }
@@ -293,7 +293,7 @@ static __always_inline void syscall_exit_work(struct pt_regs *regs, unsigned lon
 	audit_syscall_exit(regs);
 
 	if (work & SYSCALL_WORK_SYSCALL_TRACEPOINT)
-		trace_syscall_exit(regs, __safec_entry_syscall_get_return_value(regs));
+		trace_syscall_exit(regs, __ksc_entry_syscall_get_return_value(regs));
 
 	step = report_single_step(work);
 	if (step || work & SYSCALL_WORK_SYSCALL_TRACE)
@@ -310,8 +310,8 @@ static __always_inline void syscall_exit_work(struct pt_regs *regs, unsigned lon
  */
 static __always_inline void syscall_exit_to_user_mode_work(struct pt_regs *regs)
 {
-	unsigned long work = __safec_read_syscall_work();
-	unsigned long nr = __safec_entry_syscall_get_nr(regs);
+	unsigned long work = __ksc_read_syscall_work();
+	unsigned long nr = __ksc_entry_syscall_get_nr(regs);
 
 	CT_WARN_ON(ct_state() != CT_STATE_KERNEL);
 

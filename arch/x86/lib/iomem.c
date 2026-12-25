@@ -144,7 +144,7 @@ EXPORT_SYMBOL(memcpy_toio);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void *__bidi_indexable
-__safec_iomem_memset_dst(volatile void __iomem *a, size_t c)
+__ksc_iomem_memset_dst(volatile void __iomem *a, size_t c)
 {
 	return __unsafe_forge_bidi_indexable(void *, (void *)a, c);
 }
@@ -160,7 +160,7 @@ void memset_io(volatile void __iomem *a, int b, size_t c)
 		 * perhaps it would be better to use a dumb one:
 		 */
 #ifdef __SAFE_C__
-		memset(__safec_iomem_memset_dst(a, c), b, c);
+		memset(__ksc_iomem_memset_dst(a, c), b, c);
 #else
 		memset((void *)a, b, c);
 #endif

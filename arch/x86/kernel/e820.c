@@ -360,7 +360,7 @@ __initdata static struct e820_entry	*overlap_list[E820_MAX_ENTRIES];
 #endif
 __unsafe __initdata static struct e820_entry	new_entries[E820_MAX_ENTRIES];
 
-__unsafe static __always_inline int __safec_cpcompare(const void *a, const void *b)
+__unsafe static __always_inline int __ksc_cpcompare(const void *a, const void *b)
 {
 	struct change_member * const *__single app = a;
 	struct change_member * const *__single bpp = b;
@@ -380,7 +380,7 @@ __unsafe static __always_inline int __safec_cpcompare(const void *a, const void 
 
 static __init int cpcompare(const void *a, const void *b)
 {
-	return __safec_cpcompare(a, b);
+	return __ksc_cpcompare(a, b);
 }
 
 /*
@@ -1039,12 +1039,12 @@ __unsafe __initdata static int userdef;
 
 /* The "mem=nopentium" boot option disables 4MB page tables on 32-bit kernels: */
 __unsafe static __always_inline const char *__null_terminated
-__safec_e820_cstr(const char *p)
+__ksc_e820_cstr(const char *p)
 {
 	return __unsafe_forge_null_terminated(const char *, p);
 }
 
-__unsafe __init static int parse_memopt(char *p)
+__unsafe __init static int parse_memopt(char *__safec_nullable p)
 {
 	u64 mem_size;
 #ifdef __SAFE_C__
@@ -1054,7 +1054,7 @@ __unsafe __init static int parse_memopt(char *p)
 	if (!p)
 		return -EINVAL;
 
-	np = __safec_e820_cstr(p);
+	np = __ksc_e820_cstr(p);
 	if (!strcmp(np, "nopentium")) {
 #else
 	if (!p)
@@ -1224,7 +1224,7 @@ __unsafe static __always_inline int parse_memmap_one(char *p)
 #endif
 }
 
-__unsafe static __always_inline int __safec_parse_memmap_opt(char *str)
+__unsafe static __always_inline int __ksc_parse_memmap_opt(char *str)
 {
 #ifdef __SAFE_C__
 	char *__single __safec_nullable cur = str;
@@ -1265,9 +1265,11 @@ __unsafe static __always_inline int __safec_parse_memmap_opt(char *str)
 	return 0;
 }
 
-static __init int parse_memmap_opt(char *str)
+static __init int parse_memmap_opt(char *__safec_nullable str)
 {
-	return __safec_parse_memmap_opt(str);
+	if (!str)
+		return -EINVAL;
+	return __ksc_parse_memmap_opt(str);
 }
 early_param("memmap", parse_memmap_opt);
 
@@ -1539,7 +1541,7 @@ __init void e820__reserve_resources_late(void)
 /*
  * Pass the firmware (bootloader) E820 map to the kernel and process it:
  */
-__unsafe static __always_inline char *_Static __safec_e820_memory_setup_default(void)
+__unsafe static __always_inline char *_Static __ksc_e820_memory_setup_default(void)
 {
 	const char *__null_terminated who = "BIOS-e820";
 
@@ -1574,7 +1576,7 @@ __unsafe static __always_inline char *_Static __safec_e820_memory_setup_default(
 
 __init char * e820__memory_setup_default(void)
 {
-	return __safec_e820_memory_setup_default();
+	return __ksc_e820_memory_setup_default();
 }
 
 __unsafe static __always_inline void e820_do_memory_setup(void)

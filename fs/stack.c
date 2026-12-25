@@ -5,13 +5,13 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline loff_t
-__safec_i_size_read(const struct inode *inode)
+__ksc_i_size_read(const struct inode *inode)
 {
 	return i_size_read(inode);
 }
 
 __unsafe static __always_inline void
-__safec_i_size_write(struct inode *inode, loff_t i_size)
+__ksc_i_size_write(struct inode *inode, loff_t i_size)
 {
 	i_size_write(inode, i_size);
 }
@@ -34,7 +34,7 @@ void fsstack_copy_inode_size(struct inode *dst, struct inode *src)
 	 * i_size and i_blocks in sync together.
 	 */
 #ifdef __SAFE_C__
-	i_size = __safec_i_size_read(src);
+	i_size = __ksc_i_size_read(src);
 #else
 	i_size = i_size_read(src);
 #endif
@@ -71,7 +71,7 @@ void fsstack_copy_inode_size(struct inode *dst, struct inode *src)
 	if (sizeof(i_size) > sizeof(long) || sizeof(i_blocks) > sizeof(long))
 		spin_lock(&dst->i_lock);
 #ifdef __SAFE_C__
-	__safec_i_size_write(dst, i_size);
+	__ksc_i_size_write(dst, i_size);
 #else
 	i_size_write(dst, i_size);
 #endif

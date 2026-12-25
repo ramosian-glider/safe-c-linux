@@ -538,7 +538,7 @@ safec_scx_update_idle(struct rq *rq, bool idle, bool do_notify)
 	scx_update_idle(rq, idle, do_notify);
 }
 
-static void put_prev_task_idle(struct rq *rq, struct task_struct *prev, struct task_struct *next)
+static void put_prev_task_idle(struct rq *rq, struct task_struct *prev, struct task_struct *__safec_nullable next)
 {
 	update_curr_idle(rq);
 	safec_scx_update_idle(rq, false, true);

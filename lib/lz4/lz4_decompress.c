@@ -780,13 +780,13 @@ int LZ4_decompress_safe_partial(const char *src, char *dst,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const BYTE *
-__safec_lz4_ptr_sub(char *dest, size_t off)
+__ksc_lz4_ptr_sub(char *dest, size_t off)
 {
 	return __unsafe_forge_single(const BYTE *, (unsigned long)dest - off);
 }
 
 __unsafe static __always_inline const BYTE *
-__safec_lz4_dict(const void *dictStart)
+__ksc_lz4_dict(const void *dictStart)
 {
 	return __unsafe_forge_single(const BYTE *, dictStart);
 }
@@ -795,7 +795,7 @@ __safec_lz4_dict(const void *dictStart)
 int LZ4_decompress_fast(const char *source, char *dest, int originalSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, 64 * KB);
+	const BYTE *lowPrefix = __ksc_lz4_ptr_sub(dest, 64 * KB);
 
 	return LZ4_decompress_generic(source, dest, 0, originalSize,
 				      endOnOutputSize, decode_full_block,
@@ -814,7 +814,7 @@ static int LZ4_decompress_safe_withPrefix64k(const char *source, char *dest,
 				      int compressedSize, int maxOutputSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, 64 * KB);
+	const BYTE *lowPrefix = __ksc_lz4_ptr_sub(dest, 64 * KB);
 
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
@@ -835,7 +835,7 @@ static int LZ4_decompress_safe_withSmallPrefix(const char *source, char *dest,
 					       size_t prefixSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
+	const BYTE *lowPrefix = __ksc_lz4_ptr_sub(dest, prefixSize);
 
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
@@ -855,7 +855,7 @@ static int LZ4_decompress_safe_forceExtDict(const char *source, char *dest,
 					    const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *ds = __safec_lz4_dict(dictStart);
+	const BYTE *ds = __ksc_lz4_dict(dictStart);
 
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
@@ -876,7 +876,7 @@ static int LZ4_decompress_fast_extDict(const char *source, char *dest,
 				       const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *ds = __safec_lz4_dict(dictStart);
+	const BYTE *ds = __ksc_lz4_dict(dictStart);
 
 	return LZ4_decompress_generic(source, dest,
 				      0, originalSize,
@@ -904,8 +904,8 @@ int LZ4_decompress_safe_doubleDict(const char *source, char *dest,
 				   const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
-	const BYTE *ds = __safec_lz4_dict(dictStart);
+	const BYTE *lowPrefix = __ksc_lz4_ptr_sub(dest, prefixSize);
+	const BYTE *ds = __ksc_lz4_dict(dictStart);
 
 	return LZ4_decompress_generic(source, dest,
 				      compressedSize, maxOutputSize,
@@ -926,8 +926,8 @@ int LZ4_decompress_fast_doubleDict(const char *source, char *dest,
 				   const void *dictStart, size_t dictSize)
 {
 #ifdef __SAFE_C__
-	const BYTE *lowPrefix = __safec_lz4_ptr_sub(dest, prefixSize);
-	const BYTE *ds = __safec_lz4_dict(dictStart);
+	const BYTE *lowPrefix = __ksc_lz4_ptr_sub(dest, prefixSize);
+	const BYTE *ds = __ksc_lz4_dict(dictStart);
 
 	return LZ4_decompress_generic(source, dest,
 				      0, originalSize,
@@ -946,7 +946,7 @@ int LZ4_decompress_fast_doubleDict(const char *source, char *dest,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_lz4_set_stream_decode(LZ4_streamDecode_t *LZ4_streamDecode,
+__ksc_lz4_set_stream_decode(LZ4_streamDecode_t *LZ4_streamDecode,
 			      const char *dictionary, int dictSize)
 {
 	LZ4_streamDecode_t_internal *lz4sd =
@@ -961,7 +961,7 @@ __safec_lz4_set_stream_decode(LZ4_streamDecode_t *LZ4_streamDecode,
 }
 
 __unsafe static __always_inline int
-__safec_lz4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
+__ksc_lz4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int compressedSize, int maxOutputSize)
 {
 	LZ4_streamDecode_t_internal *lz4sd =
@@ -1013,7 +1013,7 @@ __safec_lz4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 }
 
 __unsafe static __always_inline int
-__safec_lz4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
+__ksc_lz4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int originalSize)
 {
 	LZ4_streamDecode_t_internal *lz4sd =
@@ -1062,7 +1062,7 @@ int LZ4_setStreamDecode(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *dictionary, int dictSize)
 {
 #ifdef __SAFE_C__
-	return __safec_lz4_set_stream_decode(LZ4_streamDecode, dictionary, dictSize);
+	return __ksc_lz4_set_stream_decode(LZ4_streamDecode, dictionary, dictSize);
 #else
 	LZ4_streamDecode_t_internal *lz4sd =
 		&LZ4_streamDecode->internal_donotuse;
@@ -1089,7 +1089,7 @@ int LZ4_decompress_safe_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int compressedSize, int maxOutputSize)
 {
 #ifdef __SAFE_C__
-	return __safec_lz4_decompress_safe_continue(LZ4_streamDecode, source,
+	return __ksc_lz4_decompress_safe_continue(LZ4_streamDecode, source,
 						    dest, compressedSize,
 						    maxOutputSize);
 #else
@@ -1148,7 +1148,7 @@ int LZ4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 	const char *source, char *dest, int originalSize)
 {
 #ifdef __SAFE_C__
-	return __safec_lz4_decompress_fast_continue(LZ4_streamDecode, source,
+	return __ksc_lz4_decompress_fast_continue(LZ4_streamDecode, source,
 						    dest, originalSize);
 #else
 	LZ4_streamDecode_t_internal *lz4sd = &LZ4_streamDecode->internal_donotuse;
@@ -1190,7 +1190,7 @@ int LZ4_decompress_fast_continue(LZ4_streamDecode_t *LZ4_streamDecode,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_lz4_dict_ends_at_dest(const char *dictStart, int dictSize, char *dest)
+__ksc_lz4_dict_ends_at_dest(const char *dictStart, int dictSize, char *dest)
 {
 	const char *ds_end = __unsafe_forge_single(const char *,
 		(unsigned long)dictStart + dictSize);
@@ -1198,7 +1198,7 @@ __safec_lz4_dict_ends_at_dest(const char *dictStart, int dictSize, char *dest)
 }
 
 __unsafe static __always_inline int
-__safec_lz4_safe_force_ext(const char *source, char *dest, int compressedSize,
+__ksc_lz4_safe_force_ext(const char *source, char *dest, int compressedSize,
 			   int maxOutputSize, const char *dictStart, size_t dictSize)
 {
 	return LZ4_decompress_safe_forceExtDict(source, dest, compressedSize,
@@ -1206,7 +1206,7 @@ __safec_lz4_safe_force_ext(const char *source, char *dest, int compressedSize,
 }
 
 __unsafe static __always_inline int
-__safec_lz4_fast_ext(const char *source, char *dest, int originalSize,
+__ksc_lz4_fast_ext(const char *source, char *dest, int originalSize,
 			   const char *dictStart, size_t dictSize)
 {
 	return LZ4_decompress_fast_extDict(source, dest, originalSize,
@@ -1222,14 +1222,14 @@ int LZ4_decompress_safe_usingDict(const char *source, char *dest,
 	if (dictSize == 0)
 		return LZ4_decompress_safe(source, dest,
 					   compressedSize, maxOutputSize);
-	if (__safec_lz4_dict_ends_at_dest(dictStart, dictSize, dest)) {
+	if (__ksc_lz4_dict_ends_at_dest(dictStart, dictSize, dest)) {
 		if (dictSize >= 64 * KB - 1)
 			return LZ4_decompress_safe_withPrefix64k(source, dest,
 				compressedSize, maxOutputSize);
 		return LZ4_decompress_safe_withSmallPrefix(source, dest,
 			compressedSize, maxOutputSize, dictSize);
 	}
-	return __safec_lz4_safe_force_ext(source, dest,
+	return __ksc_lz4_safe_force_ext(source, dest,
 		compressedSize, maxOutputSize, dictStart, dictSize);
 #else
 	if (dictSize == 0)
@@ -1253,10 +1253,10 @@ int LZ4_decompress_fast_usingDict(const char *source, char *dest,
 {
 #ifdef __SAFE_C__
 	if (dictSize == 0 ||
-	    __safec_lz4_dict_ends_at_dest(dictStart, dictSize, dest))
+	    __ksc_lz4_dict_ends_at_dest(dictStart, dictSize, dest))
 		return LZ4_decompress_fast(source, dest, originalSize);
 
-	return __safec_lz4_fast_ext(source, dest, originalSize,
+	return __ksc_lz4_fast_ext(source, dest, originalSize,
 		dictStart, dictSize);
 #else
 	if (dictSize == 0 || dictStart + dictSize == dest)

@@ -164,7 +164,7 @@ void inet_proto_csum_replace2(__sum16 *sum, struct sk_buff *skb,
 }
 
 __unsafe static __always_inline __sum16 *
-__safec_remcsum_ptr(void *ptr, int offset)
+__ksc_remcsum_ptr(void *ptr, int offset)
 {
 	return __unsafe_forge_single(__sum16 *, (uintptr_t)ptr + offset);
 }
@@ -172,7 +172,7 @@ __safec_remcsum_ptr(void *ptr, int offset)
 static __always_inline __wsum remcsum_adjust(void *ptr, __wsum csum,
 					     int start, int offset)
 {
-	__sum16 *psum = __safec_remcsum_ptr(ptr, offset);
+	__sum16 *psum = __ksc_remcsum_ptr(ptr, offset);
 	__wsum delta;
 
 	/* Subtract out checksum up to start */

@@ -32,7 +32,7 @@ struct safec_irq_workd_box {
 };
 static DEFINE_PER_CPU(struct safec_irq_workd_box, irq_workd);
 
-__unsafe static __always_inline void __safec_wake_irq_workd(void)
+__unsafe static __always_inline void __ksc_wake_irq_workd(void)
 {
 	struct task_struct *__safec_nullable tsk = __this_cpu_read(irq_workd.tsk);
 
@@ -40,13 +40,13 @@ __unsafe static __always_inline void __safec_wake_irq_workd(void)
 		wake_up_process(tsk);
 }
 
-__unsafe static __always_inline bool __safec_irq_work_llist_empty(bool lazy)
+__unsafe static __always_inline bool __ksc_irq_work_llist_empty(bool lazy)
 {
 	return llist_empty(lazy ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list));
 }
 
 __unsafe static __always_inline bool
-__safec_irq_work_llist_add(struct irq_work *work, bool lazy)
+__ksc_irq_work_llist_add(struct irq_work *work, bool lazy)
 {
 	struct llist_head *list = lazy ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list);
 
@@ -56,7 +56,7 @@ __safec_irq_work_llist_add(struct irq_work *work, bool lazy)
 typedef struct task_struct *__safec_nullable __irq_workd_t;
 static DEFINE_PER_CPU(__irq_workd_t, irq_workd);
 
-static inline void __safec_wake_irq_workd(void)
+static inline void __ksc_wake_irq_workd(void)
 {
 	struct task_struct *__safec_nullable tsk = __this_cpu_read(irq_workd);
 
@@ -64,15 +64,15 @@ static inline void __safec_wake_irq_workd(void)
 		wake_up_process(tsk);
 }
 
-#define __safec_irq_work_llist_empty(lazy) \
+#define __ksc_irq_work_llist_empty(lazy) \
 	llist_empty((lazy) ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list))
-#define __safec_irq_work_llist_add(work, lazy) \
+#define __ksc_irq_work_llist_add(work, lazy) \
 	llist_add(&(work)->node.llist, (lazy) ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list))
 #endif
 
 static void wake_irq_workd(void)
 {
-	__safec_wake_irq_workd();
+	__ksc_wake_irq_workd();
 }
 
 #ifdef CONFIG_SMP
@@ -90,7 +90,7 @@ static DEFINE_PER_CPU(struct irq_work, irq_work_wakeup) = {
 
 static int irq_workd_should_run(unsigned int cpu)
 {
-	return !__safec_irq_work_llist_empty(true);
+	return !__ksc_irq_work_llist_empty(true);
 }
 
 /*
@@ -112,17 +112,17 @@ static bool irq_work_claim(struct irq_work *work)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct irq_work *__safec_arg_to_irq_work(void *arg)
+__unsafe static __always_inline struct irq_work *__ksc_arg_to_irq_work(void *arg)
 {
 	return (struct irq_work *)arg;
 }
-__unsafe static __always_inline void *__safec_irq_work_to_arg(struct irq_work *work)
+__unsafe static __always_inline void *__ksc_irq_work_to_arg(struct irq_work *work)
 {
 	return work;
 }
 #else
-#define __safec_arg_to_irq_work(arg) ((struct irq_work *)(arg))
-#define __safec_irq_work_to_arg(work) ((void *)(work))
+#define __ksc_arg_to_irq_work(arg) ((struct irq_work *)(arg))
+#define __ksc_irq_work_to_arg(work) ((void *)(work))
 #endif
 
 #if !defined(__SAFE_C__) || !defined(CONFIG_X86_LOCAL_APIC)
@@ -135,19 +135,19 @@ void __weak arch_irq_work_raise(void)
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_trace_ipi_send_cpu(struct irq_work *work)
+__unsafe static __always_inline void __ksc_trace_ipi_send_cpu(struct irq_work *work)
 {
 	trace_call__ipi_send_cpu(smp_processor_id(), _RET_IP_, work->func);
 }
 #else
-#define __safec_trace_ipi_send_cpu(work) \
+#define __ksc_trace_ipi_send_cpu(work) \
 	trace_call__ipi_send_cpu(smp_processor_id(), _RET_IP_, (work)->func)
 #endif
 
 static __always_inline void irq_work_raise(struct irq_work *work)
 {
 	if (trace_ipi_send_cpu_enabled() && arch_irq_work_has_interrupt())
-		__safec_trace_ipi_send_cpu(work);
+		__ksc_trace_ipi_send_cpu(work);
 
 	arch_irq_work_raise();
 }
@@ -166,7 +166,7 @@ static void __irq_work_queue_local(struct irq_work *work)
 		 !(work_flags & IRQ_WORK_HARD_IRQ))
 		rt_lazy_work = true;
 
-	if (!__safec_irq_work_llist_add(work, lazy_work || rt_lazy_work))
+	if (!__ksc_irq_work_llist_add(work, lazy_work || rt_lazy_work))
 		return;
 
 	/* If the work is "lazy", handle it from next tick if any */
@@ -185,7 +185,7 @@ bool irq_work_queue(struct irq_work *work)
 	preempt_disable();
 	__irq_work_queue_local(work);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -261,8 +261,8 @@ out:
 
 bool irq_work_needs_cpu(void)
 {
-	if (__safec_irq_work_llist_empty(false) || arch_irq_work_has_interrupt())
-		if (__safec_irq_work_llist_empty(true))
+	if (__ksc_irq_work_llist_empty(false) || arch_irq_work_has_interrupt())
+		if (__ksc_irq_work_llist_empty(true))
 			return false;
 
 	/* All work should have been flushed before going offline */
@@ -273,7 +273,7 @@ bool irq_work_needs_cpu(void)
 
 void irq_work_single(void *arg)
 {
-	struct irq_work *work = __safec_arg_to_irq_work(arg);
+	struct irq_work *work = __ksc_arg_to_irq_work(arg);
 	int flags;
 
 	/*
@@ -322,38 +322,38 @@ __unsafe static void irq_work_run_list(struct llist_head *list)
 
 	llnode = llist_del_all(list);
 	llist_for_each_entry_safe(work, tmp, llnode, node.llist)
-		irq_work_single(__safec_irq_work_to_arg(work));
+		irq_work_single(__ksc_irq_work_to_arg(work));
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_run_this_cpu_list(bool lazy)
+__unsafe static __always_inline void __ksc_run_this_cpu_list(bool lazy)
 {
 	irq_work_run_list(lazy ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list));
 }
 
-__unsafe static __always_inline void __safec_run_cpu_lazy_list(unsigned int cpu)
+__unsafe static __always_inline void __ksc_run_cpu_lazy_list(unsigned int cpu)
 {
 	irq_work_run_list(per_cpu_ptr(&lazy_list, cpu));
 }
 
-__unsafe static __always_inline void __safec_irq_workd_sched_fifo_low(void)
+__unsafe static __always_inline void __ksc_irq_workd_sched_fifo_low(void)
 {
 	sched_set_fifo_low(current);
 }
 #else
-#define __safec_run_this_cpu_list(lazy) \
+#define __ksc_run_this_cpu_list(lazy) \
 	irq_work_run_list((lazy) ? this_cpu_ptr(&lazy_list) : this_cpu_ptr(&raised_list))
-#define __safec_run_cpu_lazy_list(cpu) \
+#define __ksc_run_cpu_lazy_list(cpu) \
 	irq_work_run_list(per_cpu_ptr(&lazy_list, (cpu)))
-#define __safec_irq_workd_sched_fifo_low() sched_set_fifo_low(current)
+#define __ksc_irq_workd_sched_fifo_low() sched_set_fifo_low(current)
 #endif
 
 /* CPU hotplug calls this through smpcfd_dying_cpu() */
 void irq_work_run(void)
 {
-	__safec_run_this_cpu_list(false);
+	__ksc_run_this_cpu_list(false);
 	if (!IS_ENABLED(CONFIG_PREEMPT_RT))
-		__safec_run_this_cpu_list(true);
+		__ksc_run_this_cpu_list(true);
 	else
 		wake_irq_workd();
 }
@@ -367,16 +367,16 @@ void irq_work_run_cpu(unsigned int cpu)
 	if (!IS_ENABLED(CONFIG_PREEMPT_RT))
 		return;
 
-	__safec_run_cpu_lazy_list(cpu);
+	__ksc_run_cpu_lazy_list(cpu);
 }
 
 void irq_work_tick(void)
 {
-	if (!__safec_irq_work_llist_empty(false) && !arch_irq_work_has_interrupt())
-		__safec_run_this_cpu_list(false);
+	if (!__ksc_irq_work_llist_empty(false) && !arch_irq_work_has_interrupt())
+		__ksc_run_this_cpu_list(false);
 
 	if (!IS_ENABLED(CONFIG_PREEMPT_RT))
-		__safec_run_this_cpu_list(true);
+		__ksc_run_this_cpu_list(true);
 	else
 		wake_irq_workd();
 }
@@ -411,13 +411,13 @@ EXPORT_SYMBOL_GPL(irq_work_sync);
 static void run_irq_workd(unsigned int cpu)
 {
 	rcu_read_lock();
-	__safec_run_this_cpu_list(true);
+	__ksc_run_this_cpu_list(true);
 	rcu_read_unlock();
 }
 
 static void irq_workd_setup(unsigned int cpu)
 {
-	__safec_irq_workd_sched_fifo_low();
+	__ksc_irq_workd_sched_fifo_low();
 }
 
 __unsafe static struct smp_hotplug_thread irqwork_threads = {
@@ -433,21 +433,21 @@ __unsafe static struct smp_hotplug_thread irqwork_threads = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_register_irqwork_threads(void)
+__unsafe static __always_inline void __ksc_register_irqwork_threads(void)
 {
 	irqwork_threads.store =
 		(struct task_struct *__safec_nullable __percpu *)&irq_workd;
 	BUG_ON(smpboot_register_percpu_thread(&irqwork_threads));
 }
 #else
-#define __safec_register_irqwork_threads() \
+#define __ksc_register_irqwork_threads() \
 	BUG_ON(smpboot_register_percpu_thread(&irqwork_threads))
 #endif
 
 static __init int irq_work_init_threads(void)
 {
 	if (IS_ENABLED(CONFIG_PREEMPT_RT))
-		__safec_register_irqwork_threads();
+		__ksc_register_irqwork_threads();
 	return 0;
 }
 early_initcall(irq_work_init_threads);

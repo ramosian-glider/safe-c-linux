@@ -1222,7 +1222,7 @@ typedef _type class_##_name##_t;					\
 typedef _type lock_##_name##_t;						\
 __unsafe static __always_inline void class_##_name##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ _type _T; (void)(typeof(_type) const *)p; __safec_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
+{ _type _T; (void)(typeof(_type) const *)p; __ksc_cleanup_load(&_T, p, sizeof(_T)); _exit; } \
 static __always_inline _type class_##_name##_constructor(_init_args)	\
 	__no_context_analysis						\
 { _type t = _init; return t; }
@@ -1232,7 +1232,7 @@ typedef lock_##_name##_t lock_##_name##ext##_t;				\
 typedef class_##_name##_t class_##_name##ext##_t;			\
 __unsafe static __always_inline void class_##_name##ext##_cleanup(const void *p) \
 	__no_context_analysis						\
-{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __safec_cleanup_load(&_val, p, sizeof(_val)); class_##_name##_cleanup(&_val); } \
+{ class_##_name##_t _val; auto __maybe_unused _T = &_val; __ksc_cleanup_load(&_val, p, sizeof(_val)); class_##_name##_cleanup(&_val); } \
 static __always_inline class_##_name##_t class_##_name##ext##_constructor(_init_args) \
 	__no_context_analysis						\
 { class_##_name##_t t = _init; return t; }

@@ -24,7 +24,7 @@ __unsafe static inline void hlist_bl_set_first_rcu(struct hlist_bl_head *h,
 }
 
 __unsafe static __always_inline struct hlist_bl_node *__safec_nullable
-__safec_hlist_bl_first_rcu_dereference(struct hlist_bl_head *__head)
+__ksc_hlist_bl_first_rcu_dereference(struct hlist_bl_head *__head)
 {
 	return __unsafe_forge_single(struct hlist_bl_node *,
 		(unsigned long)rcu_dereference_check(hlist_bl_first_rcu(__head),
@@ -33,7 +33,7 @@ __safec_hlist_bl_first_rcu_dereference(struct hlist_bl_head *__head)
 }
 
 #define hlist_bl_first_rcu_dereference(head) \
-	__safec_hlist_bl_first_rcu_dereference(head)
+	__ksc_hlist_bl_first_rcu_dereference(head)
 #else
 /* return the first ptr or next element in an RCU protected list */
 #define hlist_bl_first_rcu(head)	\

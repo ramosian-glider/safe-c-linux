@@ -1880,8 +1880,8 @@ release:
 	sock_put(sk);
 }
 
-static void msg_zerocopy_complete(struct sk_buff *skb, struct ubuf_info *uarg,
-				  bool success)
+static void msg_zerocopy_complete(struct sk_buff *__safec_nullable skb,
+				  struct ubuf_info *uarg, bool success)
 {
 	struct ubuf_info_msgzc *uarg_zc = uarg_to_msgzc(uarg);
 
@@ -7702,10 +7702,14 @@ EXPORT_SYMBOL(skb_splice_from_iter);
 
 static __always_inline
 size_t memcpy_from_iter_csum(void *iter_from, size_t progress,
-			     size_t len, void *to, void *priv2)
+			     size_t len, void *__safec_nullable to,
+			     void *__safec_nullable priv2)
 {
 	__wsum *__single csum;
 	__wsum next;
+
+	if (!to || !priv2)
+		return len;
 	__unsafe {
 		csum = __unsafe_forge_single(__wsum *, priv2);
 		next = csum_partial_copy_nocheck(iter_from, __unsafe_forge_single(void *, (char *__unsafe_indexable)to + progress), len);
@@ -7717,9 +7721,13 @@ size_t memcpy_from_iter_csum(void *iter_from, size_t progress,
 
 static __always_inline
 size_t copy_from_user_iter_csum(void __user *iter_from, size_t progress,
-				size_t len, void *to, void *priv2)
+				size_t len, void *__safec_nullable to,
+				void *__safec_nullable priv2)
 {
 	__wsum next, *__single csum;
+
+	if (!to || !priv2)
+		return len;
 	__unsafe {
 		csum = __unsafe_forge_single(__wsum *, priv2);
 		next = csum_and_copy_from_user(iter_from, __unsafe_forge_single(void *, (char *__unsafe_indexable)to + progress), len);

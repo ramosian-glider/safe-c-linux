@@ -102,29 +102,29 @@ struct __uid_cache_box {
 __unsafe static struct __uid_cache_box __uid_cachep_box;
 
 __unsafe static __always_inline void
-__safec_set_uid_cachep(struct kmem_cache *__safec_nullable s)
+__ksc_set_uid_cachep(struct kmem_cache *__safec_nullable s)
 {
 	__uid_cachep_box.ptr =
 		__unsafe_forge_single(struct kmem_cache *_Unchecked __safec_nullable, s);
 }
 
 __unsafe static __always_inline struct kmem_cache *_Static __safec_nullable
-__safec_get_uid_cachep(void)
+__ksc_get_uid_cachep(void)
 {
 	return __unsafe_forge_single(struct kmem_cache *__safec_nullable,
 				     __uid_cachep_box.ptr);
 }
 
-__unsafe static __always_inline void __safec_kmem_cache_free_uid(struct user_struct *p)
+__unsafe static __always_inline void __ksc_kmem_cache_free_uid(struct user_struct *p)
 {
-	struct kmem_cache *__safec_nullable s = __safec_get_uid_cachep();
+	struct kmem_cache *__safec_nullable s = __ksc_get_uid_cachep();
 
 	if (likely(s))
 		kmem_cache_free(s, p);
 }
 
 __unsafe static __always_inline struct user_struct *__safec_nullable
-__safec_kmem_cache_zalloc_uid(struct kmem_cache *s, gfp_t flags)
+__ksc_kmem_cache_zalloc_uid(struct kmem_cache *s, gfp_t flags)
 {
 	void *__single __safec_nullable p = kmem_cache_zalloc(s, flags);
 
@@ -132,14 +132,14 @@ __safec_kmem_cache_zalloc_uid(struct kmem_cache *s, gfp_t flags)
 }
 #else
 static struct kmem_cache *uid_cachep;
-#define __safec_set_uid_cachep(s) (uid_cachep = (s))
-#define __safec_get_uid_cachep() (uid_cachep)
-#define __safec_kmem_cache_free_uid(p)				\
+#define __ksc_set_uid_cachep(s) (uid_cachep = (s))
+#define __ksc_get_uid_cachep() (uid_cachep)
+#define __ksc_kmem_cache_free_uid(p)				\
 	do {							\
 		if (likely(uid_cachep))				\
 			kmem_cache_free(uid_cachep, (p));	\
 	} while (0)
-#define __safec_kmem_cache_zalloc_uid(s, flags) kmem_cache_zalloc((s), (flags))
+#define __ksc_kmem_cache_zalloc_uid(s, flags) kmem_cache_zalloc((s), (flags))
 #endif
 __unsafe static struct hlist_head uidhash_table[UIDHASH_SZ];
 
@@ -229,7 +229,7 @@ static void free_user(struct user_struct *up, unsigned long flags)
 	uid_hash_remove(up);
 	spin_unlock_irqrestore(&uidhash_lock, flags);
 	user_epoll_free(up);
-	__safec_kmem_cache_free_uid(up);
+	__ksc_kmem_cache_free_uid(up);
 }
 
 /*
@@ -277,19 +277,19 @@ struct user_struct *alloc_uid(kuid_t uid)
 
 	if (!up) {
 #ifdef __SAFE_C__
-		struct kmem_cache *__safec_nullable s = __safec_get_uid_cachep();
+		struct kmem_cache *__safec_nullable s = __ksc_get_uid_cachep();
 #else
-		struct kmem_cache *s = __safec_get_uid_cachep();
+		struct kmem_cache *s = __ksc_get_uid_cachep();
 #endif
 
-		new = unlikely(!s) ? NULL : __safec_kmem_cache_zalloc_uid(s, GFP_KERNEL);
+		new = unlikely(!s) ? NULL : __ksc_kmem_cache_zalloc_uid(s, GFP_KERNEL);
 		if (!new)
 			return NULL;
 
 		new->uid = uid;
 		refcount_set(&new->__count, 1);
 		if (user_epoll_alloc(new)) {
-			__safec_kmem_cache_free_uid(new);
+			__ksc_kmem_cache_free_uid(new);
 			return NULL;
 		}
 		ratelimit_state_init(&new->ratelimit, HZ, 100);
@@ -303,7 +303,7 @@ struct user_struct *alloc_uid(kuid_t uid)
 		up = uid_hash_find(uid, hashent);
 		if (up) {
 			user_epoll_free(new);
-			__safec_kmem_cache_free_uid(new);
+			__ksc_kmem_cache_free_uid(new);
 		} else {
 			uid_hash_insert(new, hashent);
 			up = new;
@@ -318,7 +318,7 @@ static int __init uid_cache_init(void)
 {
 	int n;
 
-	__safec_set_uid_cachep(kmem_cache_create("uid_cache", sizeof(struct user_struct),
+	__ksc_set_uid_cachep(kmem_cache_create("uid_cache", sizeof(struct user_struct),
 			0, SLAB_HWCACHE_ALIGN|SLAB_PANIC, NULL));
 
 	for(n = 0; n < UIDHASH_SZ; ++n)

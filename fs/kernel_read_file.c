@@ -6,18 +6,18 @@
 #include <linux/vmalloc.h>
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline umode_t __safec_file_imode(const struct file *f)
+__unsafe static __always_inline umode_t __ksc_file_imode(const struct file *f)
 {
 	return file_inode(f)->i_mode;
 }
 
-__unsafe static __always_inline loff_t __safec_file_isize(const struct file *f)
+__unsafe static __always_inline loff_t __ksc_file_isize(const struct file *f)
 {
 	return i_size_read(file_inode(f));
 }
 
 __unsafe static __always_inline ssize_t
-__safec_kernel_read_loop(struct file *file, void *_Unchecked buf,
+__ksc_kernel_read_loop(struct file *file, void *_Unchecked buf,
 			 size_t buf_size, loff_t i_size, loff_t pos,
 			 enum kernel_read_file_id id, bool whole_file,
 			 bool allocated, void *_Unchecked __safec_nullable *bufp)
@@ -61,18 +61,18 @@ out_free:
 }
 
 __unsafe static __always_inline bool
-__safec_vmalloc_buf(void *_Unchecked __safec_nullable *buf, loff_t i_size)
+__ksc_vmalloc_buf(void *_Unchecked __safec_nullable *buf, loff_t i_size)
 {
 	*buf = vmalloc(i_size);
 	return *buf != NULL;
 }
 
-__unsafe static __always_inline int __safec_deny_write_access(struct file *f)
+__unsafe static __always_inline int __ksc_deny_write_access(struct file *f)
 {
 	return deny_write_access(f);
 }
 
-__unsafe static __always_inline void __safec_allow_write_access(struct file *f)
+__unsafe static __always_inline void __ksc_allow_write_access(struct file *f)
 {
 	allow_write_access(f);
 }
@@ -124,7 +124,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset,
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (!S_ISREG(__safec_file_imode(file)))
+	if (!S_ISREG(__ksc_file_imode(file)))
 		return -EINVAL;
 #else
 	if (!S_ISREG(file_inode(file)->i_mode))
@@ -132,7 +132,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset,
 #endif
 
 #ifdef __SAFE_C__
-	ret = __safec_deny_write_access(file);
+	ret = __ksc_deny_write_access(file);
 #else
 	ret = deny_write_access(file);
 #endif
@@ -140,7 +140,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset,
 		return ret;
 
 #ifdef __SAFE_C__
-	i_size = __safec_file_isize(file);
+	i_size = __ksc_file_isize(file);
 #else
 	i_size = i_size_read(file_inode(file));
 #endif
@@ -169,7 +169,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset,
 
 #ifdef __SAFE_C__
 	if (!*buf)
-		allocated = __safec_vmalloc_buf(buf, i_size);
+		allocated = __ksc_vmalloc_buf(buf, i_size);
 #else
 	if (!*buf)
 		*buf = allocated = vmalloc(i_size);
@@ -182,7 +182,7 @@ ssize_t kernel_read_file(struct file *file, loff_t offset,
 	pos = offset;
 	copied = 0;
 #ifdef __SAFE_C__
-	copied = __safec_kernel_read_loop(file, *buf, buf_size, i_size, pos,
+	copied = __ksc_kernel_read_loop(file, *buf, buf_size, i_size, pos,
 					  id, whole_file, allocated, buf);
 	if (copied < 0)
 		ret = copied;
@@ -225,7 +225,7 @@ out_free:
 
 out:
 #ifdef __SAFE_C__
-	__safec_allow_write_access(file);
+	__ksc_allow_write_access(file);
 #else
 	allow_write_access(file);
 #endif
@@ -234,7 +234,7 @@ out:
 EXPORT_SYMBOL_GPL(kernel_read_file);
 
 __unsafe static __always_inline ssize_t
-__safec_krf_from_file(struct file *file, loff_t offset,
+__ksc_krf_from_file(struct file *file, loff_t offset,
 		      void *_Unchecked __safec_nullable *buf,
 		      size_t buf_size, size_t *file_size,
 		      enum kernel_read_file_id id)
@@ -243,7 +243,7 @@ __safec_krf_from_file(struct file *file, loff_t offset,
 }
 
 __unsafe static __always_inline ssize_t
-__safec_krf_open_and_read(const char *path, loff_t offset,
+__ksc_krf_open_and_read(const char *path, loff_t offset,
 			  void *_Unchecked __safec_nullable *buf,
 			  size_t buf_size, size_t *file_size,
 			  enum kernel_read_file_id id)
@@ -268,7 +268,7 @@ ssize_t kernel_read_file_from_path(const char *path, loff_t offset,
 	if (!path || !*path)
 		return -EINVAL;
 
-	return __safec_krf_open_and_read(path, offset, buf, buf_size, file_size,
+	return __ksc_krf_open_and_read(path, offset, buf, buf_size, file_size,
 					 id);
 }
 EXPORT_SYMBOL_GPL(kernel_read_file_from_path);
@@ -293,7 +293,7 @@ ssize_t kernel_read_file_from_path_initns(const char *path, loff_t offset,
 	if (IS_ERR(file))
 		return PTR_ERR(file);
 
-	ret = __safec_krf_from_file(file, offset, buf, buf_size, file_size, id);
+	ret = __ksc_krf_from_file(file, offset, buf, buf_size, file_size, id);
 	fput(file);
 	return ret;
 }

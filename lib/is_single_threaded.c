@@ -13,7 +13,7 @@
  * Returns true if the task does not share ->mm with another thread/process.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_current_is_single_threaded(void)
+__unsafe static __always_inline bool __ksc_current_is_single_threaded(void)
 {
 	struct task_struct *task = current;
 	struct mm_struct *mm = task->mm;
@@ -61,7 +61,7 @@ found:
 bool current_is_single_threaded(void)
 {
 #ifdef __SAFE_C__
-	return __safec_current_is_single_threaded();
+	return __ksc_current_is_single_threaded();
 #else
 	struct task_struct *task = current;
 	struct mm_struct *mm = task->mm;

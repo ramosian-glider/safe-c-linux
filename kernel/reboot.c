@@ -1173,8 +1173,10 @@ static bool hw_protection_action_parse(const char *str,
 	return true;
 }
 
-static int __init hw_protection_setup(char *str)
+static int __init hw_protection_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	hw_protection_action_parse(__reboot_nt(str), &hw_protection_action);
 	return 1;
 }
@@ -1227,7 +1229,7 @@ static void __init __reboot_set_mode(bool is_panic, enum reboot_mode val)
 		reboot_mode = val;
 }
 
-static int __init reboot_setup(char *str)
+static int __init reboot_setup(char *__safec_nullable str)
 {
 	const char *__null_terminated s;
 
@@ -1613,7 +1615,7 @@ __unsafe static inline void reboot_bind_attrs(void)
 	reboot_attr_group.attrs = (struct attribute **)reboot_attrs_box.attrs;
 }
 
-__unsafe static int __safec_reboot_ksysfs_init(void)
+__unsafe static int __ksc_reboot_ksysfs_init(void)
 {
 	struct kobject *reboot_kobj;
 	int ret;
@@ -1636,7 +1638,7 @@ __unsafe static int __safec_reboot_ksysfs_init(void)
 
 __unsafe static int __init reboot_ksysfs_init(void)
 {
-	return __safec_reboot_ksysfs_init();
+	return __ksc_reboot_ksysfs_init();
 }
 late_initcall(reboot_ksysfs_init);
 

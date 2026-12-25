@@ -709,7 +709,7 @@ extern void note_interrupt(struct irq_desc *desc, irqreturn_t action_ret);
 
 
 /* Enable/disable irq debugging output: */
-extern int noirqdebug_setup(char *str);
+extern int noirqdebug_setup(char *__safec_nullable str);
 
 /* Checks whether the interrupt can be requested by request_irq(): */
 extern bool can_request_irq(unsigned int irq, unsigned long irqflags);

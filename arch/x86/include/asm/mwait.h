@@ -97,7 +97,7 @@ __unsafe static __always_inline void __sti_mwait(u32 eax, u32 ecx)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_clflush_and_monitor_ti(void)
+__unsafe static __always_inline void __ksc_clflush_and_monitor_ti(void)
 {
 	const void *addr = &current_thread_info()->flags;
 
@@ -126,7 +126,7 @@ static __always_inline void mwait_idle_with_hints(u32 eax, u32 ecx)
 
 	if (static_cpu_has_bug(X86_BUG_MONITOR) || !current_set_polling_and_test()) {
 #ifdef __SAFE_C__
-		__safec_clflush_and_monitor_ti();
+		__ksc_clflush_and_monitor_ti();
 #else
 		const void *addr = &current_thread_info()->flags;
 

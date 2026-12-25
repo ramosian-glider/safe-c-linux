@@ -26,50 +26,50 @@ static inline unsigned long ex_to_insn(const struct exception_table_entry *x)
 #else
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct exception_table_entry *__single
-__safec_ex_entry(void *p)
+__ksc_ex_entry(void *p)
 {
 	return __unsafe_forge_single(struct exception_table_entry *, p);
 }
 
 __unsafe static __always_inline const struct exception_table_entry *__single
-__safec_const_ex_entry(const void *p)
+__ksc_const_ex_entry(const void *p)
 {
 	return __unsafe_forge_single(const struct exception_table_entry *, p);
 }
 
-static __always_inline int __safec_ptr_delta(void *a, void *b)
+static __always_inline int __ksc_ptr_delta(void *a, void *b)
 {
 	return b - a;
 }
 
 static __always_inline size_t
-__safec_ex_count(struct exception_table_entry *start,
+__ksc_ex_count(struct exception_table_entry *start,
 		 struct exception_table_entry *finish)
 {
 	return ((unsigned long)finish - (unsigned long)start) / sizeof(*start);
 }
 
 __unsafe static __always_inline struct exception_table_entry *__bidi_indexable
-__safec_ex_arr(struct exception_table_entry *start, size_t count)
+__ksc_ex_arr(struct exception_table_entry *start, size_t count)
 {
 	return __unsafe_forge_bidi_indexable(struct exception_table_entry *,
 					     start, count * sizeof(*start));
 }
 
-__unsafe static __always_inline unsigned long __safec_deref_ulong(const void *key)
+__unsafe static __always_inline unsigned long __ksc_deref_ulong(const void *key)
 {
 	return *(const unsigned long *)key;
 }
 
 __unsafe static __always_inline const struct exception_table_entry *__bidi_indexable
-__safec_const_ex_arr(const struct exception_table_entry *base, size_t num)
+__ksc_const_ex_arr(const struct exception_table_entry *base, size_t num)
 {
 	return __unsafe_forge_bidi_indexable(
 		const struct exception_table_entry *, base, num * sizeof(*base));
 }
 
 __unsafe static __always_inline const struct exception_table_entry *__single
-__safec_res_to_ex(const void *res)
+__ksc_res_to_ex(const void *res)
 {
 	return __unsafe_forge_single(const struct exception_table_entry *, res);
 }
@@ -78,10 +78,10 @@ __safec_res_to_ex(const void *res)
 static void swap_ex(void *a, void *b, int size)
 {
 #ifdef __SAFE_C__
-	struct exception_table_entry *__single x = __safec_ex_entry(a);
-	struct exception_table_entry *__single y = __safec_ex_entry(b);
+	struct exception_table_entry *__single x = __ksc_ex_entry(a);
+	struct exception_table_entry *__single y = __ksc_ex_entry(b);
 	struct exception_table_entry tmp;
-	int delta = __safec_ptr_delta(a, b);
+	int delta = __ksc_ptr_delta(a, b);
 #else
 	struct exception_table_entry *x = a, *y = b, tmp;
 	int delta = b - a;
@@ -109,8 +109,8 @@ static void swap_ex(void *a, void *b, int size)
 static int cmp_ex_sort(const void *a, const void *b)
 {
 #ifdef __SAFE_C__
-	const struct exception_table_entry *__single x = __safec_const_ex_entry(a);
-	const struct exception_table_entry *__single y = __safec_const_ex_entry(b);
+	const struct exception_table_entry *__single x = __ksc_const_ex_entry(a);
+	const struct exception_table_entry *__single y = __ksc_const_ex_entry(b);
 #else
 	const struct exception_table_entry *x = a, *y = b;
 #endif
@@ -127,9 +127,9 @@ void sort_extable(struct exception_table_entry *start,
 		  struct exception_table_entry *finish)
 {
 #ifdef __SAFE_C__
-	size_t count = __safec_ex_count(start, finish);
+	size_t count = __ksc_ex_count(start, finish);
 	struct exception_table_entry *__bidi_indexable arr =
-		__safec_ex_arr(start, count);
+		__ksc_ex_arr(start, count);
 	sort(arr, count, sizeof(struct exception_table_entry),
 	     cmp_ex_sort, swap_ex);
 #else
@@ -163,8 +163,8 @@ static int cmp_ex_search(const void *key, const void *elt)
 {
 #ifdef __SAFE_C__
 	const struct exception_table_entry *__single _elt =
-		__safec_const_ex_entry(elt);
-	unsigned long _key = __safec_deref_ulong(key);
+		__ksc_const_ex_entry(elt);
+	unsigned long _key = __ksc_deref_ulong(key);
 #else
 	const struct exception_table_entry *_elt = elt;
 	unsigned long _key = *(unsigned long *)key;
@@ -187,7 +187,7 @@ static int cmp_ex_search(const void *key, const void *elt)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline const struct exception_table_entry *__safec_nullable
-__safec_bsearch_ex(const struct exception_table_entry *__bidi_indexable arr,
+__ksc_bsearch_ex(const struct exception_table_entry *__bidi_indexable arr,
 		   const unsigned long *key,
 		   size_t num)
 {
@@ -203,9 +203,9 @@ search_extable(const struct exception_table_entry *base,
 {
 #ifdef __SAFE_C__
 	const struct exception_table_entry *__bidi_indexable arr =
-		__safec_const_ex_arr(base, num);
+		__ksc_const_ex_arr(base, num);
 
-	return __safec_bsearch_ex(arr, &value, num);
+	return __ksc_bsearch_ex(arr, &value, num);
 #else
 	return bsearch(&value, base, num,
 		       sizeof(struct exception_table_entry), cmp_ex_search);

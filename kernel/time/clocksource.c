@@ -2094,7 +2094,7 @@ __unsafe static struct device device_clocksource = {
 	.bus	= &clocksource_subsys,
 };
 
-__unsafe static __always_inline int __safec_init_clocksource_sysfs(void)
+__unsafe static __always_inline int __ksc_init_clocksource_sysfs(void)
 {
 	int error;
 
@@ -2115,7 +2115,7 @@ __unsafe static __always_inline int __safec_init_clocksource_sysfs(void)
 
 static int __init init_clocksource_sysfs(void)
 {
-	return __safec_init_clocksource_sysfs();
+	return __ksc_init_clocksource_sysfs();
 }
 #else
 static struct device device_clocksource = {
@@ -2158,15 +2158,17 @@ static int __init __boot_override_clocksource(const char *_Noescape __safec_null
 	return 1;
 }
 
-__unsafe static __always_inline int __safec_boot_override_clocksource(char *str)
+__unsafe static __always_inline int __ksc_boot_override_clocksource(char *str)
 {
 	return __boot_override_clocksource(
 		__unsafe_forge_null_terminated(const char *__safec_nullable, str));
 }
 
-static int __init boot_override_clocksource(char *str)
+static int __init boot_override_clocksource(char *__safec_nullable str)
 {
-	return __safec_boot_override_clocksource(str);
+	if (!str)
+		return 0;
+	return __ksc_boot_override_clocksource(str);
 }
 
 __setup("clocksource=", boot_override_clocksource);
@@ -2179,7 +2181,7 @@ __setup("clocksource=", boot_override_clocksource);
  * as the clocksource override name
  */
 __unsafe static __always_inline const char *__null_terminated
-__safec_clock_cstr(char *str)
+__ksc_clock_cstr(char *str)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_null_terminated(const char *, str);
@@ -2188,9 +2190,14 @@ __safec_clock_cstr(char *str)
 #endif
 }
 
-static int __init boot_override_clock(char *str)
+static int __init boot_override_clock(char *__safec_nullable str)
 {
-	const char *__null_terminated s = __safec_clock_cstr(str);
+	const char *__null_terminated s;
+
+	if (!str)
+		return 0;
+
+	s = __ksc_clock_cstr(str);
 	if (!strcmp(s, "pmtmr")) {
 		pr_warn("clock=pmtmr is deprecated - use clocksource=acpi_pm\n");
 		return __boot_override_clocksource("acpi_pm");

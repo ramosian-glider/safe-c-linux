@@ -32,7 +32,7 @@ __unsafe extern struct exception_table_entry __stop___ex_table[];
 /* Cleared by build time tools if the table is already sorted. */
 __unsafe u32 __initdata __visible main_extable_sort_needed = 1;
 
-__unsafe static __always_inline void __safec_sort_main_extable_impl(void)
+__unsafe static __always_inline void __ksc_sort_main_extable_impl(void)
 {
 	sort_extable((struct exception_table_entry *)&__start___ex_table,
 		     (struct exception_table_entry *)&__stop___ex_table);
@@ -44,12 +44,12 @@ void __init sort_main_extable(void)
 	if (main_extable_sort_needed &&
 	    &__stop___ex_table > &__start___ex_table) {
 		pr_notice("Sorting __ex_table...\n");
-		__safec_sort_main_extable_impl();
+		__ksc_sort_main_extable_impl();
 	}
 }
 
 __unsafe static __always_inline const struct exception_table_entry *_Static
-__safec_search_kernel_extable_impl(unsigned long addr)
+__ksc_search_kernel_extable_impl(unsigned long addr)
 {
 	return search_extable((const struct exception_table_entry *)&__start___ex_table,
 			      (const struct exception_table_entry *)&__stop___ex_table -
@@ -61,7 +61,7 @@ __safec_search_kernel_extable_impl(unsigned long addr)
 const
 struct exception_table_entry *search_kernel_exception_table(unsigned long addr)
 {
-	return __safec_search_kernel_extable_impl(addr);
+	return __ksc_search_kernel_extable_impl(addr);
 }
 
 /* Given an address, look for it in the exception tables. */
@@ -174,7 +174,7 @@ void *dereference_kernel_function_descriptor(void *ptr)
 }
 #endif
 
-__unsafe static __always_inline unsigned long __safec_deref_func_desc(void *ptr)
+__unsafe static __always_inline unsigned long __ksc_deref_func_desc(void *ptr)
 {
 	return (unsigned long)dereference_function_descriptor(ptr);
 }
@@ -182,7 +182,7 @@ __unsafe static __always_inline unsigned long __safec_deref_func_desc(void *ptr)
 int func_ptr_is_kernel_text(void *ptr)
 {
 	unsigned long addr;
-	addr = __safec_deref_func_desc(ptr);
+	addr = __ksc_deref_func_desc(ptr);
 	if (core_kernel_text(addr))
 		return 1;
 	return is_module_text_address(addr);

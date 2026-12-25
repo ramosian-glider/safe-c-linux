@@ -291,14 +291,14 @@ __unsafe static __always_inline void idt_map_in_cea(void)
 }
 
 __unsafe static __always_inline const void *_Static
-__safec_irq_entry(int i)
+__ksc_irq_entry(int i)
 {
 	return __unsafe_forge_single(void *,
 		irq_entries_start + IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
 }
 
 __unsafe static __always_inline const void *_Static
-__safec_spurious_entry(int i)
+__ksc_spurious_entry(int i)
 {
 	return __unsafe_forge_single(void *,
 		spurious_entries_start + IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));
@@ -330,7 +330,7 @@ void __init idt_setup_apic_and_irq_gates(void)
 
 	for_each_clear_bit_from(i, system_vectors, FIRST_SYSTEM_VECTOR) {
 #ifdef __SAFE_C__
-		entry = __safec_irq_entry(i);
+		entry = __ksc_irq_entry(i);
 #else
 		entry = (void *)(irq_entries_start +
 				 IDT_ALIGN * (i - FIRST_EXTERNAL_VECTOR));
@@ -346,7 +346,7 @@ void __init idt_setup_apic_and_irq_gates(void)
 		 * /proc/interrupts.
 		 */
 #ifdef __SAFE_C__
-		entry = __safec_spurious_entry(i);
+		entry = __ksc_spurious_entry(i);
 #else
 		entry = (void *)(spurious_entries_start +
 				 IDT_ALIGN * (i - FIRST_SYSTEM_VECTOR));

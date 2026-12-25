@@ -401,19 +401,19 @@ EXPORT_SYMBOL_GPL(rcu_read_lock_any_held);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct rcu_synchronize *
-__safec_head_to_rcu_sync(struct rcu_head *head)
+__ksc_head_to_rcu_sync(struct rcu_head *head)
 {
 	return container_of(head, struct rcu_synchronize, head);
 }
 #else
-#define __safec_head_to_rcu_sync(head) container_of((head), struct rcu_synchronize, head)
+#define __ksc_head_to_rcu_sync(head) container_of((head), struct rcu_synchronize, head)
 #endif
 
 void wakeme_after_rcu(struct rcu_head *head)
 {
 	struct rcu_synchronize *rcu;
 
-	rcu = __safec_head_to_rcu_sync(head);
+	rcu = __ksc_head_to_rcu_sync(head);
 	complete(&rcu->completion);
 }
 EXPORT_SYMBOL_GPL(wakeme_after_rcu);
@@ -421,7 +421,7 @@ EXPORT_SYMBOL_GPL(wakeme_after_rcu);
 #ifdef __SAFE_C__
 __unsafe
 #endif
-static __always_inline void __safec_wait_rcu_gp(bool checktiny, unsigned int state, int n,
+static __always_inline void __ksc_wait_rcu_gp(bool checktiny, unsigned int state, int n,
 						call_rcu_func_t _Unchecked *crcu_array,
 						struct rcu_synchronize *rs_array)
 {
@@ -478,18 +478,18 @@ void __wait_rcu_gp(bool checktiny, unsigned int state, int n,
 		   call_rcu_func_t _Unchecked *crcu_array,
 		   struct rcu_synchronize *rs_array)
 {
-	__safec_wait_rcu_gp(checktiny, state, n, crcu_array, rs_array);
+	__ksc_wait_rcu_gp(checktiny, state, n, crcu_array, rs_array);
 }
 EXPORT_SYMBOL_GPL(__wait_rcu_gp);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_finish_rcuwait(struct rcuwait *w)
+__unsafe static __always_inline void __ksc_finish_rcuwait(struct rcuwait *w)
 {
 	rcu_assign_pointer(w->task, NULL);
 	__set_current_state(TASK_RUNNING);
 }
 #else
-static __always_inline void __safec_finish_rcuwait(struct rcuwait *w)
+static __always_inline void __ksc_finish_rcuwait(struct rcuwait *w)
 {
 	rcu_assign_pointer(w->task, NULL);
 	__set_current_state(TASK_RUNNING);
@@ -498,7 +498,7 @@ static __always_inline void __safec_finish_rcuwait(struct rcuwait *w)
 
 void finish_rcuwait(struct rcuwait *w)
 {
-	__safec_finish_rcuwait(w);
+	__ksc_finish_rcuwait(w);
 }
 EXPORT_SYMBOL_GPL(finish_rcuwait);
 

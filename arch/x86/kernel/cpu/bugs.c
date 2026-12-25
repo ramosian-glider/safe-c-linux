@@ -1049,7 +1049,7 @@ EXPORT_SYMBOL_FOR_KVM(gds_ucode_mitigated);
 void update_gds_msr(void)
 {
 	u64 mcu_ctrl_after;
-	u64 mcu_ctrl;
+	u64 mcu_ctrl = 0;
 
 	switch (gds_mitigation) {
 	case GDS_MITIGATION_OFF:
@@ -1262,7 +1262,7 @@ static void __init spectre_v1_apply_mitigation(void)
 	pr_info("%s\n", spectre_v1_strings[spectre_v1_mitigation]);
 }
 
-static int __init nospectre_v1_cmdline(char *str)
+static int __init nospectre_v1_cmdline(char *__safec_nullable str)
 {
 	spectre_v1_mitigation = SPECTRE_V1_MITIGATION_NONE;
 	return 0;

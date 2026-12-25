@@ -22,18 +22,18 @@ __unsafe static inline u32 arp_hashfn(const void *pkey, const struct net_device 
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct neigh_table *
-__safec_arp_dev_table(const struct net_device *dev)
+__ksc_arp_dev_table(const struct net_device *dev)
 {
 	return arp_table(dev_net(dev));
 }
 #else
-#define __safec_arp_dev_table(dev)	arp_table(dev_net(dev))
+#define __ksc_arp_dev_table(dev)	arp_table(dev_net(dev))
 #endif
 
 #ifdef CONFIG_INET
 __unsafe static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup_noref(struct net_device *dev, u32 key)
 {
-	struct neigh_table *tbl = __safec_arp_dev_table(dev);
+	struct neigh_table *tbl = __ksc_arp_dev_table(dev);
 
 	if (dev->flags & (IFF_LOOPBACK | IFF_POINTOPOINT))
 		key = INADDR_ANY;
@@ -62,27 +62,27 @@ static inline struct neighbour *__safec_nullable __ipv4_neigh_lookup(struct net_
 }
 
 __unsafe static __always_inline struct neighbour *
-__safec_ipv4_neigh_lookup(struct net_device *dev, const void *pkey)
+__ksc_ipv4_neigh_lookup(struct net_device *dev, const void *pkey)
 {
-	return neigh_lookup(__safec_arp_dev_table(dev), pkey, dev);
+	return neigh_lookup(__ksc_arp_dev_table(dev), pkey, dev);
 }
 
 static inline struct neighbour *ipv4_neigh_lookup(struct net_device *dev,
 						  const void *pkey)
 {
-	return __safec_ipv4_neigh_lookup(dev, pkey);
+	return __ksc_ipv4_neigh_lookup(dev, pkey);
 }
 
 __unsafe static __always_inline struct neighbour *
-__safec_ipv4_neigh_create(struct net_device *dev, const void *pkey)
+__ksc_ipv4_neigh_create(struct net_device *dev, const void *pkey)
 {
-	return neigh_create(__safec_arp_dev_table(dev), pkey, dev);
+	return neigh_create(__ksc_arp_dev_table(dev), pkey, dev);
 }
 
 static inline struct neighbour *ipv4_neigh_create(struct net_device *dev,
 						  const void *pkey)
 {
-	return __safec_ipv4_neigh_create(dev, pkey);
+	return __ksc_ipv4_neigh_create(dev, pkey);
 }
 
 static inline void __ipv4_confirm_neigh(struct net_device *dev, u32 key)

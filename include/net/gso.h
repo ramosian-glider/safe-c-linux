@@ -118,21 +118,21 @@ __unsafe static inline __sum16 gso_make_checksum(struct sk_buff *skb, __wsum res
 	return csum_fold(csum_partial(csum_start, plen, partial));
 }
 
-struct sk_buff *__skb_gso_segment(struct sk_buff *skb,
-				  netdev_features_t features, bool tx_path,
-				  unsigned int max_segs);
+struct sk_buff *__safec_nullable __skb_gso_segment(struct sk_buff *skb,
+						   netdev_features_t features, bool tx_path,
+						   unsigned int max_segs);
 
-static inline struct sk_buff *skb_gso_segment(struct sk_buff *skb,
-					      netdev_features_t features)
+static inline struct sk_buff *__safec_nullable skb_gso_segment(struct sk_buff *skb,
+							       netdev_features_t features)
 {
 	return __skb_gso_segment(skb, features, true, 0);
 }
 
-struct sk_buff *skb_eth_gso_segment(struct sk_buff *skb,
-				    netdev_features_t features, __be16 type);
+struct sk_buff *__safec_nullable skb_eth_gso_segment(struct sk_buff *skb,
+						     netdev_features_t features, __be16 type);
 
-struct sk_buff *skb_mac_gso_segment(struct sk_buff *skb,
-				    netdev_features_t features);
+struct sk_buff *__safec_nullable skb_mac_gso_segment(struct sk_buff *skb,
+						     netdev_features_t features);
 
 bool skb_gso_validate_network_len(const struct sk_buff *skb, unsigned int mtu);
 

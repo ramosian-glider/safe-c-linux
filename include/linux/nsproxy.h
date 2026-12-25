@@ -126,7 +126,7 @@ struct nsset {
 };
 
 #ifdef __SAFE_C__
-__unsafe static inline struct cred *__safec_nsproxy_cred_unconst(const struct cred *cred)
+__unsafe static inline struct cred *__ksc_nsproxy_cred_unconst(const struct cred *cred)
 {
 	return (struct cred *)cred;
 }
@@ -134,7 +134,7 @@ __unsafe static inline struct cred *__safec_nsproxy_cred_unconst(const struct cr
 static inline struct cred *__safec_nullable nsset_cred(struct nsset *set)
 {
 	if (set->flags & CLONE_NEWUSER)
-		return __safec_nsproxy_cred_unconst(set->cred);
+		return __ksc_nsproxy_cred_unconst(set->cred);
 
 	return NULL;
 }

@@ -2943,7 +2943,7 @@ void __init memblock_allow_resize(void)
 	__unsafe { memblock_can_resize = 1; }
 }
 
-static int __init early_memblock(char *p)
+static int __init early_memblock(char *__safec_nullable p)
 {
 #ifdef __SAFE_C__
 	if (mmb_cmdline_has_debug(p))
@@ -3736,11 +3736,14 @@ mmb_parse_reserve_mem(char *p, phys_addr_t *size_out, phys_addr_t *align_out,
 	return name_nt;
 }
 
-static int __init reserve_mem(char *p)
+static int __init reserve_mem(char *__safec_nullable p)
 {
 	const char *__safec_nullable __null_terminated name_nt;
 	phys_addr_t start, size, align, tmp;
 	int err = 0;
+
+	if (!p)
+		goto err_param;
 
 	name_nt = mmb_parse_reserve_mem(p, &size, &align, &err);
 	if (!name_nt) {
@@ -3771,7 +3774,7 @@ err_param:
 	return -EINVAL;
 }
 #else
-static int __init reserve_mem(char *p)
+static int __init reserve_mem(char *__safec_nullable p)
 {
 	phys_addr_t start, size, align, tmp;
 	char *name;

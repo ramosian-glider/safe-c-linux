@@ -496,7 +496,7 @@ struct scatterlist *sg_last(struct scatterlist *s, unsigned int);
 void sg_init_table(struct scatterlist *, unsigned int);
 void sg_init_one(struct scatterlist *, const void *, unsigned int);
 
-typedef struct scatterlist *(sg_alloc_fn)(unsigned int, gfp_t);
+typedef struct scatterlist *__safec_nullable (sg_alloc_fn)(unsigned int, gfp_t);
 typedef void (sg_free_fn)(struct scatterlist *, unsigned int);
 
 void __sg_free_table(struct sg_table *, unsigned int, unsigned int,

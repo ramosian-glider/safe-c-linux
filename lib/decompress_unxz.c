@@ -325,44 +325,44 @@ void *memmove(void *dest, const void *src, size_t size)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_unxz_error(void (*error)(char *x), const char *msg)
+__ksc_unxz_error(void (*error)(char *x), const char *msg)
 {
 	error(__unsafe_forge_single(char *, msg));
 }
 
 __unsafe static __always_inline struct xz_dec *_Owned __safec_nullable
-__safec_xz_dec_init(enum xz_mode mode, uint32_t dict_max)
+__ksc_xz_dec_init(enum xz_mode mode, uint32_t dict_max)
 {
 	return xz_dec_init(mode, dict_max);
 }
 
 __unsafe static __always_inline void
-__safec_xz_dec_end(struct xz_dec *_Owned __safec_nullable s)
+__ksc_xz_dec_end(struct xz_dec *_Owned __safec_nullable s)
 {
 	xz_dec_end(s);
 }
 
 __unsafe static __always_inline unsigned char *__safec_nullable
-__safec_xz_pick_in(unsigned char *__safec_nullable in,
+__ksc_xz_pick_in(unsigned char *__safec_nullable in,
 		   const unsigned char *__safec_nullable in_alloc)
 {
 	return in ? in : (unsigned char *)in_alloc;
 }
 
 __unsafe static __always_inline void
-__safec_xz_free_buf(void *_Owned __safec_nullable p)
+__ksc_xz_free_buf(void *_Owned __safec_nullable p)
 {
 	free(p);
 }
 
 static __always_inline long
-__safec_xz_flush(long (*flush)(void *src, unsigned long size), struct xz_buf *b)
+__ksc_xz_flush(long (*flush)(void *src, unsigned long size), struct xz_buf *b)
 {
 	__unsafe {
 		return flush(b->out, b->out_pos);
 	}
 }
-#define _unxz_error(msg) __safec_unxz_error(error, (msg))
+#define _unxz_error(msg) __ksc_unxz_error(error, (msg))
 #else
 #define _unxz_error(msg) error((msg))
 #endif
@@ -394,9 +394,9 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 
 #ifdef __SAFE_C__
 	if (fill == NULL && flush == NULL)
-		s = __safec_xz_dec_init(XZ_SINGLE, 0);
+		s = __ksc_xz_dec_init(XZ_SINGLE, 0);
 	else
-		s = __safec_xz_dec_init(XZ_DYNALLOC, (uint32_t)-1);
+		s = __ksc_xz_dec_init(XZ_DYNALLOC, (uint32_t)-1);
 #else
 	if (fill == NULL && flush == NULL)
 		s = xz_dec_init(XZ_SINGLE, 0);
@@ -439,7 +439,7 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 	}
 
 #ifdef __SAFE_C__
-	tmp_in = __safec_xz_pick_in(in, in_alloc);
+	tmp_in = __ksc_xz_pick_in(in, in_alloc);
 	if (!tmp_in)
 		goto error_alloc_in;
 	b.in = tmp_in;
@@ -488,7 +488,7 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 				 * it's not too bad.
 				 */
 #ifdef __SAFE_C__
-				if (__safec_xz_flush(flush, &b) != (long)b.out_pos)
+				if (__ksc_xz_flush(flush, &b) != (long)b.out_pos)
 #else
 				if (flush(b.out, b.out_pos) != (long)b.out_pos)
 #endif
@@ -500,8 +500,8 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 	}
 
 #ifdef __SAFE_C__
-	__safec_xz_free_buf(in_alloc);
-	__safec_xz_free_buf(out_alloc);
+	__ksc_xz_free_buf(in_alloc);
+	__ksc_xz_free_buf(out_alloc);
 #else
 	if (must_free_in)
 		free(in);
@@ -514,7 +514,7 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 		*in_used += b.in_pos;
 
 #ifdef __SAFE_C__
-	__safec_xz_dec_end(s);
+	__ksc_xz_dec_end(s);
 #else
 	xz_dec_end(s);
 #endif
@@ -551,9 +551,9 @@ STATIC int INIT unxz(unsigned char *in, long in_size,
 
 error_alloc_in:
 #ifdef __SAFE_C__
-	__safec_xz_free_buf(in_alloc);
-	__safec_xz_free_buf(out_alloc);
-	__safec_xz_dec_end(s);
+	__ksc_xz_free_buf(in_alloc);
+	__ksc_xz_free_buf(out_alloc);
+	__ksc_xz_dec_end(s);
 	_unxz_error("XZ decompressor ran out of memory");
 	return -1;
 #else
@@ -563,9 +563,9 @@ error_alloc_in:
 
 error_alloc_out:
 #ifdef __SAFE_C__
-	__safec_xz_free_buf(in_alloc);
-	__safec_xz_free_buf(out_alloc);
-	__safec_xz_dec_end(s);
+	__ksc_xz_free_buf(in_alloc);
+	__ksc_xz_free_buf(out_alloc);
+	__ksc_xz_dec_end(s);
 	_unxz_error("XZ decompressor ran out of memory");
 	return -1;
 #else
@@ -574,8 +574,8 @@ error_alloc_out:
 
 error_alloc_state:
 #ifdef __SAFE_C__
-	__safec_xz_free_buf(in_alloc);
-	__safec_xz_free_buf(out_alloc);
+	__ksc_xz_free_buf(in_alloc);
+	__ksc_xz_free_buf(out_alloc);
 #endif
 	_unxz_error("XZ decompressor ran out of memory");
 	return -1;

@@ -123,7 +123,7 @@ static inline unsigned int next_xfeature_order(unsigned int i, u64 mask)
 #define XSTATE_FLAG_ALIGNED64	BIT(1)
 
 static __always_inline void
-__safec_set_xfeature_name(const char *_Unchecked *feature_name,
+__ksc_set_xfeature_name(const char *_Unchecked *feature_name,
 			  const char *name)
 {
 	*feature_name = name;
@@ -157,7 +157,7 @@ int cpu_has_xfeatures(u64 xfeatures_needed, const char *_Unchecked *__safec_null
 		max_idx = ARRAY_SIZE(xfeature_names)-1;
 		xfeature_idx = min(xfeature_idx, max_idx);
 
-		__safec_set_xfeature_name(feature_name, xfeature_names[xfeature_idx]);
+		__ksc_set_xfeature_name(feature_name, xfeature_names[xfeature_idx]);
 	}
 
 	if (xfeatures_missing)
@@ -311,7 +311,7 @@ static void __init setup_xstate_cache(void)
 	sort(xfeature_uncompact_order, i, sizeof(unsigned int), compare_xstate_offsets, NULL);
 }
 
-__unsafe static __always_inline void __safec_print_xstate_feature(u64 mask)
+__unsafe static __always_inline void __ksc_print_xstate_feature(u64 mask)
 {
 	const char *_Unchecked __safec_nullable name = NULL;
 
@@ -328,7 +328,7 @@ static void __init print_xstate_features(void)
 	int i;
 
 	for (i = 0; i < XFEATURE_MAX; i++)
-		__safec_print_xstate_feature(BIT_ULL(i));
+		__ksc_print_xstate_feature(BIT_ULL(i));
 }
 
 /*
@@ -790,12 +790,12 @@ static int __init init_xstate_size(void)
  * We enabled the XSAVE hardware, but something went wrong and
  * we can not use it.  Disable it.
  */
-__unsafe static __always_inline void __safec_fpstate_reset_current(void)
+__unsafe static __always_inline void __ksc_fpstate_reset_current(void)
 {
 	fpstate_reset(x86_task_fpu(current));
 }
 
-__unsafe static __always_inline void __safec_setup_force_cpu_cap(unsigned int bit)
+__unsafe static __always_inline void __ksc_setup_force_cpu_cap(unsigned int bit)
 {
 	setup_force_cpu_cap(bit);
 }
@@ -821,7 +821,7 @@ static void __init fpu__init_disable_system_xstate(unsigned int legacy_size)
 	 */
 	init_fpstate.xfd = 0;
 
-	__safec_fpstate_reset_current();
+	__ksc_fpstate_reset_current();
 }
 
 static u64 __init host_default_mask(void)
@@ -969,7 +969,7 @@ void __init fpu__init_system_xstate(unsigned int legacy_size)
 	/* Set up compaction feature bit */
 	if (cpu_feature_enabled(X86_FEATURE_XSAVEC) ||
 	    cpu_feature_enabled(X86_FEATURE_XSAVES))
-		__safec_setup_force_cpu_cap(X86_FEATURE_XCOMPACTED);
+		__ksc_setup_force_cpu_cap(X86_FEATURE_XCOMPACTED);
 
 	/* Enable xstate instructions to be able to continue with initialization: */
 	fpu__init_cpu_xstate();
@@ -1018,7 +1018,7 @@ void __init fpu__init_system_xstate(unsigned int legacy_size)
 	 * X86_FEATURE_OSXSAVE is not set. Now that XSAVE is completely
 	 * functional, set the feature bit so depending code works.
 	 */
-	__safec_setup_force_cpu_cap(X86_FEATURE_OSXSAVE);
+	__ksc_setup_force_cpu_cap(X86_FEATURE_OSXSAVE);
 
 	print_xstate_offset_size();
 	{
@@ -1039,7 +1039,7 @@ out_disable:
 /*
  * Restore minimal FPU state after suspend:
  */
-__unsafe static __always_inline u64 __safec_current_xfd(void)
+__unsafe static __always_inline u64 __ksc_current_xfd(void)
 {
 	return x86_task_fpu(current)->fpstate->xfd;
 }
@@ -1062,7 +1062,7 @@ void fpu__resume_cpu(void)
 	}
 
 	if (fpu_state_size_dynamic())
-		wrmsrq(MSR_IA32_XFD, __safec_current_xfd());
+		wrmsrq(MSR_IA32_XFD, __ksc_current_xfd());
 }
 
 /*
@@ -1278,7 +1278,7 @@ __unsafe static void copy_feature(bool from_xstate, struct membuf *to, void *xst
  * It supports partial copy but @to.pos always starts from zero.
  */
 __unsafe static __always_inline void
-__safec_write_xstate_membuf(struct membuf *to, struct xregs_state *xsave,
+__ksc_write_xstate_membuf(struct membuf *to, struct xregs_state *xsave,
 			    unsigned int xfeature)
 {
 	void *__single __safec_nullable addr = __raw_xsave_addr(xsave, xfeature);
@@ -1394,7 +1394,7 @@ void __copy_xstate_to_uabi_buf(struct membuf to, struct fpstate *fpstate,
 			membuf_write(&to, &pkru, sizeof(pkru));
 		} else {
 #ifdef __SAFE_C__
-			__safec_write_xstate_membuf(&to, xsave, xfeature);
+			__ksc_write_xstate_membuf(&to, xsave, xfeature);
 #else
 			membuf_write(&to,
 				     __raw_xsave_addr(xsave, xfeature),
@@ -1426,7 +1426,7 @@ out:
  * It supports partial copy but @to.pos always starts from zero.
  */
 static __always_inline struct fpstate *
-__safec_task_fpstate(struct task_struct *tsk)
+__ksc_task_fpstate(struct task_struct *tsk)
 {
 	struct fpstate *ret;
 
@@ -1437,7 +1437,7 @@ __safec_task_fpstate(struct task_struct *tsk)
 void copy_xstate_to_uabi_buf(struct membuf to, struct task_struct *tsk,
 			     enum xstate_copy_mode copy_mode)
 {
-	struct fpstate *fpstate = __safec_task_fpstate(tsk);
+	struct fpstate *fpstate = __ksc_task_fpstate(tsk);
 
 	__copy_xstate_to_uabi_buf(to, fpstate,
 				  fpstate->user_xfeatures,
@@ -1643,7 +1643,7 @@ int copy_uabi_from_kernel_to_xstate(struct fpstate *fpstate, const void *kbuf, u
 int copy_sigframe_from_user_to_xstate(struct task_struct *tsk,
 				      const void __user *ubuf)
 {
-	return copy_uabi_to_xstate(__safec_task_fpstate(tsk), NULL, ubuf,
+	return copy_uabi_to_xstate(__ksc_task_fpstate(tsk), NULL, ubuf,
 				   &tsk->thread.pkru);
 }
 
@@ -1675,7 +1675,7 @@ static bool validate_independent_components(u64 mask)
  * The feature mask must be a subset of the independent features.
  */
 __unsafe static __always_inline int
-__safec_xstate_xsaves(struct xregs_state *xstate, u64 mask)
+__ksc_xstate_xsaves(struct xregs_state *xstate, u64 mask)
 {
 	int err;
 
@@ -1684,7 +1684,7 @@ __safec_xstate_xsaves(struct xregs_state *xstate, u64 mask)
 }
 
 __unsafe static __always_inline int
-__safec_xstate_xrstors(struct xregs_state *xstate, u64 mask)
+__ksc_xstate_xrstors(struct xregs_state *xstate, u64 mask)
 {
 	int err;
 
@@ -1699,7 +1699,7 @@ void xsaves(struct xregs_state *xstate, u64 mask)
 	if (!validate_independent_components(mask))
 		return;
 
-	err = __safec_xstate_xsaves(xstate, mask);
+	err = __ksc_xstate_xsaves(xstate, mask);
 	WARN_ON_ONCE(err);
 }
 
@@ -1723,7 +1723,7 @@ void xrstors(struct xregs_state *xstate, u64 mask)
 	if (!validate_independent_components(mask))
 		return;
 
-	err = __safec_xstate_xrstors(xstate, mask);
+	err = __ksc_xstate_xrstors(xstate, mask);
 	WARN_ON_ONCE(err);
 }
 
@@ -1746,7 +1746,7 @@ void xsaves_nmi(struct xregs_state *xstate, u64 mask)
 	if (!in_nmi())
 		return;
 
-	err = __safec_xstate_xsaves(xstate, mask);
+	err = __ksc_xstate_xsaves(xstate, mask);
 	WARN_ON_ONCE(err);
 }
 
@@ -1832,7 +1832,7 @@ static int __init xfd_update_static_branch(void)
 }
 arch_initcall(xfd_update_static_branch)
 
-static __always_inline void __safec_vfree_fpstate(struct fpu *fpu)
+static __always_inline void __ksc_vfree_fpstate(struct fpu *fpu)
 {
 	struct fpstate *fpstate;
 
@@ -1843,7 +1843,7 @@ static __always_inline void __safec_vfree_fpstate(struct fpu *fpu)
 
 void fpstate_free(struct fpu *fpu)
 {
-	__safec_vfree_fpstate(fpu);
+	__ksc_vfree_fpstate(fpu);
 }
 
 /**
@@ -2009,23 +2009,23 @@ static const u64 xstate_prctl_req[XFEATURE_MAX] = {
 };
 
 __unsafe static __always_inline unsigned long
-__safec_xstate_req_idx(unsigned long idx)
+__ksc_xstate_req_idx(unsigned long idx)
 {
 	return array_index_nospec(idx, ARRAY_SIZE(xstate_prctl_req));
 }
 
-__unsafe static __always_inline void __safec_sighand_lock_irq(void)
+__unsafe static __always_inline void __ksc_sighand_lock_irq(void)
 {
 	spin_lock_irq(&current->sighand->siglock);
 }
 
-__unsafe static __always_inline void __safec_sighand_unlock_irq(void)
+__unsafe static __always_inline void __ksc_sighand_unlock_irq(void)
 {
 	spin_unlock_irq(&current->sighand->siglock);
 }
 
 __unsafe static __always_inline void
-__safec_get_perm_sizes(struct fpu_guest *__safec_nullable guest_fpu,
+__ksc_get_perm_sizes(struct fpu_guest *__safec_nullable guest_fpu,
 		       unsigned int *ksize, unsigned int *usize)
 {
 	struct fpu *fpu = x86_task_fpu(current->group_leader);
@@ -2047,7 +2047,7 @@ static int xstate_request_perm(unsigned long idx, bool guest)
 	 * Look up the facility mask which can require more than
 	 * one xstate component.
 	 */
-	idx = __safec_xstate_req_idx(idx);
+	idx = __ksc_xstate_req_idx(idx);
 	requested = xstate_prctl_req[idx];
 	if (!requested)
 		return -EOPNOTSUPP;
@@ -2061,7 +2061,7 @@ static int xstate_request_perm(unsigned long idx, bool guest)
 		return 0;
 
 	/* Protect against concurrent modifications */
-	__safec_sighand_lock_irq();
+	__ksc_sighand_lock_irq();
 	permitted = xstate_get_group_perm(guest);
 
 	/* First vCPU allocation locks the permissions. */
@@ -2069,7 +2069,7 @@ static int xstate_request_perm(unsigned long idx, bool guest)
 		ret = -EBUSY;
 	else
 		ret = __xstate_request_perm(permitted, requested, guest);
-	__safec_sighand_unlock_irq();
+	__ksc_sighand_unlock_irq();
 	return ret;
 }
 
@@ -2085,15 +2085,15 @@ int __xfd_enable_feature(u64 xfd_err, struct fpu_guest *guest_fpu)
 	}
 
 	/* Protect against concurrent modifications */
-	__safec_sighand_lock_irq();
+	__ksc_sighand_lock_irq();
 
 	/* If not permitted let it die */
 	if ((xstate_get_group_perm(!!guest_fpu) & xfd_event) != xfd_event) {
-		__safec_sighand_unlock_irq();
+		__ksc_sighand_unlock_irq();
 		return -EPERM;
 	}
 
-	__safec_get_perm_sizes(guest_fpu, &ksize, &usize);
+	__ksc_get_perm_sizes(guest_fpu, &ksize, &usize);
 
 	/*
 	 * The feature is permitted. State size is sufficient.  Dropping
@@ -2101,7 +2101,7 @@ int __xfd_enable_feature(u64 xfd_err, struct fpu_guest *guest_fpu)
 	 * another task, the retrieved buffer sizes are valid for the
 	 * currently requested feature(s).
 	 */
-	__safec_sighand_unlock_irq();
+	__ksc_sighand_unlock_irq();
 
 	/*
 	 * Try to allocate a new fpstate. If that fails there is no way
@@ -2148,7 +2148,7 @@ EXPORT_SYMBOL_FOR_KVM(xstate_get_guest_group_perm);
  * XFEATURE_XTILE_DATA(18) this would be XFEATURE_XTILE_DATA(18).
  */
 __unsafe static __always_inline long
-__safec_put_user_u64(u64 val, unsigned long arg2)
+__ksc_put_user_u64(u64 val, unsigned long arg2)
 {
 	u64 __user *__single uptr = __unsafe_forge_single(u64 __user *, arg2);
 
@@ -2164,7 +2164,7 @@ long fpu_xstate_prctl(int option, unsigned long arg2)
 	switch (option) {
 	case ARCH_GET_XCOMP_SUPP:
 		supported = fpu_user_cfg.max_features |	fpu_user_cfg.legacy_features;
-		return __safec_put_user_u64(supported, arg2);
+		return __ksc_put_user_u64(supported, arg2);
 
 	case ARCH_GET_XCOMP_PERM:
 		/*
@@ -2173,12 +2173,12 @@ long fpu_xstate_prctl(int option, unsigned long arg2)
 		 */
 		permitted = xstate_get_host_group_perm();
 		permitted &= XFEATURE_MASK_USER_SUPPORTED;
-		return __safec_put_user_u64(permitted, arg2);
+		return __ksc_put_user_u64(permitted, arg2);
 
 	case ARCH_GET_XCOMP_GUEST_PERM:
 		permitted = xstate_get_guest_group_perm();
 		permitted &= XFEATURE_MASK_USER_SUPPORTED;
-		return __safec_put_user_u64(permitted, arg2);
+		return __ksc_put_user_u64(permitted, arg2);
 
 	case ARCH_REQ_XCOMP_GUEST_PERM:
 		guest = true;

@@ -518,7 +518,7 @@ __unsafe static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
 				continue;
 
 #ifdef __SAFE_C__
-			ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+			ci = &__ksc_cacheinfo_list(this_cpu_ci->info_list,
 						     this_cpu_ci->num_leaves)[index];
 #else
 			ci = this_cpu_ci->info_list + index;
@@ -547,7 +547,7 @@ __unsafe static int __cache_amd_cpumap_setup(unsigned int cpu, int index,
 				continue;
 
 #ifdef __SAFE_C__
-			ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+			ci = &__ksc_cacheinfo_list(this_cpu_ci->info_list,
 						     this_cpu_ci->num_leaves)[index];
 #else
 			ci = this_cpu_ci->info_list + index;
@@ -584,7 +584,7 @@ __unsafe static void __cache_cpumap_setup(unsigned int cpu, int index,
 	}
 
 #ifdef __SAFE_C__
-	ci = &__safec_cacheinfo_list(this_cpu_ci->info_list,
+	ci = &__ksc_cacheinfo_list(this_cpu_ci->info_list,
 				     this_cpu_ci->num_leaves)[index];
 #else
 	ci = this_cpu_ci->info_list + index;
@@ -606,7 +606,7 @@ __unsafe static void __cache_cpumap_setup(unsigned int cpu, int index,
 				continue;
 
 #ifdef __SAFE_C__
-			sibling_ci = &__safec_cacheinfo_list(sib_cpu_ci->info_list,
+			sibling_ci = &__ksc_cacheinfo_list(sib_cpu_ci->info_list,
 							     sib_cpu_ci->num_leaves)[index];
 #else
 			sibling_ci = sib_cpu_ci->info_list + index;
@@ -645,7 +645,7 @@ __unsafe static int ci_populate_leaves(unsigned int cpu)
 	struct cpu_cacheinfo *this_cpu_ci = get_cpu_cacheinfo(cpu);
 #ifdef __SAFE_C__
 	struct cacheinfo *__bidi_indexable ci =
-		__safec_cacheinfo_list(this_cpu_ci->info_list,
+		__ksc_cacheinfo_list(this_cpu_ci->info_list,
 				       this_cpu_ci->num_leaves);
 #else
 	struct cacheinfo *ci = this_cpu_ci->info_list;
@@ -789,7 +789,7 @@ bool get_cache_aps_delayed_init(void)
 	return ret;
 }
 
-static int cache_rendezvous_handler(void *unused)
+static int cache_rendezvous_handler(void *__safec_nullable unused)
 {
 	if (get_cache_aps_delayed_init() || !cpu_online(smp_processor_id()))
 		cache_cpu_init();

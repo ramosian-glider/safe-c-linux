@@ -520,7 +520,7 @@ __unsafe int call_usermodehelper_exec(struct subprocess_info *sub_info, int wait
 	sub_info->complete = (wait == UMH_NO_WAIT) ? NULL : &done;
 	sub_info->wait = wait;
 
-	__unsafe { queue_work(__safec_wq_nonnull(system_dfl_wq), &sub_info->work); }
+	__unsafe { queue_work(__ksc_wq_nonnull(system_dfl_wq), &sub_info->work); }
 	if (wait == UMH_NO_WAIT)	/* task has freed sub_info */
 		goto unlock;
 
@@ -570,7 +570,7 @@ EXPORT_SYMBOL(call_usermodehelper_exec);
  * call_usermodehelper_exec().
  */
 __unsafe static __always_inline int
-__safec_call_usermodehelper_impl(const char *path, char *_Unchecked *argv,
+__ksc_call_usermodehelper_impl(const char *path, char *_Unchecked *argv,
 				 char *_Unchecked *__safec_nullable envp, int wait)
 {
 	struct subprocess_info *info;
@@ -587,7 +587,7 @@ __safec_call_usermodehelper_impl(const char *path, char *_Unchecked *argv,
 int call_usermodehelper(const char *path, char *_Unchecked *argv,
 			char *_Unchecked *__safec_nullable envp, int wait)
 {
-	return __safec_call_usermodehelper_impl(path, argv, envp, wait);
+	return __ksc_call_usermodehelper_impl(path, argv, envp, wait);
 }
 EXPORT_SYMBOL(call_usermodehelper);
 

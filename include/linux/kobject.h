@@ -244,7 +244,7 @@ struct kset *__safec_nullable __must_check kset_create_and_add(const char *name,
 							      const struct kset_uevent_ops *__safec_nullable u,
 							      struct kobject *__safec_nullable parent_kobj);
 
-__unsafe static inline struct kset *__safec_to_kset(struct kobject *kobj)
+__unsafe static inline struct kset *__ksc_to_kset(struct kobject *kobj)
 {
 	return container_of(kobj, struct kset, kobj);
 }
@@ -253,7 +253,7 @@ static inline struct kset *__safec_nullable to_kset(struct kobject *__safec_null
 {
 	if (!kobj)
 		return NULL;
-	return __safec_to_kset(kobj);
+	return __ksc_to_kset(kobj);
 }
 
 static inline struct kset *__safec_nullable kset_get(struct kset *__safec_nullable k)

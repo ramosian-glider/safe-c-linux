@@ -93,7 +93,7 @@ intel_or_misc_features_shadow(unsigned long val)
 #pragma clang diagnostic pop
 #endif
 
-static int __init ring3mwait_disable(char *__unused)
+static int __init ring3mwait_disable(char *__safec_nullable __unused)
 {
 	__unsafe { ring3mwait_disabled = true; }
 	return 1;

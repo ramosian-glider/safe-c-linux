@@ -68,7 +68,7 @@ EXPORT_SYMBOL(jiffies);
 
 __unsafe static bool cs_jiffies_registered __initdata;
 
-__unsafe static __always_inline void __safec_reg_cs_jiffies(void)
+__unsafe static __always_inline void __ksc_reg_cs_jiffies(void)
 {
 	__clocksource_register(&clocksource_jiffies);
 }
@@ -80,7 +80,7 @@ __weak
 clocksource_default_clock(void)
 {
 	if (!cs_jiffies_registered) {
-		__safec_reg_cs_jiffies();
+		__ksc_reg_cs_jiffies();
 		cs_jiffies_registered = true;
 	}
 	return &clocksource_jiffies;
@@ -89,14 +89,14 @@ clocksource_default_clock(void)
 __unsafe static struct clocksource refined_jiffies;
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_init_refined_jiffies(void)
+__unsafe static __always_inline void __ksc_init_refined_jiffies(void)
 {
 	refined_jiffies = clocksource_jiffies;
 	refined_jiffies.name = "refined-jiffies";
 }
 #endif
 
-__unsafe static __always_inline void __safec_reg_refined_jiffies(void)
+__unsafe static __always_inline void __ksc_reg_refined_jiffies(void)
 {
 	__clocksource_register(&refined_jiffies);
 }
@@ -107,7 +107,7 @@ void __init register_refined_jiffies(long cycles_per_second)
 	long cycles_per_tick;
 
 #ifdef __SAFE_C__
-	__safec_init_refined_jiffies();
+	__ksc_init_refined_jiffies();
 #else
 	refined_jiffies = clocksource_jiffies;
 	refined_jiffies.name = "refined-jiffies";
@@ -127,7 +127,7 @@ void __init register_refined_jiffies(long cycles_per_second)
 
 	refined_jiffies.mult = ((u32)nsec_per_tick) << JIFFIES_SHIFT;
 
-	__safec_reg_refined_jiffies();
+	__ksc_reg_refined_jiffies();
 }
 
 #ifdef CONFIG_SYSCTL

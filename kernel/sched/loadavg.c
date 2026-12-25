@@ -71,7 +71,7 @@ EXPORT_SYMBOL(avenrun); /* should be removed */
  * These values are estimates at best, so no need for locking.
  */
 __unsafe static __always_inline void
-__safec_loadavg_store(unsigned long *loads, unsigned long v0,
+__ksc_loadavg_store(unsigned long *loads, unsigned long v0,
 		      unsigned long v1, unsigned long v2)
 {
 	unsigned long *__bidi_indexable l =
@@ -85,7 +85,7 @@ __safec_loadavg_store(unsigned long *loads, unsigned long v0,
 
 void get_avenrun(unsigned long *loads, unsigned long offset, int shift)
 {
-	__safec_loadavg_store(loads,
+	__ksc_loadavg_store(loads,
 			      (avenrun[0] + offset) << shift,
 			      (avenrun[1] + offset) << shift,
 			      (avenrun[2] + offset) << shift);

@@ -25,7 +25,7 @@ struct icmp_err {
   unsigned int	fatal:1;
 };
 
-extern const struct icmp_err icmp_err_convert[];
+extern const struct icmp_err icmp_err_convert[NR_ICMP_UNREACH + 1];
 #define ICMP_INC_STATS(net, field)	SNMP_INC_STATS((net)->mib.icmp_statistics, field)
 #define __ICMP_INC_STATS(net, field)	__SNMP_INC_STATS((net)->mib.icmp_statistics, field)
 #define ICMPMSGOUT_INC_STATS(net, field)	SNMP_INC_STATS_ATOMIC_LONG((net)->mib.icmpmsg_statistics, field+256)

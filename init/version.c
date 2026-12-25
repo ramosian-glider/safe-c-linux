@@ -19,7 +19,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline ssize_t
-__safec_copy_early_hostname(char *arg, size_t bufsize)
+__ksc_copy_early_hostname(char *arg, size_t bufsize)
 {
 	const char *__null_terminated s =
 		__unsafe_forge_null_terminated(const char *, arg);
@@ -28,7 +28,7 @@ __safec_copy_early_hostname(char *arg, size_t bufsize)
 }
 #endif
 
-static int __init early_hostname(char *arg)
+static int __init early_hostname(char *__safec_nullable arg)
 {
 	size_t bufsize = sizeof(init_uts_ns.name.nodename);
 	size_t maxlen  = bufsize - 1;
@@ -37,7 +37,7 @@ static int __init early_hostname(char *arg)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (__safec_copy_early_hostname(arg, bufsize) < 0)
+	if (__ksc_copy_early_hostname(arg, bufsize) < 0)
 		pr_warn("hostname parameter exceeds %zu characters and will be truncated\n",
 			maxlen);
 #else

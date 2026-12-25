@@ -550,7 +550,7 @@ serio_push_event_locked(struct serio_event *_Owned event, void *object,
 	event->owner = owner;
 
 	list_add_tail(&event->node, &serio_event_list);
-	queue_work(__safec_wq_nonnull(system_long_wq), &serio_event_work);
+	queue_work(__ksc_wq_nonnull(system_long_wq), &serio_event_work);
 }
 
 static int

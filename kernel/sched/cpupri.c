@@ -210,29 +210,29 @@ int cpupri_find_fitness(struct cpupri *cp, struct task_struct *p,
  * Returns: (void)
  */
 __unsafe static __always_inline bool
-__safec_cpupri_has_arr(const struct cpupri *cp)
+__ksc_cpupri_has_arr(const struct cpupri *cp)
 {
 	return cp->cpu_to_pri != NULL;
 }
 
 __unsafe static __always_inline int
-__safec_cpupri_get(const struct cpupri *cp, int cpu)
+__ksc_cpupri_get(const struct cpupri *cp, int cpu)
 {
 	return cp->cpu_to_pri[cpu];
 }
 
 __unsafe static __always_inline void
-__safec_cpupri_set(struct cpupri *cp, int cpu, int pri)
+__ksc_cpupri_set(struct cpupri *cp, int cpu, int pri)
 {
 	cp->cpu_to_pri[cpu] = pri;
 }
 
-__unsafe static __always_inline void __safec_cpupri_bug_on(bool cond)
+__unsafe static __always_inline void __ksc_cpupri_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
 
-__unsafe static __always_inline bool __safec_cpupri_alloc(struct cpupri *cp)
+__unsafe static __always_inline bool __ksc_cpupri_alloc(struct cpupri *cp)
 {
 #ifdef __SAFE_C__
 	int *__bidi_indexable __safec_nullable arr =
@@ -250,7 +250,7 @@ __unsafe static __always_inline bool __safec_cpupri_alloc(struct cpupri *cp)
 	return true;
 }
 
-__unsafe static __always_inline void __safec_cpupri_free(struct cpupri *cp)
+__unsafe static __always_inline void __ksc_cpupri_free(struct cpupri *cp)
 {
 	kfree(cp->cpu_to_pri);
 #ifdef __SAFE_C__
@@ -264,13 +264,13 @@ void cpupri_set(struct cpupri *cp, int cpu, int newpri)
 	int oldpri;
 	int do_mb = 0;
 
-	if (!__safec_cpupri_has_arr(cp))
+	if (!__ksc_cpupri_has_arr(cp))
 		return;
-	oldpri = __safec_cpupri_get(cp, cpu);
+	oldpri = __ksc_cpupri_get(cp, cpu);
 
 	newpri = convert_prio(newpri);
 
-	__safec_cpupri_bug_on(newpri >= CPUPRI_NR_PRIORITIES);
+	__ksc_cpupri_bug_on(newpri >= CPUPRI_NR_PRIORITIES);
 
 	if (newpri == oldpri)
 		return;
@@ -321,7 +321,7 @@ void cpupri_set(struct cpupri *cp, int cpu, int newpri)
 		cpumask_clear_cpu(cpu, vec->mask);
 	}
 
-	__safec_cpupri_set(cp, cpu, newpri);
+	__ksc_cpupri_set(cp, cpu, newpri);
 }
 
 /**
@@ -342,11 +342,11 @@ int cpupri_init(struct cpupri *cp)
 			goto cleanup;
 	}
 
-	if (!__safec_cpupri_alloc(cp))
+	if (!__ksc_cpupri_alloc(cp))
 		goto cleanup;
 
 	for_each_possible_cpu(i)
-		__safec_cpupri_set(cp, i, CPUPRI_INVALID);
+		__ksc_cpupri_set(cp, i, CPUPRI_INVALID);
 
 	return 0;
 
@@ -364,7 +364,7 @@ void cpupri_cleanup(struct cpupri *cp)
 {
 	int i;
 
-	__safec_cpupri_free(cp);
+	__ksc_cpupri_free(cp);
 	for (i = 0; i < CPUPRI_NR_PRIORITIES; i++)
 		free_cpumask_var(cp->pri_to_cpu[i].mask);
 }

@@ -53,7 +53,7 @@ struct ce_unbind {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_validate_ce_cpumask(struct clock_event_device *dev)
+__ksc_validate_ce_cpumask(struct clock_event_device *dev)
 {
 	if (!dev->cpumask) {
 		WARN_ON(num_possible_cpus() > 1);
@@ -67,7 +67,7 @@ __safec_validate_ce_cpumask(struct clock_event_device *dev)
 	}
 }
 
-__unsafe static __always_inline void __safec_clockevents_suspend(void)
+__unsafe static __always_inline void __ksc_clockevents_suspend(void)
 {
 	struct clock_event_device *dev;
 
@@ -76,7 +76,7 @@ __unsafe static __always_inline void __safec_clockevents_suspend(void)
 			dev->suspend(dev);
 }
 
-__unsafe static __always_inline void __safec_clockevents_resume(void)
+__unsafe static __always_inline void __ksc_clockevents_resume(void)
 {
 	struct clock_event_device *dev;
 
@@ -85,7 +85,7 @@ __unsafe static __always_inline void __safec_clockevents_resume(void)
 			dev->resume(dev);
 }
 #else
-static inline void __safec_validate_ce_cpumask(struct clock_event_device *dev)
+static inline void __ksc_validate_ce_cpumask(struct clock_event_device *dev)
 {
 	if (!dev->cpumask) {
 		WARN_ON(num_possible_cpus() > 1);
@@ -99,7 +99,7 @@ static inline void __safec_validate_ce_cpumask(struct clock_event_device *dev)
 	}
 }
 
-static inline void __safec_clockevents_suspend(void)
+static inline void __ksc_clockevents_suspend(void)
 {
 	struct clock_event_device *dev;
 
@@ -108,7 +108,7 @@ static inline void __safec_clockevents_suspend(void)
 			dev->suspend(dev);
 }
 
-static inline void __safec_clockevents_resume(void)
+static inline void __ksc_clockevents_resume(void)
 {
 	struct clock_event_device *dev;
 
@@ -505,17 +505,17 @@ static void clockevents_notify_released(void)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void *__safec_ce_unbind_to_arg(struct ce_unbind *cu)
+__unsafe static __always_inline void *__ksc_ce_unbind_to_arg(struct ce_unbind *cu)
 {
 	return cu;
 }
-__unsafe static __always_inline struct ce_unbind *__safec_arg_to_ce_unbind(void *arg)
+__unsafe static __always_inline struct ce_unbind *__ksc_arg_to_ce_unbind(void *arg)
 {
 	return arg;
 }
 #else
-#define __safec_ce_unbind_to_arg(cu) ((void *)(cu))
-#define __safec_arg_to_ce_unbind(arg) ((struct ce_unbind *)(arg))
+#define __ksc_ce_unbind_to_arg(cu) ((void *)(cu))
+#define __ksc_arg_to_ce_unbind(arg) ((struct ce_unbind *)(arg))
 #endif
 
 /*
@@ -576,7 +576,7 @@ static int __clockevents_try_unbind(struct clock_event_device *ced, int cpu)
 static void __clockevents_unbind(void *arg)
 {
 #ifdef __SAFE_C__
-	struct ce_unbind *__single cu = __safec_arg_to_ce_unbind(arg);
+	struct ce_unbind *__single cu = __ksc_arg_to_ce_unbind(arg);
 #else
 	struct ce_unbind *cu = arg;
 #endif
@@ -601,7 +601,7 @@ static int clockevents_unbind(struct clock_event_device *ced, int cpu)
 	struct ce_unbind cu = { .ce = ced, .res = -ENODEV };
 
 	smp_call_function_single(cpu, __clockevents_unbind,
-				 __safec_ce_unbind_to_arg(&cu), 1);
+				 __ksc_ce_unbind_to_arg(&cu), 1);
 	return cu.res;
 }
 
@@ -630,7 +630,7 @@ void clockevents_register_device(struct clock_event_device *dev)
 	/* Initialize state to DETACHED */
 	clockevent_set_state(dev, CLOCK_EVT_STATE_DETACHED);
 
-	__safec_validate_ce_cpumask(dev);
+	__ksc_validate_ce_cpumask(dev);
 
 	raw_spin_lock_irqsave(&clockevents_lock, flags);
 
@@ -772,7 +772,7 @@ void clockevents_exchange_device(struct clock_event_device *__safec_nullable old
  */
 void clockevents_suspend(void)
 {
-	__safec_clockevents_suspend();
+	__ksc_clockevents_suspend();
 }
 
 /**
@@ -780,7 +780,7 @@ void clockevents_suspend(void)
  */
 void clockevents_resume(void)
 {
-	__safec_clockevents_resume();
+	__ksc_clockevents_resume();
 }
 
 #ifdef CONFIG_HOTPLUG_CPU
@@ -844,8 +844,8 @@ static ssize_t current_device_show(struct device *dev,
 				   struct device_attribute *attr,
 				   char *buf);
 #ifdef __SAFE_C__
-__unsafe static ssize_t __safec_current_device_show(struct device *dev, char *buf);
-__unsafe static ssize_t __safec_unbind_device_locked(struct device *dev, const char *_Noescape name);
+__unsafe static ssize_t __ksc_current_device_show(struct device *dev, char *buf);
+__unsafe static ssize_t __ksc_unbind_device_locked(struct device *dev, const char *_Noescape name);
 #endif
 
 static ssize_t current_device_show(struct device *dev,
@@ -853,7 +853,7 @@ static ssize_t current_device_show(struct device *dev,
 				   char *buf)
 {
 #ifdef __SAFE_C__
-	return __safec_current_device_show(dev, buf);
+	return __ksc_current_device_show(dev, buf);
 #else
 	struct tick_device *td;
 	ssize_t count = 0;
@@ -881,7 +881,7 @@ static ssize_t unbind_device_store(struct device *dev,
 
 	mutex_lock(&clockevents_mutex);
 #ifdef __SAFE_C__
-	ret = __safec_unbind_device_locked(dev, name);
+	ret = __ksc_unbind_device_locked(dev, name);
 #else
 	{
 		struct clock_event_device *ce = NULL, *iter;
@@ -916,7 +916,7 @@ __unsafe static struct device tick_bc_dev = {
 };
 
 #ifdef __SAFE_C__
-__unsafe static struct tick_device *__safec_tick_get_tick_dev(struct device *dev)
+__unsafe static struct tick_device *__ksc_tick_get_tick_dev(struct device *dev)
 {
 	return dev == &tick_bc_dev ? tick_get_broadcast_device() :
 		&per_cpu(tick_cpu_device, dev->id);
@@ -929,7 +929,7 @@ static struct tick_device *tick_get_tick_dev(struct device *dev)
 }
 #endif
 
-__unsafe static __always_inline int __safec_tick_bc_init_sysfs_impl(void)
+__unsafe static __always_inline int __ksc_tick_bc_init_sysfs_impl(void)
 {
 	int err = device_register(&tick_bc_dev);
 
@@ -940,11 +940,11 @@ __unsafe static __always_inline int __safec_tick_bc_init_sysfs_impl(void)
 
 static __init int tick_broadcast_init_sysfs(void)
 {
-	return __safec_tick_bc_init_sysfs_impl();
+	return __ksc_tick_bc_init_sysfs_impl();
 }
 #else
 #ifdef __SAFE_C__
-__unsafe static struct tick_device *__safec_tick_get_tick_dev(struct device *dev)
+__unsafe static struct tick_device *__ksc_tick_get_tick_dev(struct device *dev)
 {
 	return &per_cpu(tick_cpu_device, dev->id);
 }
@@ -958,20 +958,20 @@ static inline int tick_broadcast_init_sysfs(void) { return 0; }
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static ssize_t __safec_current_device_show(struct device *dev, char *buf)
+__unsafe static ssize_t __ksc_current_device_show(struct device *dev, char *buf)
 {
 	struct tick_device *td;
 	ssize_t count = 0;
 
 	raw_spin_lock_irq(&clockevents_lock);
-	td = __safec_tick_get_tick_dev(dev);
+	td = __ksc_tick_get_tick_dev(dev);
 	if (td && td->evtdev)
 		count = sysfs_emit(buf, "%s\n", td->evtdev->name);
 	raw_spin_unlock_irq(&clockevents_lock);
 	return count;
 }
 
-__unsafe static ssize_t __safec_unbind_device_locked(struct device *dev, const char *_Noescape name)
+__unsafe static ssize_t __ksc_unbind_device_locked(struct device *dev, const char *_Noescape name)
 {
 	struct clock_event_device *__safec_nullable ce = 0, *iter;
 	ssize_t ret = -ENODEV;
@@ -993,7 +993,7 @@ __unsafe static ssize_t __safec_unbind_device_locked(struct device *dev, const c
 	return ret;
 }
 
-__unsafe static __always_inline int __safec_init_tick_percpu_dev(int cpu)
+__unsafe static __always_inline int __ksc_init_tick_percpu_dev(int cpu)
 {
 	struct device *dev = &per_cpu(tick_percpu_dev, cpu);
 	int err;
@@ -1008,7 +1008,7 @@ __unsafe static __always_inline int __safec_init_tick_percpu_dev(int cpu)
 	return err;
 }
 
-__unsafe static __always_inline int __safec_register_clockevents_subsys(void)
+__unsafe static __always_inline int __ksc_register_clockevents_subsys(void)
 {
 	return subsys_system_register(&clockevents_subsys, NULL);
 }
@@ -1020,7 +1020,7 @@ static int __init tick_init_sysfs(void)
 
 	for_each_possible_cpu(cpu) {
 #ifdef __SAFE_C__
-		int err = __safec_init_tick_percpu_dev(cpu);
+		int err = __ksc_init_tick_percpu_dev(cpu);
 #else
 		struct device *dev = &per_cpu(tick_percpu_dev, cpu);
 		int err;
@@ -1042,7 +1042,7 @@ static int __init tick_init_sysfs(void)
 static int __init clockevents_init_sysfs(void)
 {
 #ifdef __SAFE_C__
-	int err = __safec_register_clockevents_subsys();
+	int err = __ksc_register_clockevents_subsys();
 #else
 	int err = subsys_system_register(&clockevents_subsys, NULL);
 #endif

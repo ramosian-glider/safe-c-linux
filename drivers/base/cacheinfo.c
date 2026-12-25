@@ -29,7 +29,7 @@ static DEFINE_PER_CPU(struct cpu_cacheinfo, ci_cpu_cacheinfo);
 #define per_cpu_cacheinfo(cpu)	(ci_cacheinfo(cpu)->info_list)
 #ifdef __SAFE_C__
 #define per_cpu_cacheinfo_idx(cpu, idx)		\
-				(__safec_cacheinfo_list(per_cpu_cacheinfo(cpu), cache_leaves(cpu)) + (idx))
+				(__ksc_cacheinfo_list(per_cpu_cacheinfo(cpu), cache_leaves(cpu)) + (idx))
 #else
 #define per_cpu_cacheinfo_idx(cpu, idx)		\
 				(per_cpu_cacheinfo(cpu) + (idx))
@@ -721,17 +721,17 @@ struct safec_cache_dev_box {
 	struct device *_Unchecked __safec_nullable ptr;
 };
 __unsafe static DEFINE_PER_CPU(struct safec_cache_dev_box, ci_cache_dev);
-__unsafe static inline struct device *__safec_nullable __safec_cache_dev_get(unsigned int cpu)
+__unsafe static inline struct device *__safec_nullable __ksc_cache_dev_get(unsigned int cpu)
 {
 	return per_cpu(ci_cache_dev, cpu).ptr;
 }
-__unsafe static inline void __safec_cache_dev_set(unsigned int cpu,
+__unsafe static inline void __ksc_cache_dev_set(unsigned int cpu,
 						  struct device *__safec_nullable val)
 {
 	per_cpu(ci_cache_dev, cpu).ptr = val;
 }
-#define per_cpu_cache_dev_set(cpu, val)	__safec_cache_dev_set(cpu, val)
-#define per_cpu_cache_dev(cpu)		__safec_cache_dev_get(cpu)
+#define per_cpu_cache_dev_set(cpu, val)	__ksc_cache_dev_set(cpu, val)
+#define per_cpu_cache_dev(cpu)		__ksc_cache_dev_get(cpu)
 
 __unsafe static cpumask_t cache_dev_map;
 
@@ -740,7 +740,7 @@ struct safec_index_dev_box {
 	void *_Unchecked __safec_nullable ptr;
 };
 __unsafe static DEFINE_PER_CPU(struct safec_index_dev_box, ci_index_dev);
-__unsafe static inline bool __safec_index_dev_alloc(unsigned int cpu)
+__unsafe static inline bool __ksc_index_dev_alloc(unsigned int cpu)
 {
 	struct device *_Unchecked __safec_nullable *__safec_nullable devs;
 
@@ -749,12 +749,12 @@ __unsafe static inline bool __safec_index_dev_alloc(unsigned int cpu)
 		__unsafe_forge_single(void *_Unchecked __safec_nullable, devs);
 	return devs != NULL;
 }
-__unsafe static inline bool __safec_has_index_dev(unsigned int cpu)
+__unsafe static inline bool __ksc_has_index_dev(unsigned int cpu)
 {
 	return per_cpu(ci_index_dev, cpu).ptr != NULL;
 }
 __unsafe static inline struct device *__safec_nullable
-__safec_index_dev_at(unsigned int cpu, unsigned int idx)
+__ksc_index_dev_at(unsigned int cpu, unsigned int idx)
 {
 	struct device *_Unchecked __safec_nullable *__bidi_indexable arr =
 		__unsafe_forge_bidi_indexable(struct device *_Unchecked __safec_nullable *,
@@ -763,7 +763,7 @@ __safec_index_dev_at(unsigned int cpu, unsigned int idx)
 	return arr[idx];
 }
 __unsafe static inline void
-__safec_index_dev_put_at(unsigned int cpu, unsigned int idx, struct device *dev)
+__ksc_index_dev_put_at(unsigned int cpu, unsigned int idx, struct device *dev)
 {
 	struct device *_Unchecked __safec_nullable *__bidi_indexable arr =
 		__unsafe_forge_bidi_indexable(struct device *_Unchecked __safec_nullable *,
@@ -771,19 +771,19 @@ __safec_index_dev_put_at(unsigned int cpu, unsigned int idx, struct device *dev)
 					     cache_leaves(cpu) * sizeof(struct device *));
 	arr[idx] = dev;
 }
-__unsafe static inline void __safec_index_dev_free(unsigned int cpu)
+__unsafe static inline void __ksc_index_dev_free(unsigned int cpu)
 {
 	kfree(__unsafe_forge_single(const void *__safec_nullable,
 				    per_cpu(ci_index_dev, cpu).ptr));
 	per_cpu(ci_index_dev, cpu).ptr = NULL;
 }
-__unsafe static inline struct cacheinfo *__safec_drvdata_to_cacheinfo(struct device *dev)
+__unsafe static inline struct cacheinfo *__ksc_drvdata_to_cacheinfo(struct device *dev)
 {
 	return dev_get_drvdata(dev);
 }
-#define per_cpu_index_dev(cpu)		__safec_has_index_dev(cpu)
-#define per_cache_index_dev_set(cpu, idx, dev)	__safec_index_dev_put_at(cpu, idx, dev)
-#define per_cache_index_dev(cpu, idx)	__safec_index_dev_at(cpu, idx)
+#define per_cpu_index_dev(cpu)		__ksc_has_index_dev(cpu)
+#define per_cache_index_dev_set(cpu, idx, dev)	__ksc_index_dev_put_at(cpu, idx, dev)
+#define per_cache_index_dev(cpu, idx)	__ksc_index_dev_at(cpu, idx)
 
 __unsafe static ssize_t ci_emit_u32(char *buf, const char *fmt, unsigned int val)
 {
@@ -805,7 +805,7 @@ __unsafe static ssize_t ci_emit_str(char *buf, const char *s)
 static ssize_t file_name##_show(struct device *dev,		\
 		struct device_attribute *attr, char *buf)	\
 {								\
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);	\
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);	\
 	return ci_emit_u32(buf, "%u\n", this_leaf->object);	\
 }
 
@@ -819,7 +819,7 @@ show_one(ways_of_associativity, ways_of_associativity);
 static ssize_t size_show(struct device *dev,
 			 struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 
 	return ci_emit_u32(buf, "%uK\n", this_leaf->size >> 10);
 }
@@ -827,7 +827,7 @@ static ssize_t size_show(struct device *dev,
 static ssize_t shared_cpu_map_show(struct device *dev,
 				   struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	const struct cpumask *mask = &this_leaf->shared_cpu_map;
 
 	return ci_emit_cpumask(buf, "%*pb\n", mask);
@@ -836,7 +836,7 @@ static ssize_t shared_cpu_map_show(struct device *dev,
 static ssize_t shared_cpu_list_show(struct device *dev,
 				    struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	const struct cpumask *mask = &this_leaf->shared_cpu_map;
 
 	return ci_emit_cpumask(buf, "%*pbl\n", mask);
@@ -845,7 +845,7 @@ static ssize_t shared_cpu_list_show(struct device *dev,
 static ssize_t type_show(struct device *dev,
 			 struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	const char *__null_terminated output;
 
 	switch (this_leaf->type) {
@@ -868,7 +868,7 @@ static ssize_t type_show(struct device *dev,
 static ssize_t allocation_policy_show(struct device *dev,
 				      struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	unsigned int ci_attr = this_leaf->attributes;
 	const char *__null_terminated output;
 
@@ -887,7 +887,7 @@ static ssize_t allocation_policy_show(struct device *dev,
 static ssize_t write_policy_show(struct device *dev,
 				 struct device_attribute *attr, char *buf)
 {
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	unsigned int ci_attr = this_leaf->attributes;
 	int n = 0;
 
@@ -941,7 +941,7 @@ cache_default_attrs_is_visible(struct kobject *kobj,
 			       const struct attribute *attr, int unused)
 {
 	struct device *dev = ci_kobj_to_dev(kobj);
-	struct cacheinfo *__single this_leaf = __safec_drvdata_to_cacheinfo(dev);
+	struct cacheinfo *__single this_leaf = __ksc_drvdata_to_cacheinfo(dev);
 	const struct cpumask *mask = &this_leaf->shared_cpu_map;
 	umode_t mode = attr->mode;
 
@@ -1045,7 +1045,7 @@ __unsafe static void cpu_cache_sysfs_exit(unsigned int cpu)
 				continue;
 			device_unregister(ci_dev);
 		}
-		__safec_index_dev_free(cpu);
+		__ksc_index_dev_free(cpu);
 	}
 	ci_dev = per_cpu_cache_dev(cpu);
 	if (ci_dev)
@@ -1067,7 +1067,7 @@ __unsafe static int cpu_cache_sysfs_init(unsigned int cpu)
 	per_cpu_cache_dev_set(cpu, cache_dev);
 
 	/* Allocate all required memory */
-	if (unlikely(!__safec_index_dev_alloc(cpu)))
+	if (unlikely(!__ksc_index_dev_alloc(cpu)))
 		goto err_out;
 
 	return 0;

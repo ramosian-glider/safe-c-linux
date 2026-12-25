@@ -9,7 +9,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const char __user *__null_terminated
-__safec_masked_user_read_begin(const char __user *str)
+__ksc_masked_user_read_begin(const char __user *str)
 {
 	const void __user *__single rstr =
 		__unsafe_forge_single(const void __user *, (unsigned long)str);
@@ -18,20 +18,20 @@ __safec_masked_user_read_begin(const char __user *str)
 }
 
 __unsafe static __always_inline bool
-__safec_user_read_begin(const char __user *str, unsigned long max)
+__ksc_user_read_begin(const char __user *str, unsigned long max)
 {
 	const void __user *__single rstr =
 		__unsafe_forge_single(const void __user *, (unsigned long)str);
 	return user_read_access_begin(rstr, max);
 }
 
-static __always_inline void __safec_user_read_end(void)
+static __always_inline void __ksc_user_read_end(void)
 {
 	user_read_access_end();
 }
 
 static __always_inline unsigned long
-__safec_untagged_user_addr(const char __user *str)
+__ksc_untagged_user_addr(const char __user *str)
 {
 	return (unsigned long)untagged_addr(str);
 }
@@ -148,10 +148,10 @@ long strnlen_user(const char __user *str, long count)
 		long retval;
 
 #ifdef __SAFE_C__
-		const char __user *mstr = __safec_masked_user_read_begin(str);
+		const char __user *mstr = __ksc_masked_user_read_begin(str);
 
 		retval = do_strnlen_user(mstr, count, count);
-		__safec_user_read_end();
+		__ksc_user_read_end();
 #else
 		str = masked_user_read_access_begin(str);
 		retval = do_strnlen_user(str, count, count);
@@ -162,7 +162,7 @@ long strnlen_user(const char __user *str, long count)
 
 	max_addr = TASK_SIZE_MAX;
 #ifdef __SAFE_C__
-	src_addr = __safec_untagged_user_addr(str);
+	src_addr = __ksc_untagged_user_addr(str);
 #else
 	src_addr = (unsigned long)untagged_addr(str);
 #endif
@@ -178,9 +178,9 @@ long strnlen_user(const char __user *str, long count)
 			max = count;
 
 #ifdef __SAFE_C__
-		if (__safec_user_read_begin(str, max)) {
+		if (__ksc_user_read_begin(str, max)) {
 			retval = do_strnlen_user(str, count, max);
-			__safec_user_read_end();
+			__ksc_user_read_end();
 			return retval;
 		}
 #else

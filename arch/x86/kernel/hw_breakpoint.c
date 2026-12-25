@@ -54,7 +54,7 @@ struct safec_bp_per_reg_box {
 static DEFINE_PER_CPU(struct safec_bp_per_reg_box, bp_per_reg[HBP_NUM]);
 
 __unsafe static __always_inline bool
-__safec_try_claim_bp_slot(int i, struct perf_event *bp)
+__ksc_try_claim_bp_slot(int i, struct perf_event *bp)
 {
 	struct safec_bp_per_reg_box *slot = this_cpu_ptr(&bp_per_reg[i]);
 
@@ -66,7 +66,7 @@ __safec_try_claim_bp_slot(int i, struct perf_event *bp)
 }
 
 __unsafe static __always_inline bool
-__safec_try_release_bp_slot(int i, struct perf_event *bp)
+__ksc_try_release_bp_slot(int i, struct perf_event *bp)
 {
 	struct safec_bp_per_reg_box *slot = this_cpu_ptr(&bp_per_reg[i]);
 
@@ -78,7 +78,7 @@ __safec_try_release_bp_slot(int i, struct perf_event *bp)
 }
 
 __unsafe static __always_inline bool
-__safec_bp_check_type(int i, bool *bpx)
+__ksc_bp_check_type(int i, bool *bpx)
 {
 	struct perf_event *__safec_nullable bp = this_cpu_read(bp_per_reg[i].bp);
 
@@ -89,7 +89,7 @@ __safec_bp_check_type(int i, bool *bpx)
 }
 
 __unsafe static __always_inline void
-__safec_bp_emit(int i, const struct die_args *args)
+__ksc_bp_emit(int i, const struct die_args *args)
 {
 	struct perf_event *__safec_nullable bp = this_cpu_read(bp_per_reg[i].bp);
 
@@ -98,13 +98,13 @@ __safec_bp_emit(int i, const struct die_args *args)
 }
 
 __unsafe static __always_inline void
-__safec_bp_set_rf(struct die_args *args)
+__ksc_bp_set_rf(struct die_args *args)
 {
 	args->regs->flags |= X86_EFLAGS_RF;
 }
 
 __unsafe static __always_inline void
-__safec_enable_cpu_dr7(int i, unsigned long addr, unsigned long enc)
+__ksc_enable_cpu_dr7(int i, unsigned long addr, unsigned long enc)
 {
 	unsigned long *dr7 = this_cpu_ptr(&cpu_dr7);
 
@@ -114,33 +114,33 @@ __safec_enable_cpu_dr7(int i, unsigned long addr, unsigned long enc)
 	set_debugreg(*dr7, 7);
 }
 
-__unsafe static __always_inline void __safec_write_cpu_dr7(unsigned long dr7)
+__unsafe static __always_inline void __ksc_write_cpu_dr7(unsigned long dr7)
 {
 	this_cpu_write(cpu_dr7, dr7);
 }
 
-__unsafe static __always_inline unsigned long __safec_read_cpu_dr7(void)
+__unsafe static __always_inline unsigned long __ksc_read_cpu_dr7(void)
 {
 	return this_cpu_read(cpu_dr7);
 }
 
-__unsafe static __always_inline unsigned long __safec_per_cpu_tss_addr(int cpu)
+__unsafe static __always_inline unsigned long __ksc_per_cpu_tss_addr(int cpu)
 {
 	return (unsigned long)&per_cpu(cpu_tss_rw, cpu);
 }
 
 __unsafe static __always_inline unsigned long
-__safec_per_cpu_tlbstate_addr(int cpu)
+__ksc_per_cpu_tlbstate_addr(int cpu)
 {
 	return (unsigned long)&per_cpu(cpu_tlbstate, cpu);
 }
 
-__unsafe static __always_inline unsigned long __safec_per_cpu_dr7_addr(int cpu)
+__unsafe static __always_inline unsigned long __ksc_per_cpu_dr7_addr(int cpu)
 {
 	return (unsigned long)&per_cpu(cpu_dr7, cpu);
 }
 
-__unsafe static __always_inline void __safec_restore_debugregs(void)
+__unsafe static __always_inline void __ksc_restore_debugregs(void)
 {
 	set_debugreg(__this_cpu_read(cpu_debugreg[0]), 0);
 	set_debugreg(__this_cpu_read(cpu_debugreg[1]), 1);
@@ -151,20 +151,20 @@ __unsafe static __always_inline void __safec_restore_debugregs(void)
 }
 
 __unsafe static __always_inline unsigned long
-__safec_read_dr6_err(unsigned long err)
+__ksc_read_dr6_err(unsigned long err)
 {
 	return *__unsafe_forge_single(unsigned long *, ERR_PTR(err));
 }
 
 __unsafe static __always_inline void
-__safec_clear_dr6_err_bit(unsigned long err, int i)
+__ksc_clear_dr6_err_bit(unsigned long err, int i)
 {
 	unsigned long *dr6_p = __unsafe_forge_single(unsigned long *, ERR_PTR(err));
 
 	(*dr6_p) &= ~(DR_TRAP0 << i);
 }
 
-__unsafe static __always_inline unsigned long __safec_current_virtual_dr6(void)
+__unsafe static __always_inline unsigned long __ksc_current_virtual_dr6(void)
 {
 	return current->thread.virtual_dr6;
 }
@@ -227,7 +227,7 @@ int arch_install_hw_breakpoint(struct perf_event *bp)
 
 	for (i = 0; i < HBP_NUM; i++) {
 #ifdef __SAFE_C__
-		if (__safec_try_claim_bp_slot(i, bp))
+		if (__ksc_try_claim_bp_slot(i, bp))
 			break;
 #else
 		struct perf_event *__safec_nullable *slot = this_cpu_ptr(&bp_per_reg[i]);
@@ -246,7 +246,7 @@ int arch_install_hw_breakpoint(struct perf_event *bp)
 	set_debugreg(info->address, i);
 
 #ifdef __SAFE_C__
-	__safec_enable_cpu_dr7(i, info->address,
+	__ksc_enable_cpu_dr7(i, info->address,
 			       encode_dr7(i, info->len, info->type));
 #else
 	__this_cpu_write(cpu_debugreg[i], info->address);
@@ -286,7 +286,7 @@ void arch_uninstall_hw_breakpoint(struct perf_event *bp)
 
 	for (i = 0; i < HBP_NUM; i++) {
 #ifdef __SAFE_C__
-		if (__safec_try_release_bp_slot(i, bp))
+		if (__ksc_try_release_bp_slot(i, bp))
 			break;
 #else
 		struct perf_event *__safec_nullable *slot = this_cpu_ptr(&bp_per_reg[i]);
@@ -302,7 +302,7 @@ void arch_uninstall_hw_breakpoint(struct perf_event *bp)
 		return;
 
 #ifdef __SAFE_C__
-	dr7 = __safec_read_cpu_dr7();
+	dr7 = __ksc_read_cpu_dr7();
 #else
 	dr7 = this_cpu_read(cpu_dr7);
 #endif
@@ -320,7 +320,7 @@ void arch_uninstall_hw_breakpoint(struct perf_event *bp)
 	barrier();
 
 #ifdef __SAFE_C__
-	__safec_write_cpu_dr7(dr7);
+	__ksc_write_cpu_dr7(dr7);
 #else
 	this_cpu_write(cpu_dr7, dr7);
 #endif
@@ -446,7 +446,7 @@ static inline bool within_cpu_entry(unsigned long addr, unsigned long end)
 		 */
 		if (within_area(addr, end,
 #ifdef __SAFE_C__
-				__safec_per_cpu_tss_addr(cpu),
+				__ksc_per_cpu_tss_addr(cpu),
 #else
 				(unsigned long)&per_cpu(cpu_tss_rw, cpu),
 #endif
@@ -460,7 +460,7 @@ static inline bool within_cpu_entry(unsigned long addr, unsigned long end)
 		 */
 		if (within_area(addr, end,
 #ifdef __SAFE_C__
-				__safec_per_cpu_tlbstate_addr(cpu),
+				__ksc_per_cpu_tlbstate_addr(cpu),
 #else
 				(unsigned long)&per_cpu(cpu_tlbstate, cpu),
 #endif
@@ -472,7 +472,7 @@ static inline bool within_cpu_entry(unsigned long addr, unsigned long end)
 		 * will read per-cpu cpu_dr7 before clear dr7 register.
 		 */
 #ifdef __SAFE_C__
-		if (within_area(addr, end, __safec_per_cpu_dr7_addr(cpu),
+		if (within_area(addr, end, __ksc_per_cpu_dr7_addr(cpu),
 				sizeof(cpu_dr7)))
 #else
 		if (within_area(addr, end, (unsigned long)&per_cpu(cpu_dr7, cpu),
@@ -647,7 +647,7 @@ void flush_ptrace_hw_breakpoint(struct task_struct *tsk)
 void hw_breakpoint_restore(void)
 {
 #ifdef __SAFE_C__
-	__safec_restore_debugregs();
+	__ksc_restore_debugregs();
 #else
 	set_debugreg(__this_cpu_read(cpu_debugreg[0]), 0);
 	set_debugreg(__this_cpu_read(cpu_debugreg[1]), 1);
@@ -686,7 +686,7 @@ static int hw_breakpoint_handler(struct die_args *args)
 	bool bpx;
 
 #ifdef __SAFE_C__
-	dr6 = __safec_read_dr6_err(args->err);
+	dr6 = __ksc_read_dr6_err(args->err);
 #else
 	/* The DR6 value is pointed by args->err */
 	__unsafe {
@@ -705,7 +705,7 @@ static int hw_breakpoint_handler(struct die_args *args)
 			continue;
 
 #ifdef __SAFE_C__
-		if (!__safec_bp_check_type(i, &bpx))
+		if (!__ksc_bp_check_type(i, &bpx))
 			continue;
 #else
 		bp = this_cpu_read(bp_per_reg[i]);
@@ -734,13 +734,13 @@ static int hw_breakpoint_handler(struct die_args *args)
 		 * exception handling
 		 */
 #ifdef __SAFE_C__
-		__safec_clear_dr6_err_bit(args->err, i);
+		__ksc_clear_dr6_err_bit(args->err, i);
 #else
 		(*dr6_p) &= ~(DR_TRAP0 << i);
 #endif
 
 #ifdef __SAFE_C__
-		__safec_bp_emit(i, args);
+		__ksc_bp_emit(i, args);
 #else
 		perf_bp_event(bp, args->regs);
 #endif
@@ -751,7 +751,7 @@ static int hw_breakpoint_handler(struct die_args *args)
 		 */
 		if (bpx)
 #ifdef __SAFE_C__
-			__safec_bp_set_rf(args);
+			__ksc_bp_set_rf(args);
 #else
 			args->regs->flags |= X86_EFLAGS_RF;
 #endif
@@ -763,7 +763,7 @@ static int hw_breakpoint_handler(struct die_args *args)
 	 * taken exception due to multiple causes
 	 */
 #ifdef __SAFE_C__
-	if ((__safec_current_virtual_dr6() & DR_TRAP_BITS) ||
+	if ((__ksc_current_virtual_dr6() & DR_TRAP_BITS) ||
 	    (dr6 & (~DR_TRAP_BITS)))
 #else
 	if ((current->thread.virtual_dr6 & DR_TRAP_BITS) ||
@@ -778,7 +778,7 @@ static int hw_breakpoint_handler(struct die_args *args)
  * Handle debug exception notifications.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_dispatch_die_debug(void *data)
+__unsafe static __always_inline int __ksc_dispatch_die_debug(void *data)
 {
 	return hw_breakpoint_handler(__unsafe_forge_single(struct die_args *, data));
 }
@@ -791,7 +791,7 @@ int hw_breakpoint_exceptions_notify(
 		return NOTIFY_DONE;
 
 #ifdef __SAFE_C__
-	return __safec_dispatch_die_debug(data);
+	return __ksc_dispatch_die_debug(data);
 #else
 	__unsafe {
 		return hw_breakpoint_handler(__unsafe_forge_single(struct die_args *, data));

@@ -48,7 +48,7 @@ static inline int vdso_do_munmap(struct mm_struct *mm, unsigned long start,
 	}
 }
 
-__unsafe static __always_inline void __safec_init_vdso_image_alt(const struct vdso_image *image)
+__unsafe static __always_inline void __ksc_init_vdso_image_alt(const struct vdso_image *image)
 {
 	BUG_ON(image->size % PAGE_SIZE != 0);
 	apply_alternatives((struct alt_instr *)(image->data + image->alt),
@@ -59,7 +59,7 @@ __unsafe static __always_inline void __safec_init_vdso_image_alt(const struct vd
 int __init init_vdso_image(const struct vdso_image *image)
 {
 	BUILD_BUG_ON(VDSO_CLOCKMODE_MAX >= 32);
-	__safec_init_vdso_image_alt(image);
+	__ksc_init_vdso_image_alt(image);
 
 	return 0;
 }
@@ -68,7 +68,7 @@ struct linux_binprm;
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline vm_fault_t
-__safec_vdso_fault(struct vm_area_struct *vma, struct vm_fault *vmf)
+__ksc_vdso_fault(struct vm_area_struct *vma, struct vm_fault *vmf)
 {
 	const struct vdso_image *image = vma->vm_mm->context.vdso_image;
 	struct page *__safec_nullable pg;
@@ -88,7 +88,7 @@ static vm_fault_t vdso_fault(const struct vm_special_mapping *sm,
 		      struct vm_area_struct *vma, struct vm_fault *vmf)
 {
 #ifdef __SAFE_C__
-	return __safec_vdso_fault(vma, vmf);
+	return __ksc_vdso_fault(vma, vmf);
 #else
 	const struct vdso_image *image = vma->vm_mm->context.vdso_image;
 
@@ -107,7 +107,7 @@ static vm_fault_t vdso_fault(const struct vm_special_mapping *sm,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_vdso_fix_landing(const struct vdso_image *image,
+__ksc_vdso_fix_landing(const struct vdso_image *image,
 			 unsigned long vm_start)
 {
 	struct pt_regs *regs = current_pt_regs();
@@ -123,7 +123,7 @@ static void vdso_fix_landing(const struct vdso_image *image,
 		struct vm_area_struct *new_vma)
 {
 #ifdef __SAFE_C__
-	__safec_vdso_fix_landing(image, new_vma->vm_start);
+	__ksc_vdso_fix_landing(image, new_vma->vm_start);
 #else
 	struct pt_regs *regs = current_pt_regs();
 	unsigned long ipoffset = regs->ip -
@@ -161,7 +161,7 @@ static inline void vdso_futex_robust_unlock_update_ips(void) { }
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_vdso_mremap(struct vm_area_struct *new_vma)
+__ksc_vdso_mremap(struct vm_area_struct *new_vma)
 {
 	const struct vdso_image *image = current->mm->context.vdso_image;
 
@@ -175,7 +175,7 @@ static int vdso_mremap(const struct vm_special_mapping *sm,
 		struct vm_area_struct *new_vma)
 {
 #ifdef __SAFE_C__
-	__safec_vdso_mremap(new_vma);
+	__ksc_vdso_mremap(new_vma);
 #else
 	const struct vdso_image *image = current->mm->context.vdso_image;
 
@@ -189,7 +189,7 @@ static int vdso_mremap(const struct vm_special_mapping *sm,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline vm_fault_t
-__safec_vvar_pvclock_fault(struct vm_area_struct *vma, unsigned long address)
+__ksc_vvar_pvclock_fault(struct vm_area_struct *vma, unsigned long address)
 {
 	struct pvclock_vsyscall_time_info *__safec_nullable pvti =
 		pvclock_get_pvti_cpu0_va();
@@ -208,7 +208,7 @@ static vm_fault_t vvar_vclock_fault(const struct vm_special_mapping *sm,
 	switch (vmf->pgoff) {
 	case VDSO_PAGE_PVCLOCK_OFFSET:
 #ifdef __SAFE_C__
-		return __safec_vvar_pvclock_fault(vma, vmf->address);
+		return __ksc_vvar_pvclock_fault(vma, vmf->address);
 #else
 	{
 		struct pvclock_vsyscall_time_info *__safec_nullable pvti =
@@ -245,7 +245,7 @@ static const struct vm_special_mapping vvar_vclock_mapping = {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_vdso_install_vvar(struct mm_struct *mm, unsigned long addr,
+__ksc_vdso_install_vvar(struct mm_struct *mm, unsigned long addr,
 			  unsigned long text_start, unsigned long size)
 {
 	struct vm_area_struct *vma = vdso_install_vvar_mapping(mm, addr);
@@ -258,7 +258,7 @@ __safec_vdso_install_vvar(struct mm_struct *mm, unsigned long addr,
 }
 
 __unsafe static __always_inline void
-__safec_set_mm_vdso(struct mm_struct *mm, unsigned long text_start,
+__ksc_set_mm_vdso(struct mm_struct *mm, unsigned long text_start,
 		    const struct vdso_image *image)
 {
 	mm->context.vdso = vdso_user_ptr(text_start);
@@ -310,7 +310,7 @@ static int map_vdso_mm(struct mm_struct *mm, const struct vdso_image *image,
 	}
 
 #ifdef __SAFE_C__
-	ret = __safec_vdso_install_vvar(mm, addr, text_start, image->size);
+	ret = __ksc_vdso_install_vvar(mm, addr, text_start, image->size);
 	if (ret)
 		goto up_fail;
 #else
@@ -337,7 +337,7 @@ static int map_vdso_mm(struct mm_struct *mm, const struct vdso_image *image,
 	}
 
 #ifdef __SAFE_C__
-	__safec_set_mm_vdso(mm, text_start, image);
+	__ksc_set_mm_vdso(mm, text_start, image);
 #else
 	mm->context.vdso = vdso_user_ptr(text_start);
 	mm->context.vdso_image = image;
@@ -355,7 +355,7 @@ __unsafe static int map_vdso(const struct vdso_image *image, unsigned long addr)
 	return map_vdso_mm(__safec_current_mm(), image, addr);
 }
 
-__unsafe static bool __safec_vdso_already_mapped(struct mm_struct *mm)
+__unsafe static bool __ksc_vdso_already_mapped(struct mm_struct *mm)
 {
 	struct vm_area_struct *vma;
 	VMA_ITERATOR(vmi, mm, 0);
@@ -382,7 +382,7 @@ __unsafe static bool __safec_vdso_already_mapped(struct mm_struct *mm)
 
 __unsafe int map_vdso_once(const struct vdso_image *image, unsigned long addr)
 {
-	if (__safec_vdso_already_mapped(__safec_current_mm()))
+	if (__ksc_vdso_already_mapped(__safec_current_mm()))
 		return -EEXIST;
 
 	return map_vdso(image, addr);
@@ -426,7 +426,7 @@ int compat_arch_setup_additional_pages(struct linux_binprm *bprm,
 #endif
 
 __unsafe static __always_inline bool
-__safec_is_vdso32_sigreturn(unsigned long ip)
+__ksc_is_vdso32_sigreturn(unsigned long ip)
 {
 	const struct vdso_image *image = current->mm->context.vdso_image;
 	unsigned long vdso = (unsigned long) current->mm->context.vdso;
@@ -441,12 +441,12 @@ __safec_is_vdso32_sigreturn(unsigned long ip)
 
 bool arch_syscall_is_vdso_sigreturn(struct pt_regs *regs)
 {
-	return __safec_is_vdso32_sigreturn(regs->ip);
+	return __ksc_is_vdso32_sigreturn(regs->ip);
 }
 
 #ifdef CONFIG_X86_64
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned long __safec_vdso_strtoul(char *s)
+__unsafe static __always_inline unsigned long __ksc_vdso_strtoul(char *s)
 {
 	return simple_strtoul(__unsafe_forge_null_terminated(const char *, s),
 			      NULL, 0);
@@ -456,7 +456,7 @@ static __init int vdso_setup(char *__safec_nullable s)
 {
 	if (!s)
 		return 0;
-	vdso64_enabled = __safec_vdso_strtoul(s);
+	vdso64_enabled = __ksc_vdso_strtoul(s);
 	return 1;
 }
 #else

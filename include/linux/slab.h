@@ -809,7 +809,7 @@ static __always_inline enum kmalloc_cache_type kmalloc_type(gfp_t flags, kmalloc
  * Callers where !size_is_constant should only be test modules, where runtime
  * overheads of __kmalloc_index() can be tolerated.  Also see kmalloc_slab().
  */
-__unsafe static inline __noreturn void __safec_kmalloc_bug(void)
+__unsafe static inline __noreturn void __ksc_kmalloc_bug(void)
 {
 	BUG();
 }
@@ -850,7 +850,7 @@ static __always_inline unsigned int __kmalloc_index(size_t size,
 	if (!IS_ENABLED(CONFIG_PROFILE_ALL_BRANCHES) && size_is_constant)
 		BUILD_BUG_ON_MSG(1, "unexpected size in kmalloc_index()");
 	else
-		__safec_kmalloc_bug();
+		__ksc_kmalloc_bug();
 
 	/* Will never be reached. Needed because the compiler may complain */
 	return -1;
@@ -1000,20 +1000,20 @@ void *_Owned __kmalloc_large_node_noprof(size_t size, gfp_t flags, int node)
 				__assume_page_alignment __alloc_size(1);
 
 static __always_inline struct kmem_cache *_Unchecked
-__safec_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index);
+__ksc_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index);
 
 __unsafe static __always_inline __alloc_size(4) void *_Owned
-__safec_kmalloc_cache_alloc(enum kmalloc_cache_type type, unsigned int index,
+__ksc_kmalloc_cache_alloc(enum kmalloc_cache_type type, unsigned int index,
 			    gfp_t flags, size_t size)
 {
-	return __kmalloc_cache_noprof(__safec_kmalloc_cache(type, index), flags, size);
+	return __kmalloc_cache_noprof(__ksc_kmalloc_cache(type, index), flags, size);
 }
 
 __unsafe static __always_inline __alloc_size(5) void *_Owned
-__safec_kmalloc_cache_node_alloc(enum kmalloc_cache_type type, unsigned int index,
+__ksc_kmalloc_cache_node_alloc(enum kmalloc_cache_type type, unsigned int index,
 				 gfp_t flags, int node, size_t size)
 {
-	return __kmalloc_cache_node_noprof(__safec_kmalloc_cache(type, index), flags, node, size);
+	return __kmalloc_cache_node_noprof(__ksc_kmalloc_cache(type, index), flags, node, size);
 }
 
 static __always_inline __alloc_size(1) void *_Owned _kmalloc_noprof(size_t size, gfp_t flags, kmalloc_token_t token)
@@ -1025,7 +1025,7 @@ static __always_inline __alloc_size(1) void *_Owned _kmalloc_noprof(size_t size,
 			return __kmalloc_large_noprof(size, flags);
 
 		index = kmalloc_index(size);
-		return __safec_kmalloc_cache_alloc(kmalloc_type(flags, token), index,
+		return __ksc_kmalloc_cache_alloc(kmalloc_type(flags, token), index,
 						   flags, size);
 	}
 	return __kmalloc_noprof(PASS_TOKEN_PARAMS(size, token), flags);
@@ -1229,7 +1229,7 @@ static __always_inline __alloc_size(1) void *_Owned _kmalloc_node_noprof(size_t 
 			return __kmalloc_large_node_noprof(size, flags, node);
 
 		index = kmalloc_index(size);
-		return __safec_kmalloc_cache_node_alloc(kmalloc_type(flags, token), index,
+		return __ksc_kmalloc_cache_node_alloc(kmalloc_type(flags, token), index,
 							flags, node, size);
 	}
 	return __kmalloc_node_noprof(PASS_KMALLOC_PARAMS(size, NULL, token), flags, node);
@@ -1537,7 +1537,7 @@ __kmalloc_cache_nonnull(struct kmem_cache *__safec_nullable s)
 #endif
 
 static __always_inline struct kmem_cache *_Unchecked
-__safec_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index)
+__ksc_kmalloc_cache(enum kmalloc_cache_type type, unsigned int index)
 {
 	return __kmalloc_cache_nonnull(kmalloc_caches[type][index]);
 }

@@ -24,13 +24,13 @@ struct bus_dma_region {
 };
 
 __unsafe static inline const struct bus_dma_region *__safec_nullable
-__safec_dev_dma_range_map(const struct device *dev)
+__ksc_dev_dma_range_map(const struct device *dev)
 {
 	return dev->dma_range_map;
 }
 
 __unsafe static inline const u64 *__safec_nullable
-__safec_dev_dma_mask(const struct device *dev)
+__ksc_dev_dma_mask(const struct device *dev)
 {
 	return dev->dma_mask;
 }
@@ -104,7 +104,7 @@ __unsafe static inline dma_addr_t dma_range_map_max(const struct bus_dma_region 
 #else
 static inline dma_addr_t __phys_to_dma(struct device *dev, phys_addr_t paddr)
 {
-	if (__safec_dev_dma_range_map(dev))
+	if (__ksc_dev_dma_range_map(dev))
 		return translate_phys_to_dma(dev, paddr);
 	return paddr;
 }
@@ -136,7 +136,7 @@ static inline phys_addr_t dma_to_phys(struct device *dev, dma_addr_t dma_addr)
 	phys_addr_t paddr;
 
 	dma_addr = dma_addr_canonical(dma_addr);
-	if (__safec_dev_dma_range_map(dev))
+	if (__ksc_dev_dma_range_map(dev))
 		paddr = translate_dma_to_phys(dev, dma_addr);
 	else
 		paddr = dma_addr;
@@ -173,7 +173,7 @@ static inline bool dma_capable(struct device *dev, dma_addr_t addr, size_t size,
 	    min(addr, end) < phys_to_dma(dev, PFN_PHYS(min_low_pfn)))
 		return false;
 
-	const u64 *__safec_nullable mask = __safec_dev_dma_mask(dev);
+	const u64 *__safec_nullable mask = __ksc_dev_dma_mask(dev);
 
 	if (!mask)
 		return false;

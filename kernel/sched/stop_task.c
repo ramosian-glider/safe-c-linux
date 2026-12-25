@@ -36,12 +36,12 @@ static void set_next_task_stop(struct rq *rq, struct task_struct *stop, enum snt
 }
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
-__safec_stop_rq_task(const struct rq *rq)
+__ksc_stop_rq_task(const struct rq *rq)
 {
 	return rq->stop;
 }
 
-__unsafe static __always_inline void __safec_stop_bug(void)
+__unsafe static __always_inline void __ksc_stop_bug(void)
 {
 	BUG();
 }
@@ -51,7 +51,7 @@ static struct task_struct *__safec_nullable pick_task_stop(struct rq *rq, struct
 	if (!sched_stop_runnable(rq))
 		return 0;
 
-	return __safec_stop_rq_task(rq);
+	return __ksc_stop_rq_task(rq);
 }
 
 static void
@@ -69,10 +69,10 @@ dequeue_task_stop(struct rq *rq, struct task_struct *p, int flags)
 
 static void yield_task_stop(struct rq *rq)
 {
-	__safec_stop_bug(); /* the stop task should never yield, its pointless. */
+	__ksc_stop_bug(); /* the stop task should never yield, its pointless. */
 }
 
-static void put_prev_task_stop(struct rq *rq, struct task_struct *prev, struct task_struct *next)
+static void put_prev_task_stop(struct rq *rq, struct task_struct *prev, struct task_struct *__safec_nullable next)
 {
 	update_curr_common(rq);
 }
@@ -91,7 +91,7 @@ static void task_tick_stop(struct rq *rq, struct task_struct *curr, int queued)
 
 static void switching_to_stop(struct rq *rq, struct task_struct *p)
 {
-	__safec_stop_bug(); /* its impossible to change to this class */
+	__ksc_stop_bug(); /* its impossible to change to this class */
 }
 
 static void
@@ -100,7 +100,7 @@ prio_changed_stop(struct rq *rq, struct task_struct *p, u64 oldprio)
 	if (p->prio == oldprio)
 		return;
 
-	__safec_stop_bug(); /* how!?, what priority? */
+	__ksc_stop_bug(); /* how!?, what priority? */
 }
 
 static void update_curr_stop(struct rq *rq)

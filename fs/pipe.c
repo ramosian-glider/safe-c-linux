@@ -34,19 +34,19 @@
 #include "internal.h"
 
 __unsafe static __always_inline struct pipe_inode_info *__single
-__safec_file_pipe(const struct file *file)
+__ksc_file_pipe(const struct file *file)
 {
 	return file->private_data;
 }
 
 __unsafe static __always_inline struct pipe_inode_info *__safec_nullable __single
-__safec_file_pipe_nullable(const struct file *file)
+__ksc_file_pipe_nullable(const struct file *file)
 {
 	return file->private_data;
 }
 
 __unsafe static __always_inline void
-__safec_set_file_pipe(struct file *file, struct pipe_inode_info *pipe)
+__ksc_set_file_pipe(struct file *file, struct pipe_inode_info *pipe)
 {
 	file->private_data = pipe;
 }
@@ -58,14 +58,14 @@ __unsafe static __always_inline void pipe_attach_file(struct file *file)
 }
 
 __unsafe static __always_inline void
-__safec_wake_up_sync_poll(struct wait_queue_head *wq, __poll_t m)
+__ksc_wake_up_sync_poll(struct wait_queue_head *wq, __poll_t m)
 {
 	__wake_up_sync_key(wq, TASK_INTERRUPTIBLE,
 			   __unsafe_forge_single(void *, (__force uintptr_t)m));
 }
 
 __unsafe static __always_inline void
-__safec_wake_up_poll(struct wait_queue_head *wq, __poll_t m)
+__ksc_wake_up_poll(struct wait_queue_head *wq, __poll_t m)
 {
 	__wake_up(wq, TASK_INTERRUPTIBLE, 1,
 		  __unsafe_forge_single(void *, (__force uintptr_t)m));
@@ -313,13 +313,13 @@ pipe_put_user_int(unsigned int count, unsigned long arg)
 __unsafe static __always_inline void
 pipe_poll_wait_rd(struct file *filp, poll_table *wait)
 {
-	poll_wait(filp, &__safec_file_pipe(filp)->rd_wait, wait);
+	poll_wait(filp, &__ksc_file_pipe(filp)->rd_wait, wait);
 }
 
 __unsafe static __always_inline void
 pipe_poll_wait_wr(struct file *filp, poll_table *wait)
 {
-	poll_wait(filp, &__safec_file_pipe(filp)->wr_wait, wait);
+	poll_wait(filp, &__ksc_file_pipe(filp)->wr_wait, wait);
 }
 
 __unsafe static __always_inline void
@@ -338,14 +338,14 @@ __unsafe static __always_inline int
 pipe_fasync_rd(int fd, struct file *filp, int on)
 {
 	return fasync_helper(fd, filp, on,
-			     &__safec_file_pipe(filp)->fasync_readers);
+			     &__ksc_file_pipe(filp)->fasync_readers);
 }
 
 __unsafe static __always_inline int
 pipe_fasync_wr(int fd, struct file *filp, int on)
 {
 	return fasync_helper(fd, filp, on,
-			     &__safec_file_pipe(filp)->fasync_writers);
+			     &__ksc_file_pipe(filp)->fasync_writers);
 }
 
 __unsafe static __always_inline bool
@@ -593,7 +593,7 @@ anon_pipe_read(struct kiocb *iocb, struct iov_iter *to)
 {
 	size_t total_len = pipe_iov_iter_count(to);
 	struct file *filp = pipe_iocb_file(iocb);
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(filp);
 	bool wake_writer = false, wake_next_reader = false;
 	ssize_t ret;
 
@@ -723,9 +723,9 @@ anon_pipe_read(struct kiocb *iocb, struct iov_iter *to)
 	anon_pipe_trim_and_unlock(pipe);
 
 	if (wake_writer)
-		__safec_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+		__ksc_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	if (wake_next_reader)
-		__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+		__ksc_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 	pipe_kill_fasync_wr(pipe);
 	return ret;
 }
@@ -763,7 +763,7 @@ static ssize_t
 anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 {
 	struct file *filp = pipe_iocb_file(iocb);
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(filp);
 	unsigned int head;
 	ssize_t ret = 0;
 	size_t total_len = pipe_iov_iter_count(from);
@@ -868,7 +868,7 @@ anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 			{
 				unsigned int bflags = is_packetized(filp) ?
 					PIPE_BUF_FLAG_PACKET : PIPE_BUF_FLAG_CAN_MERGE;
-				pipe = __safec_file_pipe(filp);
+				pipe = __ksc_file_pipe(filp);
 				buf = pipe_ring_buf(pipe, head);
 				buf->flags = bflags;
 			}
@@ -903,7 +903,7 @@ anon_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 		 */
 		mutex_unlock(&pipe->mutex);
 		if (was_empty)
-			__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+			__ksc_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 		pipe_kill_fasync_rd(pipe);
 		wait_event_interruptible_exclusive(pipe->wr_wait, pipe_writable(pipe));
 		mutex_lock(&pipe->mutex);
@@ -927,10 +927,10 @@ out:
 	 * ->pseudo_edgetrigger enables per-write wakeups, see pipe_poll()
 	 */
 	if (was_empty || READ_ONCE(pipe->pseudo_edgetrigger))
-		__safec_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
+		__ksc_wake_up_sync_poll(&pipe->rd_wait, EPOLLIN | EPOLLRDNORM);
 	pipe_kill_fasync_rd(pipe);
 	if (wake_next_writer)
-		__safec_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+		__ksc_wake_up_sync_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	return ret;
 }
 
@@ -948,7 +948,7 @@ fifo_pipe_write(struct kiocb *iocb, struct iov_iter *from)
 
 static long pipe_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(filp);
 	unsigned int count, head, tail;
 
 	switch (cmd) {
@@ -990,7 +990,7 @@ pipe_poll(struct file *filp, poll_table *wait)
 {
 	__poll_t mask;
 #ifdef __SAFE_C__
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(filp);
 #else
 	struct pipe_inode_info *pipe = filp->private_data;
 #endif
@@ -1025,7 +1025,7 @@ pipe_poll(struct file *filp, poll_table *wait)
 	 * table entry will wake you up and fix it.
 	 */
 #ifdef __SAFE_C__
-	pipe = __safec_file_pipe(filp);
+	pipe = __ksc_file_pipe(filp);
 #endif
 	__unsafe { idx.head_tail = READ_ONCE(pipe->head_tail); }
 
@@ -1074,7 +1074,7 @@ static int
 pipe_release(struct inode *inode, struct file *file)
 {
 #ifdef __SAFE_C__
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(file);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(file);
 #else
 	struct pipe_inode_info *pipe = file->private_data;
 #endif
@@ -1101,7 +1101,7 @@ pipe_release(struct inode *inode, struct file *file)
 static int
 pipe_fasync(int fd, struct file *filp, int on)
 {
-	struct pipe_inode_info *__single pipe = __safec_file_pipe(filp);
+	struct pipe_inode_info *__single pipe = __ksc_file_pipe(filp);
 	int retval = 0;
 
 	mutex_lock(&pipe->mutex);
@@ -1116,7 +1116,7 @@ pipe_fasync(int fd, struct file *filp, int on)
 			pipe_fasync_rd(-1, filp, 0);
 	}
 #ifdef __SAFE_C__
-	pipe = __safec_file_pipe(filp);
+	pipe = __ksc_file_pipe(filp);
 #endif
 	mutex_unlock(&pipe->mutex);
 	return retval;
@@ -1722,7 +1722,7 @@ static int fifo_open(struct inode *inode, struct file *filp)
 	pipe = pipe_acquire_inode_pipe(inode);
 	if (!pipe)
 		return -ENOMEM;
-	__safec_set_file_pipe(filp, pipe);
+	__ksc_set_file_pipe(filp, pipe);
 	/* OK, we have a pipe and it's pinned down */
 
 	mutex_lock(&pipe->mutex);
@@ -1730,7 +1730,7 @@ static int fifo_open(struct inode *inode, struct file *filp)
 	/* We can only do regular read/write on fifos */
 	stream_open(inode, filp);
 #ifdef __SAFE_C__
-	pipe = __safec_file_pipe(filp);
+	pipe = __ksc_file_pipe(filp);
 	if (unlikely(!pipe))
 		return -EIO;
 #endif
@@ -1954,7 +1954,7 @@ int pipe_resize_ring(struct pipe_inode_info *pipe, unsigned int nr_slots)
 	spin_unlock_irq(&pipe->rd_wait.lock);
 
 	/* This might have made more room for writers */
-	__safec_wake_up_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
+	__ksc_wake_up_poll(&pipe->wr_wait, EPOLLOUT | EPOLLWRNORM);
 	return 0;
 }
 
@@ -2015,7 +2015,7 @@ out_revert_acct:
  */
 struct pipe_inode_info *__safec_nullable get_pipe_info(struct file *file, bool for_splice)
 {
-	struct pipe_inode_info *__safec_nullable __single pipe = __safec_file_pipe_nullable(file);
+	struct pipe_inode_info *__safec_nullable __single pipe = __ksc_file_pipe_nullable(file);
 
 	if (!pipe)
 		return NULL;
@@ -2160,7 +2160,7 @@ pipe_mount_root(struct file_system_type *fs_type)
 	return 0;
 }
 
-__unsafe static __always_inline int __safec_init_pipe_fs(void)
+__unsafe static __always_inline int __ksc_init_pipe_fs(void)
 {
 	int err = register_filesystem(&pipe_fs_type);
 
@@ -2177,7 +2177,7 @@ __unsafe static __always_inline int __safec_init_pipe_fs(void)
 
 static int __init init_pipe_fs(void)
 {
-	return __safec_init_pipe_fs();
+	return __ksc_init_pipe_fs();
 }
 
 fs_initcall(init_pipe_fs);

@@ -345,25 +345,25 @@ static inline bool mm_in_asid_transition(struct mm_struct *__safec_nullable mm) 
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct mm_struct *
-__safec_tlb_vma_mm(const struct vm_area_struct *vma)
+__ksc_tlb_vma_mm(const struct vm_area_struct *vma)
 {
 	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
 }
 
-__unsafe static __always_inline void __safec_tlb_put_cpu(void)
+__unsafe static __always_inline void __ksc_tlb_put_cpu(void)
 {
 	put_cpu();
 }
 #else
-#define __safec_tlb_vma_mm(vma) ((vma)->vm_mm)
-#define __safec_tlb_put_cpu() put_cpu()
+#define __ksc_tlb_vma_mm(vma) ((vma)->vm_mm)
+#define __ksc_tlb_put_cpu() put_cpu()
 #endif
 
 #define flush_tlb_mm(mm)						\
 		flush_tlb_mm_range(mm, 0UL, TLB_FLUSH_ALL, 0UL, true)
 
 #define flush_tlb_range(vma, start, end)				\
-	flush_tlb_mm_range(__safec_tlb_vma_mm(vma), start, end,		\
+	flush_tlb_mm_range(__ksc_tlb_vma_mm(vma), start, end,		\
 			   ((vma)->vm_flags & VM_HUGETLB)		\
 				? huge_page_shift(hstate_vma(vma))	\
 				: PAGE_SHIFT, true)
@@ -376,7 +376,7 @@ extern void flush_tlb_kernel_range(unsigned long start, unsigned long end);
 
 static inline void flush_tlb_page(struct vm_area_struct *vma, unsigned long a)
 {
-	flush_tlb_mm_range(__safec_tlb_vma_mm(vma), a, a + PAGE_SIZE, PAGE_SHIFT, false);
+	flush_tlb_mm_range(__ksc_tlb_vma_mm(vma), a, a + PAGE_SIZE, PAGE_SHIFT, false);
 }
 
 __unsafe static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
@@ -386,7 +386,7 @@ __unsafe static inline bool arch_tlbbatch_should_defer(struct mm_struct *mm)
 	/* If remote CPUs need to be flushed then defer batch the flush */
 	if (cpumask_any_but(mm_cpumask(mm), get_cpu()) < nr_cpu_ids)
 		should_defer = true;
-	__safec_tlb_put_cpu();
+	__ksc_tlb_put_cpu();
 
 	return should_defer;
 }

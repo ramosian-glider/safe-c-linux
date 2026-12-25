@@ -194,16 +194,16 @@ static inline bool ipv6_l3mdev_skb(__u16 flags)
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static inline struct inet6_skb_parm *__safec_ip6cb(const struct sk_buff *skb)
+__unsafe static inline struct inet6_skb_parm *__ksc_ip6cb(const struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct inet6_skb_parm *, (void *)skb->cb);
 }
-__unsafe static inline struct ip6_mtuinfo *__safec_ip6cbmtu(const struct sk_buff *skb)
+__unsafe static inline struct ip6_mtuinfo *__ksc_ip6cbmtu(const struct sk_buff *skb)
 {
 	return __unsafe_forge_single(struct ip6_mtuinfo *, (void *)skb->cb);
 }
-#define IP6CB(skb)	__safec_ip6cb((skb))
-#define IP6CBMTU(skb)	__safec_ip6cbmtu((skb))
+#define IP6CB(skb)	__ksc_ip6cb((skb))
+#define IP6CBMTU(skb)	__ksc_ip6cbmtu((skb))
 #else
 #define IP6CB(skb)	((struct inet6_skb_parm*)((skb)->cb))
 #define IP6CBMTU(skb)	((struct ip6_mtuinfo *)((skb)->cb))

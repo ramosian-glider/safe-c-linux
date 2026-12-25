@@ -358,17 +358,17 @@ static inline void native_load_tls(struct thread_struct *t, unsigned int cpu)
 
 DECLARE_PER_CPU(bool, __tss_limit_invalid);
 
-__unsafe static inline bool __safec_tss_limit_invalid_read(void)
+__unsafe static inline bool __ksc_tss_limit_invalid_read(void)
 {
 	return this_cpu_read(__tss_limit_invalid);
 }
 
-__unsafe static inline void __safec_tss_limit_invalid_write(bool val)
+__unsafe static inline void __ksc_tss_limit_invalid_write(bool val)
 {
 	this_cpu_write(__tss_limit_invalid, val);
 }
 
-__unsafe static inline bool __safec_current_has_io_bitmap(void)
+__unsafe static inline bool __ksc_current_has_io_bitmap(void)
 {
 #if defined(__SAFE_C__) && defined(CONFIG_THREAD_INFO_IN_TASK)
 	return test_ti_thread_flag(&current->thread_info, TIF_IO_BITMAP);
@@ -392,7 +392,7 @@ static inline void force_reload_TR(void)
 	write_gdt_entry(d, GDT_ENTRY_TSS, &tss, DESC_TSS);
 
 	load_TR_desc();
-	__safec_tss_limit_invalid_write(false);
+	__ksc_tss_limit_invalid_write(false);
 }
 
 /*
@@ -404,7 +404,7 @@ static inline void refresh_tss_limit(void)
 {
 	DEBUG_LOCKS_WARN_ON(preemptible());
 
-	if (unlikely(__safec_tss_limit_invalid_read()))
+	if (unlikely(__ksc_tss_limit_invalid_read()))
 		force_reload_TR();
 }
 
@@ -421,10 +421,10 @@ static inline void invalidate_tss_limit(void)
 {
 	DEBUG_LOCKS_WARN_ON(preemptible());
 
-	if (unlikely(__safec_current_has_io_bitmap()))
+	if (unlikely(__ksc_current_has_io_bitmap()))
 		force_reload_TR();
 	else
-		__safec_tss_limit_invalid_write(true);
+		__ksc_tss_limit_invalid_write(true);
 }
 
 /* This intentionally ignores lm, since 32-bit apps don't have that field. */

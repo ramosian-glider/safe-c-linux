@@ -67,17 +67,17 @@ TRACE_EVENT(cpuhp_multi_enter,
 #ifndef _TRACE_CPUHP_H_SAFEC_WRAPPERS
 #define _TRACE_CPUHP_H_SAFEC_WRAPPERS
 __unsafe static inline void
-__safec_trace_cpuhp_enter(unsigned int cpu, int target, int idx,
+__ksc_trace_cpuhp_enter(unsigned int cpu, int target, int idx,
 			  int (*fun)(unsigned int))
 {
 	trace_cpuhp_enter(cpu, target, idx,
 			  __unsafe_forge_single(const void *, fun));
 }
 #define trace_cpuhp_enter(cpu, target, idx, fun) \
-	__safec_trace_cpuhp_enter(cpu, target, idx, fun)
+	__ksc_trace_cpuhp_enter(cpu, target, idx, fun)
 
 __unsafe static inline void
-__safec_trace_cpuhp_multi_enter(unsigned int cpu, int target, int idx,
+__ksc_trace_cpuhp_multi_enter(unsigned int cpu, int target, int idx,
 				int (*fun)(unsigned int, struct hlist_node *),
 				struct hlist_node *node)
 {
@@ -85,7 +85,7 @@ __safec_trace_cpuhp_multi_enter(unsigned int cpu, int target, int idx,
 				__unsafe_forge_single(const void *, fun), node);
 }
 #define trace_cpuhp_multi_enter(cpu, target, idx, fun, node) \
-	__safec_trace_cpuhp_multi_enter(cpu, target, idx, fun, node)
+	__ksc_trace_cpuhp_multi_enter(cpu, target, idx, fun, node)
 #endif
 
 TRACE_EVENT(cpuhp_exit,

@@ -63,7 +63,7 @@ void __rtnl_unregister_many(const struct rtnl_msg_handler *handlers, int n);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const struct rtgenmsg *
-__safec_nlmsg_rtgenmsg(const struct nlmsghdr *nlh)
+__ksc_nlmsg_rtgenmsg(const struct nlmsghdr *nlh)
 {
 	return __unsafe_forge_single(const struct rtgenmsg *, nlmsg_data(nlh));
 }
@@ -73,7 +73,7 @@ static inline int rtnl_msg_family(const struct nlmsghdr *nlh)
 {
 	if (nlmsg_len(nlh) >= sizeof(struct rtgenmsg)) {
 #ifdef __SAFE_C__
-		return __safec_nlmsg_rtgenmsg(nlh)->rtgen_family;
+		return __ksc_nlmsg_rtgenmsg(nlh)->rtgen_family;
 #else
 		return ((struct rtgenmsg *) nlmsg_data(nlh))->rtgen_family;
 #endif

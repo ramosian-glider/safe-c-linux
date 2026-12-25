@@ -26,7 +26,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static inline void __iomem *__bidi_indexable __safec_nullable _Static
-__safec_early_ioremap_bidi(resource_size_t phys_addr, unsigned long size)
+__ksc_early_ioremap_bidi(resource_size_t phys_addr, unsigned long size)
 {
 	void __iomem *__single p = early_ioremap(phys_addr, size);
 
@@ -43,7 +43,7 @@ __unsafe static void __init set_vsmp_ctl(void)
 	/* set vSMP magic bits to indicate vSMP capable kernel */
 	cfg = read_pci_config(0, 0x1f, 0, PCI_BASE_ADDRESS_0);
 #ifdef __SAFE_C__
-	address = __safec_early_ioremap_bidi(cfg, 8);
+	address = __ksc_early_ioremap_bidi(cfg, 8);
 #else
 	address = early_ioremap(cfg, 8);
 #endif
@@ -125,7 +125,7 @@ __unsafe static void __init vsmp_cap_cpus(void)
 	/* Read the vSMP Foundation topology register */
 	cfg = read_pci_config(0, 0x1f, 0, PCI_BASE_ADDRESS_0);
 #ifdef __SAFE_C__
-	address = __safec_early_ioremap_bidi(cfg + TOPOLOGY_REGISTER_OFFSET, 4);
+	address = __ksc_early_ioremap_bidi(cfg + TOPOLOGY_REGISTER_OFFSET, 4);
 #else
 	address = early_ioremap(cfg + TOPOLOGY_REGISTER_OFFSET, 4);
 #endif

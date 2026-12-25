@@ -132,17 +132,17 @@ __unsafe static int force_enable_local_apic __initdata;
  * APIC command line parameters
  */
 __unsafe static __always_inline const char *__null_terminated
-__safec_apic_cstr(const char *arg)
+__ksc_apic_cstr(const char *arg)
 {
 	return __unsafe_forge_null_terminated(const char *, arg);
 }
 
-__unsafe static int __init parse_lapic(char *arg)
+__unsafe static int __init parse_lapic(char *__safec_nullable arg)
 {
 	if (IS_ENABLED(CONFIG_X86_32) && !arg)
 		force_enable_local_apic = 1;
 	else if (arg) {
-		const char *__null_terminated s = __safec_apic_cstr(arg);
+		const char *__null_terminated s = __ksc_apic_cstr(arg);
 
 		if (!strncmp(s, "notscdeadline", 13))
 			setup_clear_cpu_cap(X86_FEATURE_TSC_DEADLINE_TIMER);
@@ -153,7 +153,7 @@ early_param("lapic", parse_lapic);
 
 #ifdef CONFIG_X86_64
 __unsafe static int apic_calibrate_pmtmr __initdata;
-static __init int setup_apicpmtimer(char *s)
+static __init int setup_apicpmtimer(char *__safec_nullable s)
 {
 	apic_calibrate_pmtmr = 1;
 	notsc_setup(NULL);
@@ -2767,7 +2767,7 @@ int apic_is_clustered_box(void)
 /*
  * APIC command line parameters
  */
-static int __init setup_nolapic(char *arg)
+static int __init setup_nolapic(char *__safec_nullable arg)
 {
 	apic_is_disabled = true;
 	setup_clear_cpu_cap(X86_FEATURE_APIC);
@@ -2775,28 +2775,28 @@ static int __init setup_nolapic(char *arg)
 }
 early_param("nolapic", setup_nolapic);
 
-static int __init parse_lapic_timer_c2_ok(char *arg)
+static int __init parse_lapic_timer_c2_ok(char *__safec_nullable arg)
 {
 	local_apic_timer_c2_ok = 1;
 	return 0;
 }
 early_param("lapic_timer_c2_ok", parse_lapic_timer_c2_ok);
 
-static int __init parse_disable_apic_timer(char *arg)
+static int __init parse_disable_apic_timer(char *__safec_nullable arg)
 {
 	disable_apic_timer = 1;
 	return 0;
 }
 early_param("noapictimer", parse_disable_apic_timer);
 
-static int __init parse_nolapic_timer(char *arg)
+static int __init parse_nolapic_timer(char *__safec_nullable arg)
 {
 	disable_apic_timer = 1;
 	return 0;
 }
 early_param("nolapic_timer", parse_nolapic_timer);
 
-__unsafe static int __init apic_set_verbosity(char *arg)
+__unsafe static int __init apic_set_verbosity(char *__safec_nullable arg)
 {
 	if (!arg)  {
 		if (IS_ENABLED(CONFIG_X86_32))
@@ -2807,7 +2807,7 @@ __unsafe static int __init apic_set_verbosity(char *arg)
 	}
 
 	{
-		const char *__null_terminated s = __safec_apic_cstr(arg);
+		const char *__null_terminated s = __ksc_apic_cstr(arg);
 
 		if (strcmp("debug", s) == 0)
 			apic_verbosity = APIC_DEBUG;
@@ -2845,13 +2845,13 @@ static int __init lapic_insert_resource(void)
  */
 late_initcall(lapic_insert_resource);
 
-__unsafe static int __init apic_set_extnmi(char *arg)
+__unsafe static int __init apic_set_extnmi(char *__safec_nullable arg)
 {
 	if (!arg)
 		return -EINVAL;
 
 	{
-		const char *__null_terminated s = __safec_apic_cstr(arg);
+		const char *__null_terminated s = __ksc_apic_cstr(arg);
 
 		if (!strncmp("all", s, 3))
 			apic_extnmi = APIC_EXTNMI_ALL;

@@ -63,12 +63,12 @@ struct mei_me_hw {
 	bool is_active;
 };
 
-__unsafe static inline struct mei_me_hw *__safec_to_me_hw(const struct mei_device *dev)
+__unsafe static inline struct mei_me_hw *__ksc_to_me_hw(const struct mei_device *dev)
 {
 	return __unsafe_forge_single(struct mei_me_hw *, dev->hw);
 }
 
-#define to_me_hw(dev) __safec_to_me_hw(dev)
+#define to_me_hw(dev) __ksc_to_me_hw(dev)
 
 static inline bool mei_me_hw_use_polling(const struct mei_me_hw *hw)
 {

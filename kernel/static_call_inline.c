@@ -87,15 +87,15 @@ static inline void static_call_set_init(struct static_call_site *site)
 }
 
 __unsafe static __always_inline const struct static_call_site *
-__safec_to_const_site(const void *p)
+__ksc_to_const_site(const void *p)
 {
 	return p;
 }
 
 static int static_call_site_cmp(const void *_a, const void *_b)
 {
-	const struct static_call_site *__single a = __safec_to_const_site(_a);
-	const struct static_call_site *__single b = __safec_to_const_site(_b);
+	const struct static_call_site *__single a = __ksc_to_const_site(_a);
+	const struct static_call_site *__single b = __ksc_to_const_site(_b);
 	const struct static_call_key *key_a = static_call_key(a);
 	const struct static_call_key *key_b = static_call_key(b);
 
@@ -108,7 +108,7 @@ static int static_call_site_cmp(const void *_a, const void *_b)
 	return 0;
 }
 
-__unsafe static __always_inline void __safec_sc_site_swap(void *_a, void *_b)
+__unsafe static __always_inline void __ksc_sc_site_swap(void *_a, void *_b)
 {
 	long delta = (unsigned long)_a - (unsigned long)_b;
 	struct static_call_site *__single a = _a;
@@ -124,7 +124,7 @@ __unsafe static __always_inline void __safec_sc_site_swap(void *_a, void *_b)
 
 static void static_call_site_swap(void *_a, void *_b, int size)
 {
-	__safec_sc_site_swap(_a, _b);
+	__ksc_sc_site_swap(_a, _b);
 }
 
 static inline void static_call_sort_entries(struct static_call_site *start,
@@ -190,7 +190,7 @@ static_call_site_next(struct static_call_site *site)
 }
 
 __unsafe static __always_inline void
-__safec_sc_first_mod_init(struct static_call_mod *m,
+__ksc_sc_first_mod_init(struct static_call_mod *m,
 			  struct static_call_key *key)
 {
 	m->next = static_call_key_next(key);
@@ -199,25 +199,25 @@ __safec_sc_first_mod_init(struct static_call_mod *m,
 }
 
 __unsafe static __always_inline struct module *__safec_nullable
-__safec_sc_mod_mod(const struct static_call_mod *m)
+__ksc_sc_mod_mod(const struct static_call_mod *m)
 {
 	return m->mod;
 }
 
 __unsafe static __always_inline struct static_call_site *__safec_nullable
-__safec_sc_mod_sites(const struct static_call_mod *m)
+__ksc_sc_mod_sites(const struct static_call_mod *m)
 {
 	return m->sites;
 }
 
 __unsafe static __always_inline struct static_call_mod *__safec_nullable
-__safec_sc_mod_next(const struct static_call_mod *m)
+__ksc_sc_mod_next(const struct static_call_mod *m)
 {
 	return m->next;
 }
 
 __unsafe static __always_inline struct static_call_site *_Static
-__safec_sc_sites_stop(void)
+__ksc_sc_sites_stop(void)
 {
 	return __unsafe_forge_single(struct static_call_site *,
 				     &__stop_static_call_sites);
@@ -250,12 +250,12 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 	if (WARN_ON_ONCE(!static_call_initialized))
 		goto done;
 
-	__safec_sc_first_mod_init(&first, key);
+	__ksc_sc_first_mod_init(&first, key);
 
-	for (site_mod = &first; site_mod; site_mod = __safec_sc_mod_next(site_mod)) {
+	for (site_mod = &first; site_mod; site_mod = __ksc_sc_mod_next(site_mod)) {
 		bool init = system_state < SYSTEM_RUNNING;
-		struct module *__safec_nullable mod = __safec_sc_mod_mod(site_mod);
-		struct static_call_site *__safec_nullable sites = __safec_sc_mod_sites(site_mod);
+		struct module *__safec_nullable mod = __ksc_sc_mod_mod(site_mod);
+		struct static_call_site *__safec_nullable sites = __ksc_sc_mod_sites(site_mod);
 
 		if (!sites) {
 			/*
@@ -268,7 +268,7 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
 			continue;
 		}
 
-		stop = __safec_sc_sites_stop();
+		stop = __ksc_sc_sites_stop();
 
 		if (mod) {
 #ifdef CONFIG_MODULES
@@ -314,28 +314,28 @@ EXPORT_SYMBOL_GPL(__static_call_update);
 
 #ifdef __SAFE_C__
 static __always_inline unsigned long
-__safec_sc_site_ulong(const struct static_call_site *site)
+__ksc_sc_site_ulong(const struct static_call_site *site)
 {
 	return (unsigned long)(uintptr_t)site;
 }
 
 static __always_inline void
-__safec_sc_key_set_sites_ulong(struct static_call_key *key,
+__ksc_sc_key_set_sites_ulong(struct static_call_key *key,
 			       unsigned long site_addr)
 {
 	key->type = site_addr | 1;
 }
-#define __safec_sc_key_set_sites(key, site) \
-	__safec_sc_key_set_sites_ulong((key), __safec_sc_site_ulong(site))
+#define __ksc_sc_key_set_sites(key, site) \
+	__ksc_sc_key_set_sites_ulong((key), __ksc_sc_site_ulong(site))
 #else
 static __always_inline unsigned long
-__safec_sc_site_ulong(const struct static_call_site *site)
+__ksc_sc_site_ulong(const struct static_call_site *site)
 {
 	return (unsigned long)(uintptr_t)site;
 }
 
 static __always_inline void
-__safec_sc_key_set_sites(struct static_call_key *key,
+__ksc_sc_key_set_sites(struct static_call_key *key,
 			 struct static_call_site *site)
 {
 	key->sites = site;
@@ -344,7 +344,7 @@ __safec_sc_key_set_sites(struct static_call_key *key,
 #endif
 
 __unsafe static __always_inline int
-__safec_sc_key_add_mod_addr(struct static_call_key *key,
+__ksc_sc_key_add_mod_addr(struct static_call_key *key,
 			    struct module *__safec_nullable mod,
 			    unsigned long site_addr)
 {
@@ -379,10 +379,10 @@ __safec_sc_key_add_mod_addr(struct static_call_key *key,
 }
 
 #define __safec_sc_key_add_mod(key, mod, site) \
-	__safec_sc_key_add_mod_addr((key), (mod), __safec_sc_site_ulong(site))
+	__ksc_sc_key_add_mod_addr((key), (mod), __ksc_sc_site_ulong(site))
 
 static __always_inline unsigned long
-__safec_sc_key_ulong(const struct static_call_key *key)
+__ksc_sc_key_ulong(const struct static_call_key *key)
 {
 	return (unsigned long)(uintptr_t)key;
 }
@@ -409,8 +409,8 @@ static int __static_call_init(struct module *__safec_nullable mod,
 			static_call_set_init(site);
 
 		key = static_call_key(site);
-		if (__safec_sc_key_ulong(key) != prev_key_addr) {
-			prev_key_addr = __safec_sc_key_ulong(key);
+		if (__ksc_sc_key_ulong(key) != prev_key_addr) {
+			prev_key_addr = __ksc_sc_key_ulong(key);
 
 			/*
 			 * For vmlinux (!mod) avoid the allocation by storing
@@ -421,7 +421,7 @@ static int __static_call_init(struct module *__safec_nullable mod,
 			 * static_call_init() before memory allocation works.
 			 */
 			if (!mod) {
-				__safec_sc_key_set_sites(key, site);
+				__ksc_sc_key_set_sites(key, site);
 				goto do_transform;
 			}
 
@@ -663,7 +663,7 @@ static inline int __static_call_mod_text_reserved(void *start, void *end)
 #endif /* CONFIG_MODULES */
 
 __unsafe static __always_inline int
-__safec_sc_text_reserved(void *start, void *end, bool init)
+__ksc_sc_text_reserved(void *start, void *end, bool init)
 {
 	return __static_call_text_reserved(
 		(struct static_call_site *)&__start_static_call_sites,
@@ -671,7 +671,7 @@ __safec_sc_text_reserved(void *start, void *end, bool init)
 		start, end, init);
 }
 
-__unsafe static __always_inline int __safec_sc_init_builtin(void)
+__unsafe static __always_inline int __ksc_sc_init_builtin(void)
 {
 	return __static_call_init(
 		0,
@@ -684,7 +684,7 @@ int static_call_text_reserved(void *start, void *end)
 	bool init = system_state < SYSTEM_RUNNING;
 	int ret;
 
-	ret = __safec_sc_text_reserved(start, end, init);
+	ret = __ksc_sc_text_reserved(start, end, init);
 
 	if (ret)
 		return ret;
@@ -692,7 +692,7 @@ int static_call_text_reserved(void *start, void *end)
 	return __static_call_mod_text_reserved(start, end);
 }
 
-__unsafe static __always_inline __noreturn void __safec_sc_bug(void)
+__unsafe static __always_inline __noreturn void __ksc_sc_bug(void)
 {
 	BUG();
 }
@@ -707,13 +707,13 @@ int __init static_call_init(void)
 
 	cpus_read_lock();
 	static_call_lock();
-	ret = __safec_sc_init_builtin();
+	ret = __ksc_sc_init_builtin();
 	static_call_unlock();
 	cpus_read_unlock();
 
 	if (ret) {
 		pr_err("Failed to allocate memory for static_call!\n");
-		__safec_sc_bug();
+		__ksc_sc_bug();
 	}
 
 #ifdef CONFIG_MODULES

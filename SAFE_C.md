@@ -17,12 +17,12 @@ plain Clang with the same minimal configuration.
 
 ## Prerequisites
 
-1. **Install the Safe C toolchain** (tested with `Safe C 0.5.27`, commit
-   `44e2d426c6e4`, Clang 24) following the
+1. **Install the Safe C toolchain** (tested with `Safe C 0.5.30`, commit
+   `7641ec7fe56e02c2e93018adb8cd9a46b6a6c69e`, Clang 24) following the
    [Safe C installation guide](https://safe-c-project.github.io/docs/install/):
 
    ```sh
-   SAFEC_VERSION=safe-c-v0.5.27 \
+   SAFEC_VERSION=safe-c-v0.5.30 \
      curl -fsSL https://raw.githubusercontent.com/safe-c-project/safe-c/main/clang/utils/safe-c/install.sh | sh
    export SAFEC_BIN="${SAFEC_HOME:-$HOME/.safe-c}/bin"
    ```
@@ -189,8 +189,10 @@ reboot: machine restart
   `mm/memblock.c` (with the `#else` branch of `reserve_mem()` preserved).
 - **Weak cross-TU stubs (`scripts/gen-safec-stubs.py`, `Makefile`):** Generates
   `.weak` fallback definitions for unresolved Safe C cross-TU type/tag symbols
-  (`7,983` stubs on `v0.5.27` Wave 14b: `7,370` `type_differs` and `613` `tagof`,
-  `23,958` lines; down `-839` from `8,822` on `v0.5.22`).
+  (`11,383` stubs on `v0.5.30` `minboot`: `10,200` `type_differs` struct, `570`
+  `type_differs` sym with `.no_strict_aliasing`, and `613` `tagof`; `19,957` on
+  `v0.5.30` VM: `17,539` struct, `972` sym, and `1,446` `tagof`; historically
+  `7,983` on `v0.5.27` Wave 14b `minboot`, down from `8,822` on `v0.5.22`).
 - **Runtime panic printer (`lib/safec_panic.c`):** Implements `fflush()`
   (no-op returning `0`) and `dprintf()` forwarding to `vprintk()` so Safe C's
   `__safec_panic_at()` prints trap diagnostics before trapping without libc.
@@ -226,8 +228,8 @@ reboot: machine restart
     `__unsafe` on `__init`/`__meminit`/`__ref`/`noinstr` retains ownership
     checks, moved bodies into sectionless `__unsafe static __always_inline`
     helpers while keeping section attributes on thin outer wrappers (and fixed
-    `kernel/params.c` `__safec_kernel_add_sysfs_param()` to call sectionless
-    `__safec_*` helpers to satisfy `modpost`).
+    `kernel/params.c` `__ksc_kernel_add_sysfs_param()` to call sectionless
+    `__ksc_*` helpers to satisfy `modpost`).
   - **PR #424 (`ptrcheck.h` under `-nostdinc`):** Bridged the hosted vs
     freestanding mismatch for `strchr`/`strrchr`/`strstr` between `safec.h`
     (`__STDC_HOSTED__ == 1`) and `include/linux/string_libc.h`
@@ -240,7 +242,7 @@ reboot: machine restart
     `[SC0013]`/`[SC0014]` catch-22 on structs containing function pointers in
     `kernel/sched/sched.h` via `const void *_Static` helpers; fixed
     `safec_pmus_srcu_sync()` self-recursion in `kernel/events/core.c`; and
-    guarded `__safec_hpet_register_cs()` in `arch/x86/kernel/hpet.c` under
+    guarded `__ksc_hpet_register_cs()` in `arch/x86/kernel/hpet.c` under
     `#ifdef __SAFE_C__`.
   - **`extern ... [1]` cleanup:** Replaced all `33` added `extern ... [1]`
     declarations (plus 2 continuation lines) across `22` files with
@@ -253,8 +255,9 @@ reboot: machine restart
     `scripts/Makefile.lib` (PR #419 fixed ClangIR cleanup lowering under
     `-fms-extensions`; `604/604` `own=true` TUs pass without them).
   - Pruned `49` of `160` `#pragma clang diagnostic ignored "-Wunused-unsafe"`
-    lines (and empty enclosing `push`/`pop`/`#ifdef __SAFE_C__` wrappers); `111`
-    remain where `own` or `spatial` still warns (issue `#15`).
+    lines (and empty enclosing `push`/`pop`/`#ifdef __SAFE_C__` wrappers) in
+    `v0.5.27`; `127` remain across `68` files on `v0.5.30` (excl. `*.md`,
+    including `4` added for sectionless `[SC0043]` wrappers).
 - **Kept `v0.5.22` workarounds:**
   - `include/linux/err.h` `unsigned long` macros (issues `#30` and `#33` remain
     open; PR #441 was reverted by PR #443).
@@ -262,13 +265,71 @@ reboot: machine restart
     (`include/linux/compiler_types.h` explicitly uses `#include <safec.h>`,
     which fails under `-nostdinc` without `-idirafter`).
   - `scripts/gen-safec-stubs.py` (`12-opaque-inner` remains in upstream
-    `known.txt`; emits `7,983` `.weak` stubs).
+    `known.txt`; emits `11,383` `minboot` / `19,957` VM `.weak` stubs on
+    `v0.5.30`, stripping `.no_strict_aliasing` before matching
+    `KNOWN_OPAQUE_FWD_SYMS`).
   - `lib/safec_panic.c` (`Makefile` does not pass `-ffreestanding` globally).
   - `Makefile` `-Xclang -fno-split-cold-code` (redundant on Safe C `v0.5.27`,
     kept for older Clang 24 plain `-Os` builds).
 - **New `v0.5.27` `safec.h` annotations:** `_Owned_by`, `_In_pool`,
   `_In_pool_of`, `_Resets_pool`, and `_Zeroed` have `0` references in this tree,
   so no `compiler_types.h` fallbacks were added.
+
+## Safe C `v0.5.30` Migration
+
+Migrated from `v0.5.27` (`44e2d426c6e4`) to `Safe C 0.5.30`
+(`7641ec7fe56e02c2e93018adb8cd9a46b6a6c69e`; uncommitted on top of
+`71f34e6b1ba6`, `507` modified code/config files plus `SAFE_C.md`, `0`
+untracked):
+
+- **Reserved `__safec_` prefix (`[SC0047]`):** Renamed `2,277` user-defined
+  `__safec_*` helper functions to `__ksc_*` (`407` files, `0` collisions; plus
+  `3` missed `__ksc_srcu_*` helpers in `kernel/notifier.c`). Annotation macros
+  (`__safec_nullable`, etc.) and compiler runtime symbols (`__safec_panic_at`)
+  keep their names.
+- **Callback nullability matching (`[SC0042]`):** Annotated `166`
+  `__setup`/`early_param`/`__setup_param` callback definitions across `87` `.c`
+  files (plus `include/linux/irq.h:712` and `3` helpers; `78` added explicit
+  null guards, `88` already checked null or call nullable helpers), plus
+  `include/linux/seq_file.h` (`34/34` `seq_operations` sites),
+  `net/` offload/device/filter/route/scheduler callbacks (incl. `gro_receive_t`,
+  `skb_*_gso_segment`, `inet_gso_segment`, `ipv6_gso_segment`,
+  `gre_gso_segment`, `udp_offload.c`, and `init/initramfs.c:1295`
+  `do_populate_rootfs`), `drivers/{base,pci,virtio}/`, `arch/x86/`, `block/`,
+  `fs/`, `mm/`, `kernel/`, and `lib/` callbacks. Note that
+  `if (IS_ERR_OR_NULL(p))` does not narrow nullable pointers because
+  `include/linux/err.h` casts via `unsigned long`; `udp_offload.c` and
+  `gre_offload.c` use `if (!segs || IS_ERR(segs))`.
+- **Unsized array indexing (`[SC0034]`):** Fixed `52` VM / `2` `minboot` sites
+  across `net/` and non-net subsystems (`cpu_rmap`, `fsmap`, `dcache`, `ext4`,
+  `sched/topology`, `srcutree`, `bpf/core`, `mei`, `8250_pericom`) where
+  `v0.5.30` rejects unsized indexing even inside `__unsafe`.
+- **Libc definitions (`[SC0047]`):** Marked `23` libc-named definitions
+  `__unsafe` (`lib/string.c` `18`, `lib/bsearch.c:31`, `lib/safec_panic.c:13`
+  `fflush`, `vclock_gettime.c` `3`).
+- **Thread-safety checks (`[SC0043]`) and `[SC0018]`:** Wrapped `5` sites in
+  sectionless `__unsafe` helpers (`include/linux/rcupdate.h`,
+  `include/linux/highmem-internal.h`, `fs/open.c`, `fs/namespace.c`,
+  `include/linux/init.h` `early_param_on_off`) and initialized `mcu_ctrl = 0` in
+  `arch/x86/kernel/cpu/bugs.c:1052`.
+- **Linker metadata suffix (`scripts/gen-safec-stubs.py`):** PR #454 appends
+  `.no_strict_aliasing` to `type_differs` base symbol names; `gen-safec-stubs.py`
+  strips `.no_strict_aliasing` before matching `KNOWN_OPAQUE_FWD_SYMS` (`0` new
+  allowlist entries; `4` VM / `2` `minboot` symbols matched existing entries).
+- **Standalone flag note:** `v0.5.28+` requires `-fsafe-c-bounds=runtime` (or
+  `proven`) when invoking `-fsyntax-only`.
+- **Follow-up observations (not changed in this migration):**
+  - `DEFINE_FREE` (`include/linux/cleanup.h:226`) emits `-Wsizeof-pointer-memaccess`
+    (`11,517` VM / `6,545` `minboot` warnings) on `__ksc_cleanup_load(&_T, p, sizeof(_T))`.
+    No `__free(...)` variables in this tree are annotated `__single`, so `24`
+    bytes matches fat-pointer locals; using `sizeof(typeof(_T))` keeps `24`
+    bytes with `0` warnings, whereas `sizeof(_type)` evaluates to `8` bytes and
+    would silently truncate bounds metadata.
+  - `__ksc_barrier` (`include/linux/compiler.h:85`) compiles with `0` warnings
+    without `__unsafe` in both `ownership=false` and `ownership=true`.
+  - `10/11` tracked standalone repros now pass on `v0.5.30`: `#36` (still open
+    on GitHub), `#41`–`#48`, and `#50`; only `#49` (`strnlen()` `__single`)
+    still reproduces.
 
 ## Current Ownership Status (Wave 14b, Safe C `v0.5.27`)
 
@@ -355,32 +416,31 @@ reboot: machine restart
     headers and `#include`d `.c` files) of `12,050` column-0 `__unsafe`
     function/declaration lines (non-block/asm/extern/semi, including helper
     wrappers), `3,994` `__unsafe { ... }` blocks, and `76` `__unsafe asm`
-    lines (`17,471` total lines mentioning `__unsafe`); `111`
-    `-Wunused-unsafe` pragmas across `57` files; and `8,290` `__SAFE_C__` lines
-    across `1,073` files.
-- **Tracked upstream & compiler issues:** `30` open and `24` closed issues
+    lines (`17,471` total lines mentioning `__unsafe`); `127`
+    `-Wunused-unsafe` pragmas across `68` files; and `8,290` `__SAFE_C__` lines
+    across `1,073` files (prior `v0.5.27` baseline counts for
+    `__unsafe`/`__SAFE_C__`).
+- **Tracked upstream & compiler issues:** `18` open and `36` closed issues
   (`#1`–`#54`) in
-  [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues),
-  including Safe C `v0.5.27` findings `#36` (with root-cause comment and
-  standalone `CGExpr.cpp:306` reproducer), `#37`–`#40`, and `#41`–`#50`
-  (`ExprConstant.cpp:23059`, `CGExpr.cpp:7968`, flex-array tail-padding trap,
-  `__unsafe extern T arr[]` `ub = base + 0`, macro `__unsafe { ... }` ownership,
-  `[SC0043]` `__sync_*`, `[SC0045]` in C mode, `void *tmp = <T *__single>`,
-  `strnlen()` `__counted_by`, and `kmalloc(0)` `__alloc_size(1)`), plus upstream
-  Linux `v7.4-rc5` bugs `#51` (`ext4_ext_rm_leaf()` OOB read), `#52`
-  (ConnectX-4 `ioremap(4)`/8-byte read), `#53` (`rq_list_for_each_safe()` null
-  deref), and `#54` (`show_cpuinfo()` `vmx_capability[5]` element-type/bounds
-  mismatch).
+  [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues).
+  On `v0.5.30`, `10/11` standalone repros pass (`#36`, `#41`–`#48`, `#50`; `#36`
+  remains open on GitHub until updated, and `#15`, `#37`, `#38` are closed),
+  while `#49` (`strnlen()` `__counted_by`) still reproduces, `#30`/`#33` remain
+  open, and upstream Linux `v7.4-rc5` bugs `#51` (`ext4_ext_rm_leaf()` OOB
+  read), `#52` (ConnectX-4 `ioremap(4)`/8-byte read), `#53`
+  (`rq_list_for_each_safe()` null deref), and `#54` (`show_cpuinfo()`
+  `vmx_capability[5]` element-type/bounds mismatch) remain open.
 
-## SMP VM-Guest Milestone (`safe-c-vm.config`, Safe C `v0.5.27`)
+## SMP VM-Guest Milestone (`safe-c-vm.config`, Safe C `v0.5.30`)
 
 In addition to `safe-c-minboot.config` (which continues to build across all `4`
 modes and pass the `35`-test syscall stress suite, `STRESS_OK pass=35 fail=0`),
 the `x86_64` SMP VM-guest configuration (`769` `=y`, `0` `=m`; `995` kernel
 `-fsafe-c` C TUs = `619` `ownership=true` + `376` `ownership=false`) builds and
 passes a `17`-test guest workload (`VM_WORKLOAD_OK pass=17 fail=0`, `0` Safe C
-traps, panics, or Oopses) across all `4` modes, plus `9/9` TCG and `9/9` KVM
-`vm_bench=1` runs:
+traps, panics, or Oopses) across all `4` modes on `v0.5.30` (including KVM
+`-enable-kvm -cpu host` on `build-vm-safec-own`; prior `v0.5.27` benchmarks ran
+`9/9` TCG and `9/9` KVM `vm_bench=1` runs):
 
 ```sh
 make O=build-vm-safec-own LLVM=1 CC="$SAFEC_BIN/clang" LD="$SAFEC_BIN/ld.lld" \
@@ -430,39 +490,56 @@ enumerates both CPUs (`Processors: 2`, `smp: Brought up 1 node, 2 CPUs`).
   `arch/x86/kernel/cpu/proc.c` `show_cpuinfo()` `vmx_capability[5]` mismatch
   (`#54`).
 
-### 4-Mode VM Matrix & Binary Size Breakdown
+### 4-Mode VM & Minboot Matrix (`v0.5.30`) and Binary Size Breakdown
 
-| Mode | `vmlinux` (bytes) | `bzImage` (bytes) | `.tmp_safec_stubs.S` | Workload (`17` tests) |
+| Mode | `vmlinux` (bytes) | `bzImage` (bytes) | `.tmp_safec_stubs.S` | Workload |
 | :--- | ---: | ---: | ---: | :--- |
-| `build-vm-clang24` (plain Clang 24) | `13,559,632` | `2,339,840` | n/a | `17/17 PASS` |
-| `build-vm-clang` (plain Clang 21.1.8) | `13,558,960` | `2,298,880` | n/a | `17/17 PASS` |
-| `build-vm-safec` (`SAFEC_OWNERSHIP=n`) | `62,875,872` | `4,805,632` | `14,853` (`13,407` td, `1,446` tagof) | `17/17 PASS` |
-| `build-vm-safec-own` (`619` `own=true`) | `62,875,872` | `4,809,728` | `14,853` (`13,407` td, `1,446` tagof) | `17/17 PASS` |
+| `build-vm-clang24` (plain Clang 24) | `13,559,624` | `2,339,840` | n/a | `VM_WORKLOAD_OK 17/0` |
+| `build-vm-clang` (plain Clang 21.1.8) | `13,558,960` | `2,298,880` | n/a | `VM_WORKLOAD_OK 17/0` |
+| `build-vm-safec` (`SAFEC_OWNERSHIP=n`) | `71,188,808` | `4,924,416` | `19,957` (`17,539` struct, `972` sym, `1,446` tagof) | `VM_WORKLOAD_OK 17/0` |
+| `build-vm-safec-own` (`619` `own=true`) | `71,188,808` | `4,924,416` | `19,957` (`17,539` struct, `972` sym, `1,446` tagof) | `VM_WORKLOAD_OK 17/0` (TCG + KVM) |
+| `build-clang24` (`minboot`, plain Clang 24) | `10,551,576` | `1,229,824` | n/a | `STRESS_OK 35/0` |
+| `build-clang` (`minboot`, plain Clang 21.1.8) | `10,546,888` | `1,205,248` | n/a | `STRESS_OK 35/0` |
+| `build-safec` (`minboot`, `SAFEC_OWNERSHIP=n`) | `35,806,096` | `2,393,088` | `11,383` (`10,200` struct, `570` sym, `613` tagof) | `STRESS_OK 35/0` |
+| `build-safec-own` (`minboot`, `621` `own=true`) | `35,806,096` | `2,393,088` | `11,383` (`10,200` struct, `570` sym, `613` tagof) | `STRESS_OK 35/0` |
 
-`76%` (`35.8 MiB` of `+47.0 MiB`) of `vmlinux` growth is unstripped `.symtab`
-(`10.03 MiB`, `13.44x`) and `.strtab` (`25.78 MiB`, `44.45x`) cross-TU metadata;
-`.text` grows `2.18x` (`4.17 -> 9.12 MiB`) and `.rodata` grows `14.20x`
-(`0.67 -> 9.45 MiB`). `build-safec-own` (`minboot`) now emits `8,269` `.weak`
-stubs (`7,656` `type_differs`, `613` `tagof`; `vmlinux` `32,070,584` B,
-`bzImage` `2,352,128` B).
+`77.2%` (`42.42 MiB` of `+54.96 MiB` vs `build-vm-clang24`) of VM `vmlinux`
+growth is unstripped `.symtab` (`10.93 MiB`, `14.64x`) and `.strtab`
+(`32.81 MiB`, `56.58x`) cross-TU metadata (the 19-byte `.no_strict_aliasing`
+suffix across `180,637` VM `type_differs` symbols accounts for `~3.43 MiB` of
+`.strtab`, and `~1.53 MiB` across `80,324` `minboot` symbols); `.text` grows
+`2.19x` (`4.18 -> 9.15 MiB`) and `.rodata` grows `14.83x`
+(`0.67 -> 9.87 MiB`). All `100%` of `td_struct` and `td_sym` stubs carry
+`.no_strict_aliasing`, with only `6` duplicate hashes in each build (the
+`+5,104` VM / `+3,114` `minboot` stub growth vs `v0.5.27`'s `14,853` / `8,269`
+reflects genuinely new `.struct.<S>` link-check symbols, not hash duplication).
 
-### True Checked-Function Coverage (`build-vm-safec-own`, `995` Kernel `-fsafe-c` C TUs)
+### True Checked-Function Coverage (`build-vm-safec-own`, `v0.5.30`, `995` Kernel `-fsafe-c` C TUs)
 
 | Subset | Unique Funcs | Clean Checked | Block `__unsafe { }` | `__unsafe __section` | Total Checked | `unsafe_trusted` | `legacy` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `own=true` (`619` TUs) | `30,238` | `14,468` (`47.8%`) | `3,434` (`11.4%`) | `38` (`0.1%`) | `17,940` (`59.3%`) | `12,298` (`40.7%`) | `0` |
+| `own=true` (`619` TUs) | `30,242` | `14,449` (`47.8%`) | `3,429` (`11.3%`) | `38` (`0.1%`) | `17,916` (`59.2%`) | `12,326` (`40.8%`) | `0` |
 | `own=false` (`376` TUs) | `13,830` | `7,048` (`51.0%`) | `4,871` (`35.2%`) | `21` (`0.2%`) | `11,940` (`86.3%`) | `1,890` (`13.7%`) | `0` |
-| **Combined (`995` TUs)** | **`44,068`** | **`21,516` (`48.8%`)** | **`8,305` (`18.8%`)** | **`59` (`0.1%`)** | **`29,880` (`67.8%`)** | **`14,188` (`32.2%`)** | **`0`** |
-| Header `static inline` | `23,907` | `17,942` (`75.0%`) | `1,009` (`4.2%`) | `0` | `18,951` (`79.3%`) | `2,791` (`11.7%`) | `2,165` (`9.1%`) |
+| **Combined (`995` TUs)** | **`44,072`** | **`21,497` (`48.8%`)** | **`8,300` (`18.8%`)** | **`59` (`0.1%`)** | **`29,856` (`67.7%`)** | **`14,216` (`32.3%`)** | **`0`** |
+| Header `static inline` | `23,910` | n/a | n/a | `0` | `18,951` (`79.3%`) | n/a | n/a |
 
-Linked `build-vm-safec-own/vmlinux` (and `build-vm-safec/vmlinux`) contains
-`20,147` calls to `__safec_panic_at` across `25,220` `[tT]` symbols (`0` in
-plain Clang; `10,231` across `13,831` `[tT]` symbols in `minboot`).
+(Compared with `v0.5.27`, `own=true` checked dropped by `24`, driven by `20`
+`[SC0047]` libc definitions in `lib/`, `2` in `fs/`, and `2` in `arch/`;
+`own=false` and header checked counts are unchanged.)
 
-### Runtime Overhead (`vm_bench=1`, `3x` Interleaved Medians)
+Linked `build-vm-safec-own/vmlinux` contains `20,160` calls to
+`__safec_panic_at` across `25,229` `[tT]` symbols (`0` in plain Clang; `10,241`
+across `13,622` `[tT]` symbols in `minboot`).
 
-All `9/9` TCG runs and `9/9` KVM runs passed `VM_WORKLOAD_OK pass=17 fail=0`
-with `0` traps, panics, or Oopses:
+### Runtime Overhead (`vm_bench=1`, `v0.5.27` `3x` Interleaved Medians)
+
+(Single-shot `v0.5.30` checks showed consistent results: TCG `safec-own`
+`getpid=480 ns/op`, `pipe=52,403 ns/rt`, `ext4 write=166.7 MiB/s`,
+`fsync=32.0 ms`, `read=1333.3 MiB/s`, `tcp=97.6 MiB/s`; KVM `safec-own`
+`getpid=80 ns/op`, `tcp=235.3 MiB/s`.)
+
+All `9/9` TCG runs and `9/9` KVM runs on `v0.5.27` passed
+`VM_WORKLOAD_OK pass=17 fail=0` with `0` traps, panics, or Oopses:
 
 | Metric | TCG `clang24` | TCG `safec` | TCG `safec-own` | KVM `clang24` | KVM `safec` | KVM `safec-own` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |

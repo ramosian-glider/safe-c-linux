@@ -922,7 +922,7 @@ struct request *elv_rb_latter_request(struct request_queue *q,
 }
 EXPORT_SYMBOL(elv_rb_latter_request);
 
-static int __init elevator_setup(char *str)
+static int __init elevator_setup(char *__safec_nullable str)
 {
 	pr_warn("Kernel parameter elevator= does not have any effect anymore.\n"
 		"Please use sysfs to set IO scheduler for individual devices.\n");

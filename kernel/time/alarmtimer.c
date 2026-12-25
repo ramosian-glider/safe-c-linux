@@ -856,14 +856,14 @@ static void get_boottime_timespec(struct timespec64 *tp)
 	timens_add_boottime(tp);
 }
 
-__unsafe static __always_inline int __safec_alarmtimer_register_driver_impl(void)
+__unsafe static __always_inline int __ksc_alarmtimer_register_driver_impl(void)
 {
 	return platform_driver_register(&alarmtimer_driver);
 }
 
 static __init int alarmtimer_register_driver(void)
 {
-	return __safec_alarmtimer_register_driver_impl();
+	return __ksc_alarmtimer_register_driver_impl();
 }
 
 /**

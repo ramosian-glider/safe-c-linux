@@ -31,7 +31,7 @@ __unsafe static DECLARE_FAULT_ATTR(fail_mempool_alloc_bulk);
  */
 static DEFINE_STATIC_KEY_FALSE(mempool_debug_enabled);
 
-static int __init mempool_debug_setup(char *str)
+static int __init mempool_debug_setup(char *__safec_nullable str)
 {
 	static_branch_enable(&mempool_debug_enabled);
 	return 1;
@@ -604,7 +604,7 @@ static void kasan_unpoison_element(struct mempool *pool, void *element)
 }
 
 __unsafe static __always_inline void
-__safec_mempool_set_elem(struct mempool *pool, int idx, void *elem)
+__ksc_mempool_set_elem(struct mempool *pool, int idx, void *elem)
 {
 	void *__single *__bidi_indexable arr =
 		__unsafe_forge_bidi_indexable(void *__single *, pool->elements,
@@ -614,7 +614,7 @@ __safec_mempool_set_elem(struct mempool *pool, int idx, void *elem)
 }
 
 __unsafe static __always_inline void *__single
-__safec_mempool_get_elem(struct mempool *pool, int idx)
+__ksc_mempool_get_elem(struct mempool *pool, int idx)
 {
 	void *__single *__bidi_indexable arr =
 		__unsafe_forge_bidi_indexable(void *__single *, pool->elements,
@@ -631,7 +631,7 @@ static __always_inline void add_element(struct mempool *pool, void *element)
 		poison_element(pool, element);
 
 	if (kasan_poison_element(pool, element))
-		__safec_mempool_set_elem(pool, pool->curr_nr++, element);
+		__ksc_mempool_set_elem(pool, pool->curr_nr++, element);
 }
 
 __unsafe static __always_inline void
@@ -655,7 +655,7 @@ __mempool_add_element_unsafe(struct mempool *pool, unsigned long el_raw)
 __unsafe static __always_inline void *
 __mempool_unpoison_and_check(struct mempool *pool, int idx)
 {
-	void *__single element = __safec_mempool_get_elem(pool, idx);
+	void *__single element = __ksc_mempool_get_elem(pool, idx);
 
 	kasan_unpoison_element(pool, element);
 	if (static_branch_unlikely(&mempool_debug_enabled))

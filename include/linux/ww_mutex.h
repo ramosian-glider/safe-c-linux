@@ -142,7 +142,7 @@ static inline void ww_mutex_init(struct ww_mutex *lock,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_ww_set_task(struct ww_acquire_ctx *ctx)
+__ksc_ww_set_task(struct ww_acquire_ctx *ctx)
 {
 	ctx->task = current;
 }
@@ -153,7 +153,7 @@ static inline void ww_acquire_init(struct ww_acquire_ctx *ctx,
 	__acquires(ctx) __no_context_analysis
 {
 #ifdef __SAFE_C__
-	__safec_ww_set_task(ctx);
+	__ksc_ww_set_task(ctx);
 #else
 	ctx->task = current;
 #endif

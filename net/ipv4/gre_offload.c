@@ -13,8 +13,8 @@
 #include <net/gro.h>
 #include <net/gso.h>
 
-static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
-				       netdev_features_t features)
+static struct sk_buff *__safec_nullable gre_gso_segment(struct sk_buff *skb,
+							netdev_features_t features)
 {
 	int tnl_hlen = skb_inner_mac_header(skb) - skb_transport_header(skb);
 	bool need_csum, offload_csum, gso_partial, need_ipsec;
@@ -60,7 +60,7 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
 
 	/* segment inner packet. */
 	__unsafe { segs = skb_mac_gso_segment(skb, features); }
-	if (IS_ERR_OR_NULL(segs)) {
+	if (!segs || IS_ERR(segs)) {
 		skb_gso_error_unwind(skb, protocol, tnl_hlen, mac_offset,
 				     mac_len);
 		goto out;

@@ -1007,26 +1007,29 @@ ssize_t mei_cldev_send_gsc_command(struct mei_cl_device *cldev,
 
 	__unsafe {
 		struct scatterlist *__unsafe_indexable sg_u;
+		struct mei_gsc_sgl *sgl = __unsafe_forge_bidi_indexable(
+			struct mei_gsc_sgl *, ext_hdr->sgl,
+			(size_t)(sg_in_nents + sg_out_nents) * sizeof(struct mei_gsc_sgl));
 
 		/* copy in-sgl to the message */
 		for (i = 0, sg_u = sg_in; i < sg_in_nents; i++, sg_u++) {
 			struct scatterlist *__single sg_i = __unsafe_forge_single(struct scatterlist *, sg_u);
 
-			ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
-			ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
+			sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
+			sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
 			sg_len = min_t(unsigned int, sg_dma_len(sg_i), PAGE_SIZE);
-			ext_hdr->sgl[i].length = (sg_len <= total_in_len) ? sg_len : total_in_len;
-			total_in_len -= ext_hdr->sgl[i].length;
+			sgl[i].length = (sg_len <= total_in_len) ? sg_len : total_in_len;
+			total_in_len -= sgl[i].length;
 		}
 
 		/* copy out-sgl to the message */
 		for (i = sg_in_nents, sg_u = sg_out; i < sg_in_nents + sg_out_nents; i++, sg_u++) {
 			struct scatterlist *__single sg_i = __unsafe_forge_single(struct scatterlist *, sg_u);
 
-			ext_hdr->sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
-			ext_hdr->sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
+			sgl[i].low = lower_32_bits(sg_dma_address(sg_i));
+			sgl[i].high = upper_32_bits(sg_dma_address(sg_i));
 			sg_len = min_t(unsigned int, sg_dma_len(sg_i), PAGE_SIZE);
-			ext_hdr->sgl[i].length = sg_len;
+			sgl[i].length = sg_len;
 		}
 	}
 

@@ -25,7 +25,7 @@ static const struct inode_operations kernfs_iops = {
 };
 
 __unsafe static __always_inline struct kernfs_iattrs *__safec_nullable
-__safec_kernfs_iattrs_alloc(struct kernfs_node *kn, bool alloc)
+__ksc_kernfs_iattrs_alloc(struct kernfs_node *kn, bool alloc)
 {
 	struct kernfs_iattrs *attr;
 	struct kernfs_iattrs *__single ret;
@@ -62,7 +62,7 @@ __safec_kernfs_iattrs_alloc(struct kernfs_node *kn, bool alloc)
 
 static struct kernfs_iattrs *__safec_nullable __kernfs_iattrs(struct kernfs_node *kn, bool alloc)
 {
-	return __safec_kernfs_iattrs_alloc(kn, alloc);
+	return __ksc_kernfs_iattrs_alloc(kn, alloc);
 }
 
 static struct kernfs_iattrs *__safec_nullable kernfs_iattrs(struct kernfs_node *kn)
@@ -100,19 +100,19 @@ int __kernfs_setattr(struct kernfs_node *kn, const struct iattr *iattr)
 }
 
 __unsafe static __always_inline struct inode *
-__safec_d_inode(const struct dentry *dentry)
+__ksc_d_inode(const struct dentry *dentry)
 {
 	return d_inode(dentry);
 }
 
 __unsafe static __always_inline struct kernfs_node *__safec_nullable
-__safec_inode_kn_nullable(const struct inode *inode)
+__ksc_inode_kn_nullable(const struct inode *inode)
 {
 	return inode->i_private;
 }
 
 __unsafe static __always_inline struct kernfs_node *
-__safec_inode_kn(const struct inode *inode)
+__ksc_inode_kn(const struct inode *inode)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct kernfs_node *, inode->i_private);
@@ -122,37 +122,37 @@ __safec_inode_kn(const struct inode *inode)
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-__safec_path_dentry(const struct path *path)
+__ksc_path_dentry(const struct path *path)
 {
 	return path->dentry;
 }
 
 __unsafe static __always_inline int
-__safec_setattr_prepare(struct dentry *dentry, struct iattr *iattr)
+__ksc_setattr_prepare(struct dentry *dentry, struct iattr *iattr)
 {
 	return setattr_prepare(&nop_mnt_idmap, dentry, iattr);
 }
 
 __unsafe static __always_inline void
-__safec_setattr_copy(struct inode *inode, const struct iattr *iattr)
+__ksc_setattr_copy(struct inode *inode, const struct iattr *iattr)
 {
 	setattr_copy(&nop_mnt_idmap, inode, iattr);
 }
 
 __unsafe static __always_inline void
-__safec_generic_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
+__ksc_generic_fillattr(u32 request_mask, struct inode *inode, struct kstat *stat)
 {
 	generic_fillattr(&nop_mnt_idmap, request_mask, inode, stat);
 }
 
 __unsafe static __always_inline int
-__safec_generic_permission(struct inode *inode, int mask)
+__ksc_generic_permission(struct inode *inode, int mask)
 {
 	return generic_permission(&nop_mnt_idmap, inode, mask);
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_listxattr(struct dentry *dentry, char *buf, size_t size)
+__ksc_kernfs_listxattr(struct dentry *dentry, char *buf, size_t size)
 {
 	struct kernfs_node *kn = kernfs_dentry_node(dentry);
 	struct kernfs_iattrs *attrs;
@@ -167,13 +167,13 @@ __safec_kernfs_listxattr(struct dentry *dentry, char *buf, size_t size)
 }
 
 __unsafe static __always_inline bool
-__safec_inode_is_new(struct inode *inode)
+__ksc_inode_is_new(struct inode *inode)
 {
 	return inode_state_read_once(inode) & I_NEW;
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_xattr_get(struct kernfs_node *kn, const char *name,
+__ksc_kernfs_xattr_get(struct kernfs_node *kn, const char *name,
 			 void *value, size_t size)
 {
 	struct kernfs_iattrs *attrs = kernfs_iattrs_noalloc(kn);
@@ -186,7 +186,7 @@ __safec_kernfs_xattr_get(struct kernfs_node *kn, const char *name,
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_xattr_set(struct kernfs_node *kn, const char *name,
+__ksc_kernfs_xattr_set(struct kernfs_node *kn, const char *name,
 			 const void *value, size_t size, int flags)
 {
 	struct simple_xattr *old_xattr;
@@ -211,7 +211,7 @@ __safec_kernfs_xattr_set(struct kernfs_node *kn, const char *name,
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_user_xattr_set(struct kernfs_node *kn, const char *full_name,
+__ksc_kernfs_user_xattr_set(struct kernfs_node *kn, const char *full_name,
 			      const void *value, size_t size, int flags)
 {
 	struct kernfs_iattrs *attrs;
@@ -253,20 +253,20 @@ int kernfs_setattr(struct kernfs_node *kn, const struct iattr *iattr)
 int kernfs_iop_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		       struct iattr *iattr)
 {
-	struct inode *inode = __safec_d_inode(dentry);
-	struct kernfs_node *__safec_nullable kn = __safec_inode_kn_nullable(inode);
+	struct inode *inode = __ksc_d_inode(dentry);
+	struct kernfs_node *__safec_nullable kn = __ksc_inode_kn_nullable(inode);
 	int error;
 
 	if (!kn)
 		return -EINVAL;
 
 	down_write(&kernfs_root(kn)->kernfs_iattr_rwsem);
-	error = __safec_setattr_prepare(dentry, iattr);
+	error = __ksc_setattr_prepare(dentry, iattr);
 	if (error)
 		goto out;
 
 #ifdef __SAFE_C__
-	kn = __safec_inode_kn_nullable(__safec_d_inode(dentry));
+	kn = __ksc_inode_kn_nullable(__ksc_d_inode(dentry));
 	if (!kn)
 		return -EINVAL;
 #endif
@@ -275,13 +275,13 @@ int kernfs_iop_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 		goto out;
 
 	/* this ignores size changes */
-	__safec_setattr_copy(__safec_d_inode(dentry), iattr);
+	__ksc_setattr_copy(__ksc_d_inode(dentry), iattr);
 
 out:
 #ifdef __SAFE_C__
 	{
 		struct kernfs_node *__safec_nullable kn2 =
-			__safec_inode_kn_nullable(__safec_d_inode(dentry));
+			__ksc_inode_kn_nullable(__ksc_d_inode(dentry));
 
 		if (kn2)
 			up_write(&kernfs_root(kn2)->kernfs_iattr_rwsem);
@@ -294,7 +294,7 @@ out:
 
 ssize_t kernfs_iop_listxattr(struct dentry *dentry, char *buf, size_t size)
 {
-	return __safec_kernfs_listxattr(dentry, buf, size);
+	return __ksc_kernfs_listxattr(dentry, buf, size);
 }
 
 static inline void set_default_inode_attr(struct inode *inode, umode_t mode)
@@ -304,7 +304,7 @@ static inline void set_default_inode_attr(struct inode *inode, umode_t mode)
 }
 
 __unsafe static __always_inline void
-__safec_set_inode_atime_mtime(struct inode *inode, struct kernfs_iattrs *attrs)
+__ksc_set_inode_atime_mtime(struct inode *inode, struct kernfs_iattrs *attrs)
 {
 	inode_set_atime_to_ts(inode, attrs->ia_atime);
 	inode_set_mtime_to_ts(inode, attrs->ia_mtime);
@@ -315,7 +315,7 @@ static inline void set_inode_attr(struct inode *inode,
 {
 	inode->i_uid = attrs->ia_uid;
 	inode->i_gid = attrs->ia_gid;
-	__safec_set_inode_atime_mtime(inode, attrs);
+	__ksc_set_inode_atime_mtime(inode, attrs);
 	inode_set_ctime_to_ts(inode, attrs->ia_ctime);
 }
 
@@ -340,7 +340,7 @@ static void kernfs_refresh_inode(struct kernfs_node *kn, struct inode *inode)
 }
 
 __unsafe static __always_inline void
-__safec_refresh_inode_from_inode(struct inode *inode)
+__ksc_refresh_inode_from_inode(struct inode *inode)
 {
 	struct kernfs_node *__single kn = inode->i_private;
 
@@ -348,7 +348,7 @@ __safec_refresh_inode_from_inode(struct inode *inode)
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_getattr_impl(const struct path *path, struct kstat *stat,
+__ksc_kernfs_getattr_impl(const struct path *path, struct kstat *stat,
 			    u32 request_mask)
 {
 	struct dentry *__safec_nullable dentry = path->dentry;
@@ -373,11 +373,11 @@ int kernfs_iop_getattr(const struct mnt_idmap *idmap,
 		       const struct path *path, struct kstat *stat,
 		       u32 request_mask, unsigned int query_flags)
 {
-	return __safec_kernfs_getattr_impl(path, stat, request_mask);
+	return __ksc_kernfs_getattr_impl(path, stat, request_mask);
 }
 
 __unsafe static __always_inline void
-__safec_inode_init_fields(struct kernfs_node *kn, struct inode *inode)
+__ksc_inode_init_fields(struct kernfs_node *kn, struct inode *inode)
 {
 	inode->i_private = kn;
 	inode->i_mapping->a_ops = &ram_aops;
@@ -410,7 +410,7 @@ __safec_inode_init_fields(struct kernfs_node *kn, struct inode *inode)
 static void kernfs_init_inode(struct kernfs_node *kn, struct inode *inode)
 {
 	kernfs_get(kn);
-	__safec_inode_init_fields(kn, inode);
+	__ksc_inode_init_fields(kn, inode);
 
 	unlock_new_inode(inode);
 }
@@ -435,7 +435,7 @@ struct inode *kernfs_get_inode(struct super_block *sb, struct kernfs_node *kn)
 	struct inode *inode;
 
 	inode = iget_locked(sb, kernfs_ino(kn));
-	if (inode && __safec_inode_is_new(inode))
+	if (inode && __ksc_inode_is_new(inode))
 		kernfs_init_inode(kn, inode);
 
 	return inode;
@@ -449,9 +449,9 @@ struct inode *kernfs_get_inode(struct super_block *sb, struct kernfs_node *kn)
  * reference upon inode destruction.
  */
 __unsafe static __always_inline void
-__safec_kernfs_evict_inode(struct inode *inode)
+__ksc_kernfs_evict_inode(struct inode *inode)
 {
-	struct kernfs_node *kn = __safec_inode_kn(inode);
+	struct kernfs_node *kn = __ksc_inode_kn(inode);
 
 	truncate_inode_pages_final(&inode->i_data);
 	clear_inode(inode);
@@ -460,7 +460,7 @@ __safec_kernfs_evict_inode(struct inode *inode)
 
 void kernfs_evict_inode(struct inode *inode)
 {
-	__safec_kernfs_evict_inode(inode);
+	__ksc_kernfs_evict_inode(inode);
 }
 
 int kernfs_iop_permission(const struct mnt_idmap *idmap,
@@ -472,13 +472,13 @@ int kernfs_iop_permission(const struct mnt_idmap *idmap,
 	if (mask & MAY_NOT_BLOCK)
 		return -ECHILD;
 
-	kn = __safec_inode_kn(inode);
+	kn = __ksc_inode_kn(inode);
 
 	down_read(&kernfs_root(kn)->kernfs_iattr_rwsem);
-	__safec_refresh_inode_from_inode(inode);
-	ret = __safec_generic_permission(inode, mask);
+	__ksc_refresh_inode_from_inode(inode);
+	ret = __ksc_generic_permission(inode, mask);
 #ifdef __SAFE_C__
-	kn = __safec_inode_kn(inode);
+	kn = __ksc_inode_kn(inode);
 #endif
 	up_read(&kernfs_root(kn)->kernfs_iattr_rwsem);
 
@@ -488,13 +488,13 @@ int kernfs_iop_permission(const struct mnt_idmap *idmap,
 int kernfs_xattr_get(struct kernfs_node *kn, const char *name,
 		     void *value, size_t size)
 {
-	return __safec_kernfs_xattr_get(kn, name, value, size);
+	return __ksc_kernfs_xattr_get(kn, name, value, size);
 }
 
 int kernfs_xattr_set(struct kernfs_node *kn, const char *name,
 		     const void *value, size_t size, int flags)
 {
-	return __safec_kernfs_xattr_set(kn, name, value, size, flags);
+	return __ksc_kernfs_xattr_set(kn, name, value, size, flags);
 }
 
 static int kernfs_vfs_xattr_get(const struct xattr_handler *handler,
@@ -502,7 +502,7 @@ static int kernfs_vfs_xattr_get(const struct xattr_handler *handler,
 				const char *suffix, void *value, size_t size)
 {
 	const char *name = xattr_full_name(handler, suffix);
-	struct kernfs_node *kn = __safec_inode_kn(inode);
+	struct kernfs_node *kn = __ksc_inode_kn(inode);
 
 	return kernfs_xattr_get(kn, name, value, size);
 }
@@ -514,7 +514,7 @@ static int kernfs_vfs_xattr_set(const struct xattr_handler *handler,
 				size_t size, int flags)
 {
 	const char *name = xattr_full_name(handler, suffix);
-	struct kernfs_node *kn = __safec_inode_kn(inode);
+	struct kernfs_node *kn = __ksc_inode_kn(inode);
 
 	return kernfs_xattr_set(kn, name, value, size, flags);
 }
@@ -526,9 +526,9 @@ static int kernfs_vfs_user_xattr_set(const struct xattr_handler *handler,
 				     size_t size, int flags)
 {
 	const char *full_name = xattr_full_name(handler, suffix);
-	struct kernfs_node *kn = __safec_inode_kn(inode);
+	struct kernfs_node *kn = __ksc_inode_kn(inode);
 
-	return __safec_kernfs_user_xattr_set(kn, full_name, value, size, flags);
+	return __ksc_kernfs_user_xattr_set(kn, full_name, value, size, flags);
 }
 
 static const struct xattr_handler kernfs_trusted_xattr_handler = {

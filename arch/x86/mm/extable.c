@@ -17,34 +17,34 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline unsigned long *
-__safec_pt_regs_nr(struct pt_regs *regs, int reg_offset)
+__ksc_pt_regs_nr(struct pt_regs *regs, int reg_offset)
 {
 	return __unsafe_forge_single(unsigned long *,
 				     (unsigned long)regs + reg_offset);
 }
 
 __unsafe static __always_inline int
-__safec_insn_decode_ip(struct insn *insn, unsigned long ip, int len)
+__ksc_insn_decode_ip(struct insn *insn, unsigned long ip, int len)
 {
 	return insn_decode(insn, __unsafe_forge_single(void *, ip), len,
 			   INSN_MODE_KERN);
 }
 
 __unsafe static __always_inline unsigned long
-__safec_read_zeropad_ulong(unsigned long addr)
+__ksc_read_zeropad_ulong(unsigned long addr)
 {
 	return *__unsafe_forge_single(unsigned long *, addr);
 }
 
 __unsafe static __always_inline void
-__safec_warn_bad_fpu(const struct pt_regs *regs)
+__ksc_warn_bad_fpu(const struct pt_regs *regs)
 {
 	WARN_ONCE(1, "Bad FPU state detected at %pB, reinitializing FPU registers.",
 		  (void *)instruction_pointer(regs));
 }
 
 __unsafe static __always_inline void
-__safec_warn_msr(const struct pt_regs *regs, bool wrmsr)
+__ksc_warn_msr(const struct pt_regs *regs, bool wrmsr)
 {
 	if (wrmsr) {
 		pr_warn("unchecked MSR access error: WRMSR to 0x%x (tried to write 0x%08x%08x) at rIP: 0x%lx (%pS)\n",
@@ -56,7 +56,7 @@ __safec_warn_msr(const struct pt_regs *regs, bool wrmsr)
 	}
 }
 
-__unsafe static __always_inline void __safec_clear_fs(void)
+__unsafe static __always_inline void __ksc_clear_fs(void)
 {
 	if (cpu_feature_enabled(X86_BUG_NULL_SEG))
 		asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
@@ -64,12 +64,12 @@ __unsafe static __always_inline void __safec_clear_fs(void)
 }
 
 __unsafe static __always_inline const struct exception_table_entry *_Static __safec_nullable
-__safec_search_exception_tables(unsigned long ip)
+__ksc_search_exception_tables(unsigned long ip)
 {
 	return search_exception_tables(ip);
 }
 
-__unsafe static __always_inline void __noreturn __safec_bug(void)
+__unsafe static __always_inline void __noreturn __ksc_bug(void)
 {
 	BUG();
 }
@@ -85,7 +85,7 @@ static inline unsigned long *pt_regs_nr(struct pt_regs *regs, int nr)
 		return &__dummy;
 
 #ifdef __SAFE_C__
-	return __safec_pt_regs_nr(regs, reg_offset);
+	return __ksc_pt_regs_nr(regs, reg_offset);
 #else
 	return (unsigned long *)((unsigned long)regs + reg_offset);
 #endif
@@ -136,7 +136,7 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 		return false;
 
 #ifdef __SAFE_C__
-	if (__safec_insn_decode_ip(&insn, regs->ip, len))
+	if (__ksc_insn_decode_ip(&insn, regs->ip, len))
 		return false;
 #else
 	if (insn_decode(&insn, (void *) regs->ip, len, INSN_MODE_KERN))
@@ -164,7 +164,7 @@ static bool ex_handler_zeropad(const struct exception_table_entry *e,
 		return false;
 
 #ifdef __SAFE_C__
-	*reg = __safec_read_zeropad_ulong(addr) >> (offset * 8);
+	*reg = __ksc_read_zeropad_ulong(addr) >> (offset * 8);
 #else
 	*reg = *(unsigned long *)addr >> (offset * 8);
 #endif
@@ -199,7 +199,7 @@ static bool ex_handler_fprestore(const struct exception_table_entry *fixup,
 				 struct pt_regs *regs)
 {
 #ifdef __SAFE_C__
-	__safec_warn_bad_fpu(regs);
+	__ksc_warn_bad_fpu(regs);
 #else
 	WARN_ONCE(1, "Bad FPU state detected at %pB, reinitializing FPU registers.",
 		  (void *)instruction_pointer(regs));
@@ -248,7 +248,7 @@ static bool ex_handler_msr(const struct exception_table_entry *fixup,
 {
 	if (__ONCE_LITE_IF(!safe && wrmsr)) {
 #ifdef __SAFE_C__
-		__safec_warn_msr(regs, true);
+		__ksc_warn_msr(regs, true);
 #else
 		pr_warn("unchecked MSR access error: WRMSR to 0x%x (tried to write 0x%08x%08x) at rIP: 0x%lx (%pS)\n",
 			(unsigned int)regs->cx, (unsigned int)regs->dx,
@@ -259,7 +259,7 @@ static bool ex_handler_msr(const struct exception_table_entry *fixup,
 
 	if (__ONCE_LITE_IF(!safe && !wrmsr)) {
 #ifdef __SAFE_C__
-		__safec_warn_msr(regs, false);
+		__ksc_warn_msr(regs, false);
 #else
 		pr_warn("unchecked MSR access error: RDMSR from 0x%x at rIP: 0x%lx (%pS)\n",
 			(unsigned int)regs->cx, regs->ip, (void *)regs->ip);
@@ -283,7 +283,7 @@ static bool ex_handler_clear_fs(const struct exception_table_entry *fixup,
 				struct pt_regs *regs)
 {
 #ifdef __SAFE_C__
-	__safec_clear_fs();
+	__ksc_clear_fs();
 #else
 	if (cpu_feature_enabled(X86_BUG_NULL_SEG))
 		asm volatile ("mov %0, %%fs" : : "rm" (__USER_DS));
@@ -384,7 +384,7 @@ static bool ex_handler_eretu(const struct exception_table_entry *fixup,
 int ex_get_fixup_type(unsigned long ip)
 {
 #ifdef __SAFE_C__
-	const struct exception_table_entry *e = __safec_search_exception_tables(ip);
+	const struct exception_table_entry *e = __ksc_search_exception_tables(ip);
 #else
 	const struct exception_table_entry *e = search_exception_tables(ip);
 #endif
@@ -413,7 +413,7 @@ int fixup_exception(struct pt_regs *regs, int trapnr, unsigned long error_code,
 #endif
 
 #ifdef __SAFE_C__
-	e = __safec_search_exception_tables(regs->ip);
+	e = __ksc_search_exception_tables(regs->ip);
 #else
 	e = search_exception_tables(regs->ip);
 #endif
@@ -470,7 +470,7 @@ int fixup_exception(struct pt_regs *regs, int trapnr, unsigned long error_code,
 #endif
 	}
 #ifdef __SAFE_C__
-	__safec_bug();
+	__ksc_bug();
 #else
 	BUG();
 #endif

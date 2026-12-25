@@ -19,32 +19,32 @@
 
 #ifdef __SAFE_C__
 static __always_inline struct kernfs_node *__safec_nullable
-__safec_symlink_kobj_sd(const struct kobject *kobj)
+__ksc_symlink_kobj_sd(const struct kobject *kobj)
 {
 	__unsafe { return kobj->sd; }
 }
 
 __unsafe static __always_inline struct kernfs_node *_Unchecked __safec_nullable
-__safec_symlink_root_kn(void)
+__ksc_symlink_root_kn(void)
 {
 	return sysfs_root_kn;
 }
 
 static __always_inline const struct ns_common *__safec_nullable
-__safec_symlink_kn_ns(const struct kernfs_node *kn)
+__ksc_symlink_kn_ns(const struct kernfs_node *kn)
 {
 	__unsafe { return kn->ns; }
 }
 
 __unsafe static __always_inline bool
-__safec_symlink_matches_target(const struct kernfs_node *kn,
+__ksc_symlink_matches_target(const struct kernfs_node *kn,
 			       const struct kobject *targ)
 {
 	return kn->symlink.target_kn->priv == targ;
 }
 
 __unsafe static __always_inline int
-__safec_symlink_rename_and_put_ns(struct kernfs_node *_Unchecked kn,
+__ksc_symlink_rename_and_put_ns(struct kernfs_node *_Unchecked kn,
 				  struct kernfs_node *new_parent,
 				  const char *new_name,
 				  const struct ns_common *__safec_nullable new_ns)
@@ -74,7 +74,7 @@ static int sysfs_do_create_link_sd(struct kernfs_node *parent,
 	 */
 	spin_lock(&sysfs_symlink_target_lock);
 #ifdef __SAFE_C__
-	target = __safec_symlink_kobj_sd(target_kobj);
+	target = __ksc_symlink_kobj_sd(target_kobj);
 	if (target)
 		kernfs_get(target);
 #else
@@ -121,9 +121,9 @@ static int sysfs_do_create_link(struct kobject *kobj, struct kobject *target,
 
 #ifdef __SAFE_C__
 	if (!kobj)
-		__unsafe { parent = __safec_symlink_root_kn(); }
+		__unsafe { parent = __ksc_symlink_root_kn(); }
 	else
-		parent = __safec_symlink_kobj_sd(kobj);
+		parent = __ksc_symlink_kobj_sd(kobj);
 #else
 	if (!kobj)
 		__unsafe { parent = sysfs_root_kn; }
@@ -180,7 +180,7 @@ void sysfs_delete_link(struct kobject *kobj, struct kobject *targ,
 {
 	const struct ns_common *__safec_nullable ns = NULL;
 #ifdef __SAFE_C__
-	struct kernfs_node *__safec_nullable sd = __safec_symlink_kobj_sd(kobj);
+	struct kernfs_node *__safec_nullable sd = __ksc_symlink_kobj_sd(kobj);
 	struct kernfs_node *__safec_nullable targ_sd;
 
 	/*
@@ -189,9 +189,9 @@ void sysfs_delete_link(struct kobject *kobj, struct kobject *targ,
 	 * sysfs_remove_dir() for details.
 	 */
 	spin_lock(&sysfs_symlink_target_lock);
-	targ_sd = __safec_symlink_kobj_sd(targ);
+	targ_sd = __ksc_symlink_kobj_sd(targ);
 	if (targ_sd && sd && kernfs_ns_enabled(sd))
-		ns = __safec_symlink_kn_ns(targ_sd);
+		ns = __ksc_symlink_kn_ns(targ_sd);
 	spin_unlock(&sysfs_symlink_target_lock);
 	if (sd)
 		kernfs_remove_by_name_ns(sd, name, ns);
@@ -225,9 +225,9 @@ void sysfs_remove_link(struct kobject *kobj, const char *name)
 
 #ifdef __SAFE_C__
 	if (!kobj)
-		__unsafe { parent = __safec_symlink_root_kn(); }
+		__unsafe { parent = __ksc_symlink_root_kn(); }
 	else
-		parent = __safec_symlink_kobj_sd(kobj);
+		parent = __ksc_symlink_kobj_sd(kobj);
 #else
 	if (!kobj)
 		__unsafe { parent = sysfs_root_kn; }
@@ -263,9 +263,9 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 
 #ifdef __SAFE_C__
 	if (!kobj)
-		__unsafe { parent = __safec_symlink_root_kn(); }
+		__unsafe { parent = __ksc_symlink_root_kn(); }
 	else
-		parent = __safec_symlink_kobj_sd(kobj);
+		parent = __ksc_symlink_kobj_sd(kobj);
 #else
 	if (!kobj)
 		__unsafe { parent = sysfs_root_kn; }
@@ -278,10 +278,10 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 
 #ifdef __SAFE_C__
 	{
-		struct kernfs_node *__safec_nullable targ_sd = __safec_symlink_kobj_sd(targ);
+		struct kernfs_node *__safec_nullable targ_sd = __ksc_symlink_kobj_sd(targ);
 
 		if (targ_sd)
-			old_ns = __safec_symlink_kn_ns(targ_sd);
+			old_ns = __ksc_symlink_kn_ns(targ_sd);
 	}
 #else
 	if (targ->sd)
@@ -297,7 +297,7 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 	if (kernfs_type(kn) != KERNFS_LINK)
 		goto out;
 #ifdef __SAFE_C__
-	if (!__safec_symlink_matches_target(kn, targ))
+	if (!__ksc_symlink_matches_target(kn, targ))
 		goto out;
 #else
 	__unsafe {
@@ -307,7 +307,7 @@ int sysfs_rename_link_ns(struct kobject *kobj, struct kobject *targ,
 #endif
 
 #ifdef __SAFE_C__
-	return __safec_symlink_rename_and_put_ns(kn, parent, new, new_ns);
+	return __ksc_symlink_rename_and_put_ns(kn, parent, new, new_ns);
 #else
 	result = kernfs_rename_ns(kn, parent, new, new_ns);
 #endif

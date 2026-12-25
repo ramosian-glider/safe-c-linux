@@ -64,7 +64,7 @@ void __section(".inittext") puts(const char *__null_terminated _Noescape str)
 		putchar(*str++);
 }
 #ifdef __SAFE_C__
-__asm__(".globl puts\n\t.set puts, __safec_boot_puts");
+__asm__(".globl puts\n\t.set puts, __ksc_boot_puts");
 #endif
 
 /*

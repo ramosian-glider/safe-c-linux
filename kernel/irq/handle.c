@@ -164,10 +164,13 @@ __unsafe static __always_inline int parse_duration_us(char *arg, unsigned long *
 #endif
 }
 
-static int __init irqhandler_duration_check_setup(char *arg)
+static int __init irqhandler_duration_check_setup(char *__safec_nullable arg)
 {
 	unsigned long val;
 	int ret;
+
+	if (!arg)
+		return 0;
 
 	ret = parse_duration_us(arg, &val);
 	if (ret) {
@@ -233,7 +236,7 @@ irqaction_has_thread_fn(const struct irqaction *action)
 __unsafe static __always_inline irqreturn_t
 handle_call_action(unsigned int irq, struct irqaction *action)
 {
-	return __safec_irq_call(action->handler, irq, action->dev_id);
+	return __ksc_irq_call(action->handler, irq, action->dev_id);
 }
 
 __unsafe static __always_inline bool

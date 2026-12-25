@@ -129,7 +129,7 @@ static inline void set_ftrace_ops_ro(void) { }
 #define ARCH_HAS_SYSCALL_MATCH_SYM_NAME
 #ifdef __SAFE_C__
 static inline const char *__null_terminated
-__safec_ftrace_skip(const char *__null_terminated s, size_t n)
+__ksc_ftrace_skip(const char *__null_terminated s, size_t n)
 {
 	while (n-- && *s)
 		s++;
@@ -147,8 +147,8 @@ static inline bool arch_syscall_match_sym_name(const char *sym _Noescape,
 	if (sym_len < 3 || name_len < 3)
 		return false;
 
-	name_tail = __safec_ftrace_skip(name, 3);
-	sym_3 = __safec_ftrace_skip(sym, 3);
+	name_tail = __ksc_ftrace_skip(name, 3);
+	sym_3 = __ksc_ftrace_skip(sym, 3);
 
 	/*
 	 * Compare the symbol name with the system call name. Skip the
@@ -156,11 +156,11 @@ static inline bool arch_syscall_match_sym_name(const char *sym _Noescape,
 	 */
 	return !strcmp(sym_3, name_tail) ||
 		(sym_len >= 9 && !strncmp(sym, "__x64_", 6) &&
-		 !strcmp(__safec_ftrace_skip(sym_3, 6), name_tail)) ||
+		 !strcmp(__ksc_ftrace_skip(sym_3, 6), name_tail)) ||
 		(sym_len >= 10 && !strncmp(sym, "__ia32_", 7) &&
-		 !strcmp(__safec_ftrace_skip(sym_3, 7), name_tail)) ||
+		 !strcmp(__ksc_ftrace_skip(sym_3, 7), name_tail)) ||
 		(sym_len >= 8 && !strncmp(sym, "__do_sys", 8) &&
-		 !strcmp(__safec_ftrace_skip(sym_3, 5), name_tail));
+		 !strcmp(__ksc_ftrace_skip(sym_3, 5), name_tail));
 }
 #else
 static inline bool arch_syscall_match_sym_name(const char *sym, const char *name)

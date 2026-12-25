@@ -14,7 +14,7 @@ static inline bool not_found(struct page_vma_mapped_walk *pvmw)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline pte_t *__safec_pvmw_next_pte(pte_t *pte)
+__unsafe static __always_inline pte_t *__ksc_pvmw_next_pte(pte_t *pte)
 {
 	return __unsafe_forge_single(pte_t *, (unsigned long)pte + sizeof(*pte));
 }
@@ -450,7 +450,7 @@ bool page_vma_mapped_walk(struct page_vma_mapped_walk *pvmw)
 {
 #ifdef __SAFE_C__
 	struct vm_area_struct *vma = __pvmw_vma(pvmw);
-	struct mm_struct *mm = __safec_vma_mm(vma);
+	struct mm_struct *mm = __ksc_vma_mm(vma);
 #else
 	struct vm_area_struct *vma = pvmw->vma;
 	struct mm_struct *mm = vma->vm_mm;
@@ -528,7 +528,7 @@ restart:
 	do {
 #ifdef __SAFE_C__
 		vma = __pvmw_vma(pvmw);
-		mm = __safec_vma_mm(vma);
+		mm = __ksc_vma_mm(vma);
 #endif
 		pgd = pgd_offset(mm, pvmw->address);
 		if (!pgd_present(*pgd)) {
@@ -612,7 +612,7 @@ restart:
 			    thp_vma_suitable_order(__pvmw_vma(pvmw), pvmw->address,
 						   PMD_ORDER) &&
 			    (pvmw->nr_pages >= HPAGE_PMD_NR)) {
-				mm = __safec_vma_mm(__pvmw_vma(pvmw));
+				mm = __ksc_vma_mm(__pvmw_vma(pvmw));
 				sync_with_folio_pmd_zap(mm, pmd);
 			}
 #else

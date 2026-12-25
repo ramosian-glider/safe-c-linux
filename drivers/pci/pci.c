@@ -159,9 +159,12 @@ static bool pci_bridge_d3_disable;
 /* Force bridge_d3 for all PCIe ports */
 static bool pci_bridge_d3_force;
 
-static int __init pcie_port_pm_setup(char *str)
+static int __init pcie_port_pm_setup(char *__safec_nullable str)
 {
 	const char *__null_terminated s;
+
+	if (!str)
+		return 0;
 
 	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
 	if (!strcmp(s, "off"))
@@ -1237,7 +1240,7 @@ int pci_platform_power_transition(struct pci_dev *dev, pci_power_t state)
 }
 EXPORT_SYMBOL_GPL(pci_platform_power_transition);
 
-static int pci_resume_one(struct pci_dev *pci_dev, void *ign)
+static int pci_resume_one(struct pci_dev *pci_dev, void *__safec_nullable ign)
 {
 	pm_request_resume(&pci_dev->dev);
 	return 0;
@@ -1493,11 +1496,13 @@ static int pci_set_full_power_state(struct pci_dev *dev, bool locked)
  * @dev: Device to handle
  * @data: pointer to state to be set
  */
-static int __pci_dev_set_current_state(struct pci_dev *dev, void *data)
+static int __pci_dev_set_current_state(struct pci_dev *dev, void *__safec_nullable data)
 {
 	pci_power_t *__single sp;
 	pci_power_t state;
 
+	if (!data)
+		return 0;
 	__unsafe { sp = data; }
 	state = *sp;
 
@@ -2430,7 +2435,7 @@ bool pci_check_pme_status(struct pci_dev *dev)
  * Check if @dev has generated PME and queue a resume request for it in that
  * case.
  */
-static int pci_pme_wakeup(struct pci_dev *dev, void *pme_poll_reset)
+static int pci_pme_wakeup(struct pci_dev *dev, void *__safec_nullable pme_poll_reset)
 {
 	if (pme_poll_reset && dev->pme_poll)
 		dev->pme_poll = false;
@@ -3194,10 +3199,12 @@ bool pci_bridge_d3_possible(struct pci_dev *bridge)
 	return false;
 }
 
-static int pci_dev_check_d3cold(struct pci_dev *dev, void *data)
+static int pci_dev_check_d3cold(struct pci_dev *dev, void *__safec_nullable data)
 {
 	bool *__single d3cold_ok;
 
+	if (!data)
+		return 1;
 	__unsafe { d3cold_ok = data; }
 
 	if (/* The device needs to be allowed to go D3cold ... */
@@ -7013,9 +7020,12 @@ int __weak pci_ext_cfg_avail(void)
 	return 1;
 }
 
-static int __init pci_setup(char *str_raw)
+static int __init pci_setup(char *__safec_nullable str_raw)
 {
 	char *__null_terminated __safec_nullable str;
+
+	if (!str_raw)
+		return 0;
 
 	__unsafe { str = __unsafe_forge_null_terminated(char *, str_raw); }
 	while (str) {

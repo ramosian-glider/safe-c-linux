@@ -36,26 +36,26 @@ module_init(proc_execdomains_init);
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned int __safec_get_personality(void)
+__unsafe static __always_inline unsigned int __ksc_get_personality(void)
 {
 	return current->personality;
 }
 
-__unsafe static __always_inline void __safec_set_personality(unsigned int p)
+__unsafe static __always_inline void __ksc_set_personality(unsigned int p)
 {
 	set_personality(p);
 }
 #else
-#define __safec_get_personality() (current->personality)
-#define __safec_set_personality(p) set_personality(p)
+#define __ksc_get_personality() (current->personality)
+#define __ksc_set_personality(p) set_personality(p)
 #endif
 
 SYSCALL_DEFINE1(personality, unsigned int, personality)
 {
-	unsigned int old = __safec_get_personality();
+	unsigned int old = __ksc_get_personality();
 
 	if (personality != 0xffffffff)
-		__safec_set_personality(personality);
+		__ksc_set_personality(personality);
 
 	return old;
 }

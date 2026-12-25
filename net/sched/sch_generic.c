@@ -254,7 +254,7 @@ static void try_bulk_dequeue_skb(struct Qdisc *q,
 	int cnt = 0;
 
 	while (bytelimit > 0) {
-		struct sk_buff *nskb = q->dequeue(q);
+		struct sk_buff *__safec_nullable nskb = q->dequeue(q);
 
 		if (!nskb)
 			break;
@@ -280,7 +280,7 @@ static void try_bulk_dequeue_skb_slow(struct Qdisc *q,
 				      struct sk_buff *skb,
 				      int *packets)
 {
-	struct sk_buff *nskb;
+	struct sk_buff *__safec_nullable nskb;
 	int cnt = 0;
 
 	do {

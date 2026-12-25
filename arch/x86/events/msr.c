@@ -18,27 +18,27 @@ enum perf_msr_id {
 	PERF_MSR_EVENT_MAX,
 };
 
-static bool test_aperfmperf(int idx, void *data)
+static bool test_aperfmperf(int idx, void *__safec_nullable data)
 {
 	return boot_cpu_has(X86_FEATURE_APERFMPERF);
 }
 
-static bool test_ptsc(int idx, void *data)
+static bool test_ptsc(int idx, void *__safec_nullable data)
 {
 	return boot_cpu_has(X86_FEATURE_PTSC);
 }
 
-static bool test_irperf(int idx, void *data)
+static bool test_irperf(int idx, void *__safec_nullable data)
 {
 	return boot_cpu_has(X86_FEATURE_IRPERF);
 }
 
-static bool test_therm_status(int idx, void *data)
+static bool test_therm_status(int idx, void *__safec_nullable data)
 {
 	return boot_cpu_has(X86_FEATURE_DTHERM);
 }
 
-static bool test_intel(int idx, void *data)
+static bool test_intel(int idx, void *__safec_nullable data)
 {
 	if (boot_cpu_data.x86_vendor != X86_VENDOR_INTEL)
 		return false;
@@ -259,7 +259,7 @@ __unsafe static struct pmu pmu_msr = {
 	.attr_update	= attr_update.groups,
 };
 
-__unsafe static __always_inline void __safec_register_msr_pmu(void)
+__unsafe static __always_inline void __ksc_register_msr_pmu(void)
 {
 	perf_pmu_register(&pmu_msr, "msr", -1);
 }
@@ -272,7 +272,7 @@ static int __init msr_init(void)
 	}
 
 	msr_mask = perf_msr_probe(msr, PERF_MSR_EVENT_MAX, true, NULL);
-	__safec_register_msr_pmu();
+	__ksc_register_msr_pmu();
 
 	return 0;
 }

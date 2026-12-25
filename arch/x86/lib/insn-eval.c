@@ -444,12 +444,12 @@ int pt_regs_offset(struct pt_regs *regs, int regno)
 	return -EDOM;
 }
 
-static inline void __safec_warn_invalid_reg_type(enum reg_type type)
+static inline void __ksc_warn_invalid_reg_type(enum reg_type type)
 {
 	pr_err_ratelimited("invalid register type: %d\n", type);
 }
 
-static inline void __safec_warn_invalid_reg(void)
+static inline void __ksc_warn_invalid_reg(void)
 {
 	WARN_ONCE(1, "decoded an instruction with an invalid register");
 }
@@ -518,12 +518,12 @@ static int get_regno(struct insn *insn, enum reg_type type)
 		break;
 
 	default:
-		__safec_warn_invalid_reg_type(type);
+		__ksc_warn_invalid_reg_type(type);
 		return -EINVAL;
 	}
 
 	if (regno >= nr_registers) {
-		__safec_warn_invalid_reg();
+		__ksc_warn_invalid_reg();
 		return -EINVAL;
 	}
 	return regno;
@@ -630,7 +630,7 @@ static int get_reg_offset_16(struct insn *insn, struct pt_regs *regs,
  */
 #ifdef CONFIG_MODIFY_LDT_SYSCALL
 __unsafe static inline bool
-__safec_get_ldt_desc(struct desc_struct *out, unsigned short sel)
+__ksc_get_ldt_desc(struct desc_struct *out, unsigned short sel)
 {
 	bool success = false;
 	struct ldt_struct *ldt;
@@ -659,7 +659,7 @@ __safec_get_ldt_desc(struct desc_struct *out, unsigned short sel)
 #endif
 
 __unsafe static inline void
-__safec_read_gdt_desc(struct desc_struct *out, unsigned long addr)
+__ksc_read_gdt_desc(struct desc_struct *out, unsigned long addr)
 {
 	*out = *__unsafe_forge_single(struct desc_struct *, addr);
 }
@@ -671,7 +671,7 @@ static bool get_desc(struct desc_struct *out, unsigned short sel)
 
 #ifdef CONFIG_MODIFY_LDT_SYSCALL
 	if ((sel & SEGMENT_TI_MASK) == SEGMENT_LDT)
-		return __safec_get_ldt_desc(out, sel);
+		return __ksc_get_ldt_desc(out, sel);
 #endif
 	native_store_gdt(&gdt_desc);
 
@@ -687,7 +687,7 @@ static bool get_desc(struct desc_struct *out, unsigned short sel)
 	if (desc_base > gdt_desc.size)
 		return false;
 
-	__safec_read_gdt_desc(out, gdt_desc.address + desc_base);
+	__ksc_read_gdt_desc(out, gdt_desc.address + desc_base);
 	return true;
 }
 
@@ -913,7 +913,7 @@ int insn_get_modrm_reg_off(struct insn *insn, struct pt_regs *regs)
  * The register is obtained as a pointer within pt_regs.
  */
 __unsafe static inline unsigned long *
-__safec_pt_regs_slot(struct pt_regs *regs, int offset)
+__ksc_pt_regs_slot(struct pt_regs *regs, int offset)
 {
 	return __unsafe_forge_single(unsigned long *, (unsigned long)regs + offset);
 }
@@ -930,7 +930,7 @@ __unsafe unsigned long *__safec_nullable insn_get_modrm_reg_ptr(struct insn *ins
 	if (offset < 0)
 		return NULL;
 #ifdef __SAFE_C__
-	return __safec_pt_regs_slot(regs, offset);
+	return __ksc_pt_regs_slot(regs, offset);
 #else
 	return (void *)regs + offset;
 #endif
@@ -1279,7 +1279,7 @@ static int get_eff_addr_sib(struct insn *insn, struct pt_regs *regs,
  * -1L on error.
  */
 __unsafe static inline void __user *_Static
-__safec_user_addr(unsigned long addr)
+__ksc_user_addr(unsigned long addr)
 {
 	return __unsafe_forge_single(void __user *, addr);
 }
@@ -1329,7 +1329,7 @@ static void __user *get_addr_ref_16(struct insn *insn, struct pt_regs *regs)
 		linear_addr &= 0xfffff;
 
 out:
-	return __safec_user_addr(linear_addr);
+	return __ksc_user_addr(linear_addr);
 }
 
 /**
@@ -1418,7 +1418,7 @@ static void __user *get_addr_ref_32(struct insn *insn, struct pt_regs *regs)
 		linear_addr &= 0xfffff;
 
 out:
-	return __safec_user_addr(linear_addr);
+	return __ksc_user_addr(linear_addr);
 }
 
 /**
@@ -1439,7 +1439,7 @@ out:
 #ifndef CONFIG_X86_64
 static void __user *get_addr_ref_64(struct insn *insn, struct pt_regs *regs)
 {
-	return __safec_user_addr((unsigned long)-1L);
+	return __ksc_user_addr((unsigned long)-1L);
 }
 #else
 static void __user *get_addr_ref_64(struct insn *insn, struct pt_regs *regs)
@@ -1476,7 +1476,7 @@ static void __user *get_addr_ref_64(struct insn *insn, struct pt_regs *regs)
 	linear_addr = (unsigned long)eff_addr + seg_base;
 
 out:
-	return __safec_user_addr(linear_addr);
+	return __ksc_user_addr(linear_addr);
 }
 #endif /* CONFIG_X86_64 */
 
@@ -1515,7 +1515,7 @@ void __user *insn_get_addr_ref(struct insn *insn, struct pt_regs *regs)
 	}
 err:
 #ifdef __SAFE_C__
-	return __safec_user_addr((unsigned long)-1L);
+	return __ksc_user_addr((unsigned long)-1L);
 #else
 	return (void __user *)-1L;
 #endif
@@ -1557,7 +1557,7 @@ int insn_get_effective_ip(struct pt_regs *regs, unsigned long *ip)
  * - -EINVAL if the linear address of the instruction could not be calculated
  */
 __unsafe static inline int
-__safec_copy_from_user_ip(unsigned char buf[MAX_INSN_SIZE], unsigned long ip,
+__ksc_copy_from_user_ip(unsigned char buf[MAX_INSN_SIZE], unsigned long ip,
 			  bool inatomic)
 {
 	const void __user *__single src =
@@ -1577,7 +1577,7 @@ int insn_fetch_from_user(struct pt_regs *regs, unsigned char buf[MAX_INSN_SIZE])
 	if (insn_get_effective_ip(regs, &ip))
 		return -EINVAL;
 
-	not_copied = __safec_copy_from_user_ip(buf, ip, false);
+	not_copied = __ksc_copy_from_user_ip(buf, ip, false);
 
 	return MAX_INSN_SIZE - not_copied;
 }
@@ -1605,7 +1605,7 @@ int insn_fetch_from_user_inatomic(struct pt_regs *regs, unsigned char buf[MAX_IN
 	if (insn_get_effective_ip(regs, &ip))
 		return -EINVAL;
 
-	not_copied = __safec_copy_from_user_ip(buf, ip, true);
+	not_copied = __ksc_copy_from_user_ip(buf, ip, true);
 
 	return MAX_INSN_SIZE - not_copied;
 }

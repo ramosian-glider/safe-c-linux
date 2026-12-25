@@ -3855,7 +3855,7 @@ void udp4_proc_exit(void)
 #endif /* CONFIG_PROC_FS */
 
 static __initdata unsigned long uhash_entries;
-static int __init set_uhash_entries(char *str)
+static int __init set_uhash_entries(char *__safec_nullable str)
 {
 	ssize_t ret;
 

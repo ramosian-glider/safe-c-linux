@@ -888,7 +888,7 @@ bool __init is_early_ioremap_ptep(pte_t *ptep)
 	return ptep >= &bm_pte[0] && ptep < &bm_pte[PAGE_SIZE/sizeof(pte_t)];
 }
 
-__unsafe static __always_inline void __safec_ioremap_setup_bm_pte(void)
+__unsafe static __always_inline void __ksc_ioremap_setup_bm_pte(void)
 {
 	pmd_t *pmd;
 
@@ -921,7 +921,7 @@ __unsafe static __always_inline void __safec_ioremap_setup_bm_pte(void)
 
 static void __init ioremap_setup_bm_pte(void)
 {
-	__safec_ioremap_setup_bm_pte();
+	__ksc_ioremap_setup_bm_pte();
 }
 
 void __init early_ioremap_init(void)

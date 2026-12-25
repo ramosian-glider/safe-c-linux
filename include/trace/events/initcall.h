@@ -64,19 +64,19 @@ TRACE_EVENT(initcall_finish,
 
 #ifndef _TRACE_INITCALL_H_SAFEC_WRAPPERS
 #define _TRACE_INITCALL_H_SAFEC_WRAPPERS
-__unsafe static inline void __safec_trace_initcall_start(initcall_t func)
+__unsafe static inline void __ksc_trace_initcall_start(initcall_t func)
 {
 	trace_initcall_start(__unsafe_forge_single(const void *, func));
 }
-#define trace_initcall_start(func) __safec_trace_initcall_start(func)
+#define trace_initcall_start(func) __ksc_trace_initcall_start(func)
 
 __unsafe static inline void
-__safec_trace_initcall_finish(initcall_t func, int ret)
+__ksc_trace_initcall_finish(initcall_t func, int ret)
 {
 	trace_initcall_finish(__unsafe_forge_single(const void *, func), ret);
 }
 #define trace_initcall_finish(func, ret) \
-	__safec_trace_initcall_finish(func, ret)
+	__ksc_trace_initcall_finish(func, ret)
 #endif
 
 #endif /* if !defined(_TRACE_GPIO_H) || defined(TRACE_HEADER_MULTI_READ) */

@@ -40,24 +40,24 @@ static const unsigned char lzop_magic[] = {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_unlzo_error(void (*error)(char *x), const char *msg)
+__ksc_unlzo_error(void (*error)(char *x), const char *msg)
 {
 	error(__unsafe_forge_single(char *, msg));
 }
 __unsafe static __always_inline u16
-__safec_unlzo_get_be16(const u8 *__unsafe_indexable p)
+__ksc_unlzo_get_be16(const u8 *__unsafe_indexable p)
 {
 	return get_unaligned_be16(__unsafe_forge_single(const void *, p));
 }
 __unsafe static __always_inline u32
-__safec_unlzo_get_be32(const u8 *__unsafe_indexable p)
+__ksc_unlzo_get_be32(const u8 *__unsafe_indexable p)
 {
 	return get_unaligned_be32(__unsafe_forge_single(const void *, p));
 }
-#define _unlzo_error(msg) __safec_unlzo_error(error, (msg))
+#define _unlzo_error(msg) __ksc_unlzo_error(error, (msg))
 #define _unlzo_single(T, p) __unsafe_forge_single(T, (p))
-#define _unlzo_get_be16(p) __safec_unlzo_get_be16((p))
-#define _unlzo_get_be32(p) __safec_unlzo_get_be32((p))
+#define _unlzo_get_be16(p) __ksc_unlzo_get_be16((p))
+#define _unlzo_get_be32(p) __ksc_unlzo_get_be32((p))
 #else
 #define _unlzo_error(msg) error((msg))
 #define _unlzo_single(T, p) ((T)(p))
@@ -123,7 +123,7 @@ STATIC inline long INIT parse_header(u8 *input, long *skip, long in_len)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_unlzo_run(u8 *__safec_nullable input, long in_len,
+__ksc_unlzo_run(u8 *__safec_nullable input, long in_len,
 		  long (*__safec_nullable fill)(void *, unsigned long),
 		  long (*__safec_nullable flush)(void *, unsigned long),
 		  u8 *__safec_nullable output, long *__safec_nullable posp,
@@ -297,7 +297,7 @@ STATIC int INIT unlzo(u8 *input, long in_len,
 				void (*error) (char *x))
 {
 #ifdef __SAFE_C__
-	return __safec_unlzo_run(input, in_len, fill, flush, output, posp, error);
+	return __ksc_unlzo_run(input, in_len, fill, flush, output, posp, error);
 #else
 	u8 r = 0;
 	long skip = 0;

@@ -736,7 +736,7 @@ __unsafe static struct hrtimer sync_hrtimer;
 
 __unsafe static __always_inline void ntp_queue_sync_work(void)
 {
-	queue_work(__safec_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
+	queue_work(__ksc_wq_nonnull(system_freezable_power_efficient_wq), &sync_work);
 }
 
 static enum hrtimer_restart sync_timer_callback(struct hrtimer *timer)
@@ -1346,10 +1346,15 @@ ntp_forge_nt(char *str)
 	return __unsafe_forge_null_terminated(const char *, str);
 }
 
-static int __init ntp_tick_adj_setup(char *str)
+static int __init ntp_tick_adj_setup(char *__safec_nullable str)
 {
-	int rc = kstrtos64(ntp_forge_nt(str), 0,
-			   &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
+	int rc;
+
+	if (!str)
+		return 0;
+
+	rc = kstrtos64(ntp_forge_nt(str), 0,
+		       &tk_ntp_data[TIMEKEEPER_CORE].ntp_tick_adj);
 	if (rc)
 		return rc;
 

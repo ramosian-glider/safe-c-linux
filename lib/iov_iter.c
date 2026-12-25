@@ -66,11 +66,11 @@ size_t copy_to_user_iter_nofault(void __user *iter_to, size_t progress,
 
 __unsafe static __always_inline
 size_t copy_from_user_iter(void __user *iter_from, size_t progress,
-			   size_t len, void *to, void *priv2)
+			   size_t len, void *__safec_nullable to, void *__safec_nullable priv2)
 {
 	size_t res = len;
 
-	if (should_fail_usercopy())
+	if (!to || should_fail_usercopy())
 		return len;
 	if (can_do_masked_user_access()) {
 		iter_from = mask_user_address(iter_from);
@@ -128,8 +128,10 @@ size_t memcpy_to_iter(void *iter_to, size_t progress,
 
 __unsafe static __always_inline
 size_t memcpy_from_iter(void *iter_from, size_t progress,
-			size_t len, void *to, void *priv2)
+			size_t len, void *__safec_nullable to, void *__safec_nullable priv2)
 {
+	if (!to)
+		return len;
 #ifdef __SAFE_C__
 	u8 *__bidi_indexable dst;
 
@@ -465,8 +467,10 @@ EXPORT_SYMBOL(_copy_from_iter);
 
 __unsafe static __always_inline
 size_t copy_from_user_iter_nocache(void __user *iter_from, size_t progress,
-				   size_t len, void *to, void *priv2)
+				   size_t len, void *__safec_nullable to, void *__safec_nullable priv2)
 {
+	if (!to)
+		return len;
 #ifdef __SAFE_C__
 	void *__single dst;
 
@@ -491,8 +495,10 @@ EXPORT_SYMBOL(_copy_from_iter_nocache);
 #ifdef CONFIG_ARCH_HAS_UACCESS_FLUSHCACHE
 __unsafe static __always_inline
 size_t copy_from_user_iter_flushcache(void __user *iter_from, size_t progress,
-				      size_t len, void *to, void *priv2)
+				      size_t len, void *__safec_nullable to, void *__safec_nullable priv2)
 {
+	if (!to)
+		return len;
 #ifdef __SAFE_C__
 	void *__single dst;
 
@@ -505,8 +511,10 @@ size_t copy_from_user_iter_flushcache(void __user *iter_from, size_t progress,
 
 __unsafe static __always_inline
 size_t memcpy_from_iter_flushcache(void *iter_from, size_t progress,
-				   size_t len, void *to, void *priv2)
+				   size_t len, void *__safec_nullable to, void *__safec_nullable priv2)
 {
+	if (!to)
+		return len;
 #ifdef __SAFE_C__
 	__unsafe {
 		memcpy_flushcache(
@@ -735,14 +743,14 @@ EXPORT_SYMBOL(copy_page_from_iter);
 
 static __always_inline
 size_t zero_to_user_iter(void __user *iter_to, size_t progress,
-			 size_t len, void *priv, void *priv2)
+			 size_t len, void *__safec_nullable priv, void *__safec_nullable priv2)
 {
 	return clear_user(iter_to, len);
 }
 
 __unsafe static __always_inline
 size_t zero_to_iter(void *iter_to, size_t progress,
-		    size_t len, void *priv, void *priv2)
+		    size_t len, void *__safec_nullable priv, void *__safec_nullable priv2)
 {
 	__unsafe {
 		memset(__unsafe_forge_bidi_indexable(void *, iter_to, len), 0,

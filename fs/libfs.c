@@ -1242,12 +1242,12 @@ EXPORT_SYMBOL(find_next_child);
 
 #ifdef __SAFE_C__
 static inline struct dentry *__safec_nullable
-__safec_find_next_child(struct dentry *parent, struct dentry *__safec_nullable prev)
+__ksc_find_next_child(struct dentry *parent, struct dentry *__safec_nullable prev)
 {
 	return find_next_child(parent, prev);
 }
 #else
-#define __safec_find_next_child(parent, prev) find_next_child(parent, prev)
+#define __ksc_find_next_child(parent, prev) find_next_child(parent, prev)
 #endif
 
 #ifdef __SAFE_C__
@@ -1270,7 +1270,7 @@ static void __simple_recursive_removal(struct dentry *dentry,
 		inode_lock_nested(inode, I_MUTEX_CHILD);
 		if (d_is_dir(this))
 			inode->i_flags |= S_DEAD;
-		while ((child = __safec_find_next_child(this, victim)) == NULL) {
+		while ((child = __ksc_find_next_child(this, victim)) == NULL) {
 			struct dentry *v = this;
 
 			// kill and ascend
@@ -1703,17 +1703,9 @@ static int simple_read_folio(struct file *file, struct folio *folio)
 	return 0;
 }
 
-#ifdef __SAFE_C__
-int simple_write_begin(const struct kiocb *iocb,
-		       struct address_space *mapping,
-		       loff_t pos, unsigned len,
-		       struct folio *_Unchecked *foliop,
-		       void *_Unchecked *fsdata)
-#else
-int simple_write_begin(const struct kiocb *iocb, struct address_space *mapping,
+__unsafe int simple_write_begin(const struct kiocb *iocb, struct address_space *mapping,
 			loff_t pos, unsigned len,
 			struct folio **foliop, void **fsdata)
-#endif
 {
 	struct folio *folio;
 
@@ -1803,13 +1795,7 @@ static int simple_write_end(const struct kiocb *iocb,
  */
 const struct address_space_operations ram_aops = {
 	.read_folio	= simple_read_folio,
-#ifdef __SAFE_C__
-	.write_begin	= (int (*)(const struct kiocb *, struct address_space *,
-				   loff_t, unsigned int,
-				   struct folio **, void **))simple_write_begin,
-#else
 	.write_begin	= simple_write_begin,
-#endif
 	.write_end	= simple_write_end,
 	.dirty_folio	= noop_dirty_folio,
 };
@@ -1817,7 +1803,7 @@ EXPORT_SYMBOL(ram_aops);
 
 #ifdef __SAFE_C__
 __unsafe static inline const struct tree_descr *
-__safec_tree_descr_at(const struct tree_descr *files, int idx)
+__ksc_tree_descr_at(const struct tree_descr *files, int idx)
 {
 	const struct tree_descr *__unsafe_indexable f = files;
 
@@ -1875,7 +1861,7 @@ int simple_fill_super(struct super_block *s, unsigned long magic,
 		return -ENOMEM;
 #ifdef __SAFE_C__
 	for (i = 0; ; i++) {
-		const struct tree_descr *f = __safec_tree_descr_at(files, i);
+		const struct tree_descr *f = __ksc_tree_descr_at(files, i);
 		const char *__safec_nullable name = libfs_tree_descr_name(f);
 
 		if (name && !name[0])

@@ -5368,7 +5368,7 @@ EXPORT_SYMBOL_GPL(tcp_abort);
 extern struct tcp_congestion_ops tcp_reno;
 
 static __initdata unsigned long thash_entries;
-static int __init set_thash_entries(char *str)
+static int __init set_thash_entries(char *__safec_nullable str)
 {
 	ssize_t ret;
 

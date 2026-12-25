@@ -67,7 +67,7 @@ struct pi_desc {
  *		read, xchg, read, xchg, read, xchg, read, xchg
  */
 __unsafe static __always_inline unsigned long *__bidi_indexable
-__safec_pi_pir_arr(unsigned long *pir)
+__ksc_pi_pir_arr(unsigned long *pir)
 {
 	return __unsafe_forge_bidi_indexable(unsigned long *, pir,
 					     NR_PIR_WORDS * sizeof(*pir));
@@ -77,7 +77,7 @@ static __always_inline bool pi_harvest_pir(unsigned long *pir,
 					   unsigned long *__safec_counted_by(NR_PIR_WORDS) pir_vals)
 {
 #ifdef __SAFE_C__
-	unsigned long *__bidi_indexable pir_arr = __safec_pi_pir_arr(pir);
+	unsigned long *__bidi_indexable pir_arr = __ksc_pi_pir_arr(pir);
 #else
 	unsigned long *pir_arr = pir;
 #endif

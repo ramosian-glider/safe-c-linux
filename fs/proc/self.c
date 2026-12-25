@@ -71,7 +71,7 @@ static const struct inode_operations proc_self_inode_operations = {
 
 unsigned self_inum __ro_after_init;
 
-__unsafe static __always_inline int __safec_setup_self(struct dentry *self)
+__unsafe static __always_inline int __ksc_setup_self(struct dentry *self)
 {
 	struct inode *inode = new_inode(self->d_sb);
 
@@ -97,7 +97,7 @@ int proc_setup_self(struct super_block *s)
 		return -EINVAL;
 	self = d_alloc_name(root, "self");
 	if (self) {
-		ret = __safec_setup_self(self);
+		ret = __ksc_setup_self(self);
 		dput(self);
 	}
 

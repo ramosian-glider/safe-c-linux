@@ -115,7 +115,7 @@ void exit_task_stack_account(struct task_struct *tsk);
 		(*(end_of_stack(task)) != STACK_END_MAGIC)
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned long __safec_current_stack_addr(void)
+__unsafe static __always_inline unsigned long __ksc_current_stack_addr(void)
 {
 	return (unsigned long)task_stack_page(current);
 }
@@ -124,7 +124,7 @@ __unsafe static __always_inline unsigned long __safec_current_stack_addr(void)
 static inline int object_is_on_stack(const void *obj)
 {
 #ifdef __SAFE_C__
-	unsigned long stack = __safec_current_stack_addr();
+	unsigned long stack = __ksc_current_stack_addr();
 	unsigned long addr;
 
 	__unsafe { addr = (unsigned long)kasan_reset_tag(obj); }

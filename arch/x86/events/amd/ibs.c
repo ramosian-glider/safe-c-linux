@@ -1968,7 +1968,7 @@ __unsafe static __always_inline void ibs_free_pcpu(struct perf_ibs *_Unchecked p
 	perf_ibs->pcpu = NULL;
 }
 
-__unsafe static __always_inline int __safec_perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
+__unsafe static __always_inline int __ksc_perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
 {
 	struct cpu_perf_ibs __percpu *pcpu;
 	int ret;
@@ -1990,10 +1990,10 @@ __unsafe static __always_inline int __safec_perf_ibs_pmu_init(struct perf_ibs *_
 
 static __init int perf_ibs_pmu_init(struct perf_ibs *_Unchecked perf_ibs, const char *_Static name)
 {
-	return __safec_perf_ibs_pmu_init(perf_ibs, name);
+	return __ksc_perf_ibs_pmu_init(perf_ibs, name);
 }
 
-__unsafe static __always_inline void __safec_ibs_pmu_unregister(struct perf_ibs *_Unchecked perf_ibs)
+__unsafe static __always_inline void __ksc_ibs_pmu_unregister(struct perf_ibs *_Unchecked perf_ibs)
 {
 	perf_pmu_unregister(&perf_ibs->pmu);
 }
@@ -2076,10 +2076,10 @@ static __init int perf_event_ibs_init(void)
 	return 0;
 
 err_nmi:
-	__safec_ibs_pmu_unregister(&perf_ibs_op);
+	__ksc_ibs_pmu_unregister(&perf_ibs_op);
 	ibs_free_pcpu(&perf_ibs_op);
 err_op:
-	__safec_ibs_pmu_unregister(&perf_ibs_fetch);
+	__ksc_ibs_pmu_unregister(&perf_ibs_fetch);
 	ibs_free_pcpu(&perf_ibs_fetch);
 
 	return ret;

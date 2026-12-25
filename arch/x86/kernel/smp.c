@@ -273,7 +273,7 @@ DEFINE_IDTENTRY_SYSVEC(sysvec_call_function_single)
 	trace_call_function_single_exit(CALL_FUNCTION_SINGLE_VECTOR);
 }
 
-static int __init nonmi_ipi_setup(char *str)
+static int __init nonmi_ipi_setup(char *__safec_nullable str)
 {
 	smp_no_nmi_ipi = true;
 	return 1;

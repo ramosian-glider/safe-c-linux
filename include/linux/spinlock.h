@@ -312,40 +312,40 @@ static inline void do_raw_spin_unlock(raw_spinlock_t *lock) __releases(lock)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_raw_spin_lock_bh(raw_spinlock_t *lock)
+__unsafe static __always_inline void __ksc_raw_spin_lock_bh(raw_spinlock_t *lock)
 	__acquires(lock) __no_context_analysis
 {
 	raw_spin_lock_bh(lock);
 }
 #undef raw_spin_lock_bh
-#define raw_spin_lock_bh(lock) __safec_raw_spin_lock_bh(lock)
+#define raw_spin_lock_bh(lock) __ksc_raw_spin_lock_bh(lock)
 
-__unsafe static __always_inline void __safec_raw_spin_unlock(raw_spinlock_t *lock)
+__unsafe static __always_inline void __ksc_raw_spin_unlock(raw_spinlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	raw_spin_unlock(lock);
 }
 #undef raw_spin_unlock
-#define raw_spin_unlock(lock) __safec_raw_spin_unlock(lock)
+#define raw_spin_unlock(lock) __ksc_raw_spin_unlock(lock)
 
-__unsafe static __always_inline void __safec_raw_spin_unlock_irq(raw_spinlock_t *lock)
+__unsafe static __always_inline void __ksc_raw_spin_unlock_irq(raw_spinlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	raw_spin_unlock_irq(lock);
 }
 #undef raw_spin_unlock_irq
-#define raw_spin_unlock_irq(lock) __safec_raw_spin_unlock_irq(lock)
+#define raw_spin_unlock_irq(lock) __ksc_raw_spin_unlock_irq(lock)
 
-__unsafe static __always_inline void __safec_raw_spin_unlock_irq_enable(raw_spinlock_t *lock)
+__unsafe static __always_inline void __ksc_raw_spin_unlock_irq_enable(raw_spinlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	raw_spin_unlock_irq_enable(lock);
 }
 #undef raw_spin_unlock_irq_enable
-#define raw_spin_unlock_irq_enable(lock) __safec_raw_spin_unlock_irq_enable(lock)
+#define raw_spin_unlock_irq_enable(lock) __ksc_raw_spin_unlock_irq_enable(lock)
 
 __unsafe static __always_inline void
-__safec_raw_spin_unlock_irqrestore(raw_spinlock_t *lock, unsigned long flags)
+__ksc_raw_spin_unlock_irqrestore(raw_spinlock_t *lock, unsigned long flags)
 	__releases(lock) __no_context_analysis
 {
 	_raw_spin_unlock_irqrestore(lock, flags);
@@ -354,44 +354,44 @@ __safec_raw_spin_unlock_irqrestore(raw_spinlock_t *lock, unsigned long flags)
 #define raw_spin_unlock_irqrestore(lock, flags)			\
 	do {							\
 		typecheck(unsigned long, flags);		\
-		__safec_raw_spin_unlock_irqrestore(lock, flags);\
+		__ksc_raw_spin_unlock_irqrestore(lock, flags);\
 	} while (0)
 
-__unsafe static __always_inline void __safec_raw_spin_unlock_bh(raw_spinlock_t *lock)
+__unsafe static __always_inline void __ksc_raw_spin_unlock_bh(raw_spinlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	raw_spin_unlock_bh(lock);
 }
 #undef raw_spin_unlock_bh
-#define raw_spin_unlock_bh(lock) __safec_raw_spin_unlock_bh(lock)
+#define raw_spin_unlock_bh(lock) __ksc_raw_spin_unlock_bh(lock)
 
-__unsafe static __always_inline int __safec_raw_spin_trylock_bh(raw_spinlock_t *lock)
+__unsafe static __always_inline int __ksc_raw_spin_trylock_bh(raw_spinlock_t *lock)
 	__cond_acquires(true, lock) __no_context_analysis
 {
 	return raw_spin_trylock_bh(lock);
 }
 #undef raw_spin_trylock_bh
-#define raw_spin_trylock_bh(lock) __safec_raw_spin_trylock_bh(lock)
+#define raw_spin_trylock_bh(lock) __ksc_raw_spin_trylock_bh(lock)
 
 #ifndef CONFIG_PREEMPT_RT
-__unsafe static __always_inline void __safec_read_unlock(rwlock_t *lock)
+__unsafe static __always_inline void __ksc_read_unlock(rwlock_t *lock)
 	__releases_shared(lock) __no_context_analysis
 {
 	read_unlock(lock);
 }
 #undef read_unlock
-#define read_unlock(lock) __safec_read_unlock(lock)
+#define read_unlock(lock) __ksc_read_unlock(lock)
 
-__unsafe static __always_inline void __safec_read_unlock_irq(rwlock_t *lock)
+__unsafe static __always_inline void __ksc_read_unlock_irq(rwlock_t *lock)
 	__releases_shared(lock) __no_context_analysis
 {
 	read_unlock_irq(lock);
 }
 #undef read_unlock_irq
-#define read_unlock_irq(lock) __safec_read_unlock_irq(lock)
+#define read_unlock_irq(lock) __ksc_read_unlock_irq(lock)
 
 __unsafe static __always_inline void
-__safec_read_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
+__ksc_read_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
 	__releases_shared(lock) __no_context_analysis
 {
 	_raw_read_unlock_irqrestore(lock, flags);
@@ -400,27 +400,27 @@ __safec_read_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
 #define read_unlock_irqrestore(lock, flags)			\
 	do {							\
 		typecheck(unsigned long, flags);		\
-		__safec_read_unlock_irqrestore(lock, flags);	\
+		__ksc_read_unlock_irqrestore(lock, flags);	\
 	} while (0)
 
-__unsafe static __always_inline void __safec_write_unlock(rwlock_t *lock)
+__unsafe static __always_inline void __ksc_write_unlock(rwlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	write_unlock(lock);
 }
 #undef write_unlock
-#define write_unlock(lock) __safec_write_unlock(lock)
+#define write_unlock(lock) __ksc_write_unlock(lock)
 
-__unsafe static __always_inline void __safec_write_unlock_irq(rwlock_t *lock)
+__unsafe static __always_inline void __ksc_write_unlock_irq(rwlock_t *lock)
 	__releases(lock) __no_context_analysis
 {
 	write_unlock_irq(lock);
 }
 #undef write_unlock_irq
-#define write_unlock_irq(lock) __safec_write_unlock_irq(lock)
+#define write_unlock_irq(lock) __ksc_write_unlock_irq(lock)
 
 __unsafe static __always_inline void
-__safec_write_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
+__ksc_write_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
 	__releases(lock) __no_context_analysis
 {
 	_raw_write_unlock_irqrestore(lock, flags);
@@ -429,7 +429,7 @@ __safec_write_unlock_irqrestore(rwlock_t *lock, unsigned long flags)
 #define write_unlock_irqrestore(lock, flags)			\
 	do {							\
 		typecheck(unsigned long, flags);		\
-		__safec_write_unlock_irqrestore(lock, flags);	\
+		__ksc_write_unlock_irqrestore(lock, flags);	\
 	} while (0)
 #endif /* !CONFIG_PREEMPT_RT */
 #pragma clang diagnostic pop
@@ -608,13 +608,13 @@ static __always_inline int spin_is_contended(spinlock_t *lock)
 #if defined(__SAFE_C__) && (defined(CONFIG_SMP) || defined(CONFIG_DEBUG_SPINLOCK))
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline void __safec_assert_spin_locked(spinlock_t *lock)
+__unsafe static __always_inline void __ksc_assert_spin_locked(spinlock_t *lock)
 {
 	assert_raw_spin_locked(&lock->rlock);
 }
 #pragma clang diagnostic pop
 #undef assert_spin_locked
-#define assert_spin_locked(lock)	__safec_assert_spin_locked(lock)
+#define assert_spin_locked(lock)	__ksc_assert_spin_locked(lock)
 #endif
 
 #else  /* !CONFIG_PREEMPT_RT */

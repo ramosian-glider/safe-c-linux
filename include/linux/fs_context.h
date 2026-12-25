@@ -131,7 +131,7 @@ extern int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param)
 extern int vfs_parse_fs_qstr(struct fs_context *fc, const char *key,
 				const struct qstr *__safec_nullable value);
 #ifdef __SAFE_C__
-__unsafe static inline int __safec_vfs_parse_fs_string(struct fs_context *fc,
+__unsafe static inline int __ksc_vfs_parse_fs_string(struct fs_context *fc,
 						       const char *key,
 						       const char *value)
 {
@@ -149,7 +149,7 @@ static inline int vfs_parse_fs_string(struct fs_context *fc, const char *key,
 #ifdef __SAFE_C__
 	if (!value)
 		return vfs_parse_fs_qstr(fc, key, NULL);
-	return __safec_vfs_parse_fs_string(fc, key, value);
+	return __ksc_vfs_parse_fs_string(fc, key, value);
 #else
 	return vfs_parse_fs_qstr(fc, key, value ? &QSTR(value) : NULL);
 #endif

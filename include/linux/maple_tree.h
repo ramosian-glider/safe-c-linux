@@ -467,22 +467,22 @@ struct ma_wr_state;
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct maple_tree *
-__safec_mas_tree(const struct ma_state *mas)
+__ksc_mas_tree(const struct ma_state *mas)
 {
 	return __unsafe_forge_single(struct maple_tree *, mas->tree);
 }
 #else
-#define __safec_mas_tree(mas) ((mas)->tree)
+#define __ksc_mas_tree(mas) ((mas)->tree)
 #endif
 
-#define mas_lock(mas)           spin_lock(&(__safec_mas_tree(mas)->ma_lock))
+#define mas_lock(mas)           spin_lock(&(__ksc_mas_tree(mas)->ma_lock))
 #define mas_lock_irqsave(mas, flags) \
-		spin_lock_irqsave(&(__safec_mas_tree(mas)->ma_lock), flags)
+		spin_lock_irqsave(&(__ksc_mas_tree(mas)->ma_lock), flags)
 #define mas_lock_nested(mas, subclass) \
-		spin_lock_nested(&(__safec_mas_tree(mas)->ma_lock), subclass)
-#define mas_unlock(mas)         spin_unlock(&(__safec_mas_tree(mas)->ma_lock))
+		spin_lock_nested(&(__ksc_mas_tree(mas)->ma_lock), subclass)
+#define mas_unlock(mas)         spin_unlock(&(__ksc_mas_tree(mas)->ma_lock))
 #define mas_unlock_irqrestore(mas, flags) \
-		spin_unlock_irqrestore(&(__safec_mas_tree(mas)->ma_lock), flags)
+		spin_unlock_irqrestore(&(__ksc_mas_tree(mas)->ma_lock), flags)
 
 /*
  * Special values for ma_state.node.

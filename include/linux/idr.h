@@ -146,7 +146,7 @@ __unsafe static __always_inline void class_idr_alloc_cleanup(const void *p)
 {
 	struct __class_idr _T;
 	(void)(typeof(struct __class_idr) const *)p;
-	__safec_cleanup_load(&_T, p, sizeof(_T));
+	__ksc_cleanup_load(&_T, p, sizeof(_T));
 	if (_T.id >= 0)
 		idr_remove(__unsafe_forge_single(struct idr *, _T.idr), _T.id);
 }

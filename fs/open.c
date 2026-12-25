@@ -1278,13 +1278,27 @@ retry:
 	return error;
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline int __ksc_failfs_current_chdir(void)
+{
+	return failfs_current_chdir();
+}
+#pragma clang diagnostic pop
+#endif
+
 SYSCALL_DEFINE1(fchdir, unsigned int, fd)
 {
 	struct fd f;
 	int error;
 
 	if ((int)fd == FD_FAILFS_ROOT)
+#ifdef __SAFE_C__
+		return __ksc_failfs_current_chdir();
+#else
 		return failfs_current_chdir();
+#endif
 
 	f = fdget_raw(fd);
 	error = open_do_fchdir_fd(f);
@@ -1656,13 +1670,13 @@ cleanup_inode:
  * NOTE: it assumes f_path is populated and consumes the caller's reference.
  */
 #ifdef __SAFE_C__
-__unsafe static inline struct file *__safec_err_file(const struct path *ctx, long err)
+__unsafe static inline struct file *__ksc_err_file(const struct path *ctx, long err)
 {
 	(void)ctx;
 	return ERR_PTR(err);
 }
 #else
-#define __safec_err_file(ctx, err) ERR_PTR(err)
+#define __ksc_err_file(ctx, err) ERR_PTR(err)
 #endif
 
 static int do_dentry_open(struct file *f,
@@ -1868,7 +1882,7 @@ open_dentry_open_impl(const struct path *path, int flags,
 
 		if (error) {
 			fput(f);
-			return __safec_err_file(path, error);
+			return __ksc_err_file(path, error);
 		}
 	}
 	return f;
@@ -2182,7 +2196,7 @@ struct file *file_open_root(const struct path *root,
 	struct open_how how = build_open_how(flags, mode);
 	int err = build_open_flags(&how, &op);
 	if (err)
-		return __safec_err_file(root, err);
+		return __ksc_err_file(root, err);
 	return do_file_open_root(root, filename, &op);
 }
 EXPORT_SYMBOL(file_open_root);

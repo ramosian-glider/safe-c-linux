@@ -169,7 +169,7 @@ tty_buf_queue_work_raw(struct tty_bufhead *buf)
 {
 	struct workqueue_struct *flip_wq = READ_ONCE(buf->flip_wq);
 
-	return queue_work(flip_wq ?: __safec_wq_nonnull(system_dfl_wq), &buf->work);
+	return queue_work(flip_wq ?: __ksc_wq_nonnull(system_dfl_wq), &buf->work);
 }
 
 __unsafe static __always_inline unsigned int
@@ -316,7 +316,7 @@ static bool tty_buffer_queue_work(struct tty_bufhead *buf)
 #else
 	struct workqueue_struct *__safec_nullable flip_wq = READ_ONCE(buf->flip_wq);
 
-	return queue_work(flip_wq ?: __safec_wq_nonnull(system_dfl_wq), &buf->work);
+	return queue_work(flip_wq ?: __ksc_wq_nonnull(system_dfl_wq), &buf->work);
 #endif
 }
 
@@ -843,7 +843,7 @@ receive_buf(struct tty_port *port, struct tty_buffer *head, size_t count)
  * Locking: takes buffer lock to ensure single-threaded flip buffer 'consumer'.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_flush_to_ldisc_impl(struct work_struct *work)
+__unsafe static __always_inline void __ksc_flush_to_ldisc_impl(struct work_struct *work)
 {
 	struct tty_port *port = tty_buf_from_work(work);
 	struct tty_bufhead *buf = &port->buf;
@@ -884,7 +884,7 @@ __unsafe static __always_inline void __safec_flush_to_ldisc_impl(struct work_str
 static void flush_to_ldisc(struct work_struct *work)
 {
 #ifdef __SAFE_C__
-	__safec_flush_to_ldisc_impl(work);
+	__ksc_flush_to_ldisc_impl(work);
 #else
 	struct tty_port *port = container_of(work, struct tty_port, buf.work);
 	struct tty_bufhead *buf = &port->buf;

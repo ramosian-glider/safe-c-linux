@@ -23,24 +23,24 @@
  * (with preemption disabled), FPU for the current task, or a task that
  * is prevented from running by the current task.
  */
-__unsafe static __always_inline void __safec_clear_fpu_owner(void)
+__unsafe static __always_inline void __ksc_clear_fpu_owner(void)
 {
 	__this_cpu_write(fpu_fpregs_owner_ctx, NULL);
 }
 
-__unsafe static __always_inline void __safec_set_fpu_owner(struct fpu *fpu)
+__unsafe static __always_inline void __ksc_set_fpu_owner(struct fpu *fpu)
 {
 	__this_cpu_write(fpu_fpregs_owner_ctx, fpu);
 }
 
-__unsafe static __always_inline bool __safec_fpregs_owner_eq(const struct fpu *fpu)
+__unsafe static __always_inline bool __ksc_fpregs_owner_eq(const struct fpu *fpu)
 {
 	return fpu == this_cpu_read(fpu_fpregs_owner_ctx);
 }
 
 static inline void __cpu_invalidate_fpregs_state(void)
 {
-	__safec_clear_fpu_owner();
+	__ksc_clear_fpu_owner();
 }
 
 static inline void __fpu_invalidate_fpregs_state(struct fpu *fpu)
@@ -50,18 +50,18 @@ static inline void __fpu_invalidate_fpregs_state(struct fpu *fpu)
 
 static inline int fpregs_state_valid(struct fpu *fpu, unsigned int cpu)
 {
-	return __safec_fpregs_owner_eq(fpu) && cpu == fpu->last_cpu;
+	return __ksc_fpregs_owner_eq(fpu) && cpu == fpu->last_cpu;
 }
 
 static inline void fpregs_deactivate(struct fpu *fpu)
 {
-	__safec_clear_fpu_owner();
+	__ksc_clear_fpu_owner();
 	trace_x86_fpu_regs_deactivated(fpu);
 }
 
 static inline void fpregs_activate(struct fpu *fpu)
 {
-	__safec_set_fpu_owner(fpu);
+	__ksc_set_fpu_owner(fpu);
 	trace_x86_fpu_regs_activated(fpu);
 }
 

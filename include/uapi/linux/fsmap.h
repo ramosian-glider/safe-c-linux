@@ -83,7 +83,11 @@ fsmap_advance(
 {
 #ifdef __SAFE_C__
 	__unsafe {
-		head->fmh_keys[0] = head->fmh_recs[head->fmh_entries - 1];
+		struct fsmap *recs = __unsafe_forge_bidi_indexable(
+			struct fsmap *, head->fmh_recs,
+			(size_t)head->fmh_entries * sizeof(struct fsmap));
+
+		head->fmh_keys[0] = recs[head->fmh_entries - 1];
 	}
 #else
 	head->fmh_keys[0] = head->fmh_recs[head->fmh_entries - 1];

@@ -128,7 +128,7 @@ static inline unsigned int rht_bucket_index(const struct bucket_table *tbl,
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned int __safec_rht_key_get_hash(
+__unsafe static __always_inline unsigned int __ksc_rht_key_get_hash(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params, unsigned int hash_rnd)
 {
@@ -155,21 +155,21 @@ __unsafe static __always_inline unsigned int __safec_rht_key_get_hash(
 	return hash;
 }
 #define rht_key_get_hash(ht, key, params, hash_rnd) \
-	__safec_rht_key_get_hash((ht), (key), &(params), (hash_rnd))
+	__ksc_rht_key_get_hash((ht), (key), &(params), (hash_rnd))
 
-static __always_inline unsigned int __safec_rht_key_hashfn(
+static __always_inline unsigned int __ksc_rht_key_hashfn(
 	struct rhashtable *ht, const struct bucket_table *tbl,
 	const void *key, const struct rhashtable_params *params)
 {
-	unsigned int hash = __safec_rht_key_get_hash(ht, key, params,
+	unsigned int hash = __ksc_rht_key_get_hash(ht, key, params,
 						     tbl->hash_rnd);
 
 	return rht_bucket_index(tbl, hash);
 }
 #define rht_key_hashfn(ht, tbl, key, params) \
-	__safec_rht_key_hashfn((ht), (tbl), (key), &(params))
+	__ksc_rht_key_hashfn((ht), (tbl), (key), &(params))
 
-__unsafe static __always_inline unsigned int __safec_rht_head_hashfn(
+__unsafe static __always_inline unsigned int __ksc_rht_head_hashfn(
 	struct rhashtable *ht, const struct bucket_table *tbl,
 	const struct rhash_head *he, const struct rhashtable_params *params)
 {
@@ -181,14 +181,14 @@ __unsafe static __always_inline unsigned int __safec_rht_head_hashfn(
 							   params->key_len ?:
 							   ht->p.key_len,
 							   tbl->hash_rnd));
-	return __safec_rht_key_hashfn(ht, tbl,
+	return __ksc_rht_key_hashfn(ht, tbl,
 				      __unsafe_forge_single(const void *,
 							    (unsigned long)ptr +
 							    params->key_offset),
 				      params);
 }
 #define rht_head_hashfn(ht, tbl, he, params) \
-	__safec_rht_head_hashfn((ht), (tbl), (he), &(params))
+	__ksc_rht_head_hashfn((ht), (tbl), (he), &(params))
 #else
 static __always_inline unsigned int rht_key_get_hash(struct rhashtable *ht,
 	const void *key, const struct rhashtable_params params,
@@ -679,7 +679,7 @@ enum rht_lookup_freq {
  * isn't constant, it must be equal to ht->p.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_rhashtable_compare(
+__unsafe static __always_inline int __ksc_rhashtable_compare(
 	struct rhashtable_compare_arg *arg, const void *obj,
 	const struct rhashtable_params *params)
 {
@@ -696,7 +696,7 @@ __unsafe static __always_inline int __safec_rhashtable_compare(
 		      key_len);
 }
 #define rhashtable_compare(arg, obj, params) \
-	__safec_rhashtable_compare((arg), (obj), &(params))
+	__ksc_rhashtable_compare((arg), (obj), &(params))
 
 __unsafe static __always_inline struct rhash_head *__safec_nullable
 __safec___rhashtable_lookup(struct rhashtable *ht, const void *key,
@@ -706,7 +706,7 @@ __safec___rhashtable_lookup(struct rhashtable *ht, const void *key,
 #define __rhashtable_lookup(ht, key, params, freq) \
 	__safec___rhashtable_lookup((ht), (key), &(params), (freq))
 
-__unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup(
+__unsafe static __always_inline void *__safec_nullable __ksc_rhashtable_lookup(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -717,9 +717,9 @@ __unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup
 	return he ? rht_obj(ht, he) : NULL;
 }
 #define rhashtable_lookup(ht, key, params) \
-	__safec_rhashtable_lookup((ht), (key), &(params))
+	__ksc_rhashtable_lookup((ht), (key), &(params))
 
-__unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup_likely(
+__unsafe static __always_inline void *__safec_nullable __ksc_rhashtable_lookup_likely(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -730,24 +730,24 @@ __unsafe static __always_inline void *__safec_nullable __safec_rhashtable_lookup
 	return likely(he) ? rht_obj(ht, he) : NULL;
 }
 #define rhashtable_lookup_likely(ht, key, params) \
-	__safec_rhashtable_lookup_likely((ht), (key), &(params))
+	__ksc_rhashtable_lookup_likely((ht), (key), &(params))
 
-static __always_inline void *__safec_nullable __safec_rhashtable_lookup_fast(
+static __always_inline void *__safec_nullable __ksc_rhashtable_lookup_fast(
 	struct rhashtable *ht, const void *key,
 	const struct rhashtable_params *params)
 {
 	void *__single __safec_nullable obj;
 
 	rcu_read_lock();
-	obj = __safec_rhashtable_lookup(ht, key, params);
+	obj = __ksc_rhashtable_lookup(ht, key, params);
 	rcu_read_unlock();
 
 	return obj;
 }
 #define rhashtable_lookup_fast(ht, key, params) \
-	__safec_rhashtable_lookup_fast((ht), (key), &(params))
+	__ksc_rhashtable_lookup_fast((ht), (key), &(params))
 
-__unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup(
+__unsafe static __always_inline struct rhlist_head *__safec_nullable __ksc_rhltable_lookup(
 	struct rhltable *hlt, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -758,9 +758,9 @@ __unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhl
 	return he ? container_of(he, struct rhlist_head, rhead) : NULL;
 }
 #define rhltable_lookup(hlt, key, params) \
-	__safec_rhltable_lookup((hlt), (key), &(params))
+	__ksc_rhltable_lookup((hlt), (key), &(params))
 
-__unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhltable_lookup_likely(
+__unsafe static __always_inline struct rhlist_head *__safec_nullable __ksc_rhltable_lookup_likely(
 	struct rhltable *hlt, const void *key,
 	const struct rhashtable_params *params)
 	__must_hold_shared(RCU)
@@ -771,7 +771,7 @@ __unsafe static __always_inline struct rhlist_head *__safec_nullable __safec_rhl
 	return likely(he) ? container_of(he, struct rhlist_head, rhead) : NULL;
 }
 #define rhltable_lookup_likely(hlt, key, params) \
-	__safec_rhltable_lookup_likely((hlt), (key), &(params))
+	__ksc_rhltable_lookup_likely((hlt), (key), &(params))
 #else
 static __always_inline int rhashtable_compare(struct rhashtable_compare_arg *arg,
 					      const void *obj,
@@ -937,40 +937,40 @@ static __always_inline struct rhlist_head *rhltable_lookup_likely(
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void *__safec_nullable
-__safec___rhashtable_insert_fast(struct rhashtable *ht,
+__ksc___rhashtable_insert_fast(struct rhashtable *ht,
 				 const void *__safec_nullable key,
 				 struct rhash_head *obj,
 				 const struct rhashtable_params *params,
 				 bool rhlist);
 #define __rhashtable_insert_fast(ht, key, obj, params, rhlist) \
-	__safec___rhashtable_insert_fast((ht), (key), (obj), &(params), (rhlist))
+	__ksc___rhashtable_insert_fast((ht), (key), (obj), &(params), (rhlist))
 
-__unsafe static __always_inline int __safec_rhashtable_insert_fast(
+__unsafe static __always_inline int __ksc_rhashtable_insert_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
 	void *__single __safec_nullable ret;
 
-	ret = __safec___rhashtable_insert_fast(ht, NULL, obj, params, false);
+	ret = __ksc___rhashtable_insert_fast(ht, NULL, obj, params, false);
 	if (IS_ERR(ret))
 		return PTR_ERR(ret);
 
 	return ret == NULL ? 0 : -EEXIST;
 }
 #define rhashtable_insert_fast(ht, obj, params) \
-	__safec_rhashtable_insert_fast((ht), (obj), &(params))
+	__ksc_rhashtable_insert_fast((ht), (obj), &(params))
 
-__unsafe static __always_inline int __safec_rhltable_insert_key(
+__unsafe static __always_inline int __ksc_rhltable_insert_key(
 	struct rhltable *hlt, const void *key, struct rhlist_head *list,
 	const struct rhashtable_params *params)
 {
-	return PTR_ERR(__safec___rhashtable_insert_fast(&hlt->ht, key, &list->rhead,
+	return PTR_ERR(__ksc___rhashtable_insert_fast(&hlt->ht, key, &list->rhead,
 							params, true));
 }
 #define rhltable_insert_key(hlt, key, list, params) \
-	__safec_rhltable_insert_key((hlt), (key), (list), &(params))
+	__ksc_rhltable_insert_key((hlt), (key), (list), &(params))
 
-__unsafe static __always_inline int __safec_rhltable_insert(
+__unsafe static __always_inline int __ksc_rhltable_insert(
 	struct rhltable *hlt, struct rhlist_head *list,
 	const struct rhashtable_params *params)
 {
@@ -980,12 +980,12 @@ __unsafe static __always_inline int __safec_rhltable_insert(
 			(unsigned long)rht_obj(&hlt->ht, &list->rhead) +
 			params->key_offset);
 
-	return __safec_rhltable_insert_key(hlt, key, list, params);
+	return __ksc_rhltable_insert_key(hlt, key, list, params);
 }
 #define rhltable_insert(hlt, list, params) \
-	__safec_rhltable_insert((hlt), (list), &(params))
+	__ksc_rhltable_insert((hlt), (list), &(params))
 
-__unsafe static __always_inline int __safec_rhashtable_lookup_insert_fast(
+__unsafe static __always_inline int __ksc_rhashtable_lookup_insert_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
@@ -998,17 +998,17 @@ __unsafe static __always_inline int __safec_rhashtable_lookup_insert_fast(
 			(unsigned long)rht_obj(ht, obj) +
 			ht->p.key_offset);
 
-	ret = __safec___rhashtable_insert_fast(ht, key, obj, params, false);
+	ret = __ksc___rhashtable_insert_fast(ht, key, obj, params, false);
 	if (IS_ERR(ret))
 		return PTR_ERR(ret);
 
 	return ret == NULL ? 0 : -EEXIST;
 }
 #define rhashtable_lookup_insert_fast(ht, obj, params) \
-	__safec_rhashtable_lookup_insert_fast((ht), (obj), &(params))
+	__ksc_rhashtable_lookup_insert_fast((ht), (obj), &(params))
 
 __unsafe static __always_inline void *__safec_nullable
-__safec_rhashtable_lookup_get_insert_fast(struct rhashtable *ht,
+__ksc_rhashtable_lookup_get_insert_fast(struct rhashtable *ht,
 					  struct rhash_head *obj,
 					  const struct rhashtable_params *params)
 {
@@ -1020,12 +1020,12 @@ __safec_rhashtable_lookup_get_insert_fast(struct rhashtable *ht,
 			(unsigned long)rht_obj(ht, obj) +
 			ht->p.key_offset);
 
-	return __safec___rhashtable_insert_fast(ht, key, obj, params, false);
+	return __ksc___rhashtable_insert_fast(ht, key, obj, params, false);
 }
 #define rhashtable_lookup_get_insert_fast(ht, obj, params) \
-	__safec_rhashtable_lookup_get_insert_fast((ht), (obj), &(params))
+	__ksc_rhashtable_lookup_get_insert_fast((ht), (obj), &(params))
 
-__unsafe static __always_inline int __safec_rhashtable_lookup_insert_key(
+__unsafe static __always_inline int __ksc_rhashtable_lookup_insert_key(
 	struct rhashtable *ht, const void *key, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
@@ -1033,26 +1033,26 @@ __unsafe static __always_inline int __safec_rhashtable_lookup_insert_key(
 
 	BUG_ON(!ht->p.obj_hashfn || !key);
 
-	ret = __safec___rhashtable_insert_fast(ht, key, obj, params, false);
+	ret = __ksc___rhashtable_insert_fast(ht, key, obj, params, false);
 	if (IS_ERR(ret))
 		return PTR_ERR(ret);
 
 	return ret == NULL ? 0 : -EEXIST;
 }
 #define rhashtable_lookup_insert_key(ht, key, obj, params) \
-	__safec_rhashtable_lookup_insert_key((ht), (key), (obj), &(params))
+	__ksc_rhashtable_lookup_insert_key((ht), (key), (obj), &(params))
 
 __unsafe static __always_inline void *__safec_nullable
-__safec_rhashtable_lookup_get_insert_key(struct rhashtable *ht, const void *key,
+__ksc_rhashtable_lookup_get_insert_key(struct rhashtable *ht, const void *key,
 					 struct rhash_head *obj,
 					 const struct rhashtable_params *params)
 {
 	BUG_ON(!ht->p.obj_hashfn || !key);
 
-	return __safec___rhashtable_insert_fast(ht, key, obj, params, false);
+	return __ksc___rhashtable_insert_fast(ht, key, obj, params, false);
 }
 #define rhashtable_lookup_get_insert_key(ht, key, obj, params) \
-	__safec_rhashtable_lookup_get_insert_key((ht), (key), (obj), &(params))
+	__ksc_rhashtable_lookup_get_insert_key((ht), (key), (obj), &(params))
 #else
 static __always_inline void *__rhashtable_insert_fast(
 	struct rhashtable *ht, const void *key,
@@ -1347,45 +1347,45 @@ static __always_inline void *rhashtable_lookup_get_insert_key(
 #endif
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec___rhashtable_remove_fast_one(
+__unsafe static __always_inline int __ksc___rhashtable_remove_fast_one(
 	struct rhashtable *ht, struct bucket_table *tbl,
 	struct rhash_head *obj, const struct rhashtable_params *params,
 	bool rhlist);
 #define __rhashtable_remove_fast_one(ht, tbl, obj, params, rhlist) \
-	__safec___rhashtable_remove_fast_one((ht), (tbl), (obj), &(params), (rhlist))
+	__ksc___rhashtable_remove_fast_one((ht), (tbl), (obj), &(params), (rhlist))
 
-__unsafe static __always_inline int __safec___rhashtable_remove_fast(
+__unsafe static __always_inline int __ksc___rhashtable_remove_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params, bool rhlist);
 #define __rhashtable_remove_fast(ht, obj, params, rhlist) \
-	__safec___rhashtable_remove_fast((ht), (obj), &(params), (rhlist))
+	__ksc___rhashtable_remove_fast((ht), (obj), &(params), (rhlist))
 
-__unsafe static __always_inline int __safec_rhashtable_remove_fast(
+__unsafe static __always_inline int __ksc_rhashtable_remove_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params)
 {
-	return __safec___rhashtable_remove_fast(ht, obj, params, false);
+	return __ksc___rhashtable_remove_fast(ht, obj, params, false);
 }
 #define rhashtable_remove_fast(ht, obj, params) \
-	__safec_rhashtable_remove_fast((ht), (obj), &(params))
+	__ksc_rhashtable_remove_fast((ht), (obj), &(params))
 
-__unsafe static __always_inline int __safec_rhltable_remove(
+__unsafe static __always_inline int __ksc_rhltable_remove(
 	struct rhltable *hlt, struct rhlist_head *list,
 	const struct rhashtable_params *params)
 {
-	return __safec___rhashtable_remove_fast(&hlt->ht, &list->rhead, params, true);
+	return __ksc___rhashtable_remove_fast(&hlt->ht, &list->rhead, params, true);
 }
 #define rhltable_remove(hlt, list, params) \
-	__safec_rhltable_remove((hlt), (list), &(params))
+	__ksc_rhltable_remove((hlt), (list), &(params))
 
-__unsafe static __always_inline int __safec___rhashtable_replace_fast(
+__unsafe static __always_inline int __ksc___rhashtable_replace_fast(
 	struct rhashtable *ht, struct bucket_table *tbl,
 	struct rhash_head *obj_old, struct rhash_head *obj_new,
 	const struct rhashtable_params *params);
 #define __rhashtable_replace_fast(ht, tbl, obj_old, obj_new, params) \
-	__safec___rhashtable_replace_fast((ht), (tbl), (obj_old), (obj_new), &(params))
+	__ksc___rhashtable_replace_fast((ht), (tbl), (obj_old), (obj_new), &(params))
 
-__unsafe static __always_inline int __safec_rhashtable_replace_fast(
+__unsafe static __always_inline int __ksc_rhashtable_replace_fast(
 	struct rhashtable *ht, struct rhash_head *obj_old,
 	struct rhash_head *obj_new,
 	const struct rhashtable_params *params)
@@ -1400,7 +1400,7 @@ __unsafe static __always_inline int __safec_rhashtable_replace_fast(
 	for (;;) {
 		struct bucket_table *__safec_nullable next;
 
-		err = __safec___rhashtable_replace_fast(ht, tbl, obj_old,
+		err = __ksc___rhashtable_replace_fast(ht, tbl, obj_old,
 							obj_new, params);
 		if (!err)
 			break;
@@ -1415,7 +1415,7 @@ __unsafe static __always_inline int __safec_rhashtable_replace_fast(
 	return err;
 }
 #define rhashtable_replace_fast(ht, obj_old, obj_new, params) \
-	__safec_rhashtable_replace_fast((ht), (obj_old), (obj_new), &(params))
+	__ksc_rhashtable_replace_fast((ht), (obj_old), (obj_new), &(params))
 #else
 /* Internal function, please use rhashtable_remove_fast() instead */
 static __always_inline int __rhashtable_remove_fast_one(
@@ -1868,7 +1868,7 @@ __safec___rhashtable_lookup(struct rhashtable *ht, const void *key,
 restart:
 	if (unlikely(!tbl))
 		return NULL;
-	hash = __safec_rht_key_hashfn(ht, tbl, key, params);
+	hash = __ksc_rht_key_hashfn(ht, tbl, key, params);
 	bkt = rht_bucket(tbl, hash);
 	marker = __unsafe_forge_single(struct rhash_head *,
 			(unsigned long)RHT_NULLS_MARKER(bkt));
@@ -1876,7 +1876,7 @@ restart:
 		rht_for_each_rcu_from(he, __rht_ptr_rcu(bkt, freq), tbl, hash) {
 			if (params->obj_cmpfn ?
 			    params->obj_cmpfn(&arg, rht_obj(ht, he)) :
-			    __safec_rhashtable_compare(&arg, rht_obj(ht, he),
+			    __ksc_rhashtable_compare(&arg, rht_obj(ht, he),
 						       params))
 				continue;
 			return he;
@@ -1897,7 +1897,7 @@ restart:
 }
 
 __unsafe static __always_inline void *__safec_nullable
-__safec___rhashtable_insert_fast(struct rhashtable *ht,
+__ksc___rhashtable_insert_fast(struct rhashtable *ht,
 				 const void *__safec_nullable key,
 				 struct rhash_head *obj,
 				 const struct rhashtable_params *params,
@@ -1919,7 +1919,7 @@ __safec___rhashtable_insert_fast(struct rhashtable *ht,
 	rcu_read_lock();
 
 	tbl = rht_dereference_rcu(ht->tbl, ht);
-	hash = __safec_rht_head_hashfn(ht, tbl, obj, params);
+	hash = __ksc_rht_head_hashfn(ht, tbl, obj, params);
 	elasticity = RHT_ELASTICITY;
 	bkt = rht_bucket_insert(ht, tbl, hash);
 	data = ERR_PTR(-ENOMEM);
@@ -1943,7 +1943,7 @@ slow_path:
 		if (!key ||
 		    (params->obj_cmpfn ?
 		     params->obj_cmpfn(&arg, rht_obj(ht, head)) :
-		     __safec_rhashtable_compare(&arg, rht_obj(ht, head),
+		     __ksc_rhashtable_compare(&arg, rht_obj(ht, head),
 						params))) {
 			pprev = &head->next;
 			continue;
@@ -2008,7 +2008,7 @@ out_unlock:
 	goto out;
 }
 
-__unsafe static __always_inline int __safec___rhashtable_remove_fast_one(
+__unsafe static __always_inline int __ksc___rhashtable_remove_fast_one(
 	struct rhashtable *ht, struct bucket_table *tbl,
 	struct rhash_head *obj, const struct rhashtable_params *params,
 	bool rhlist)
@@ -2020,7 +2020,7 @@ __unsafe static __always_inline int __safec___rhashtable_remove_fast_one(
 	unsigned int hash;
 	int err = -ENOENT;
 
-	hash = __safec_rht_head_hashfn(ht, tbl, obj, params);
+	hash = __ksc_rht_head_hashfn(ht, tbl, obj, params);
 	bkt = rht_bucket_var(tbl, hash);
 	if (!bkt)
 		return -ENOENT;
@@ -2089,7 +2089,7 @@ unlocked:
 	return err;
 }
 
-__unsafe static __always_inline int __safec___rhashtable_remove_fast(
+__unsafe static __always_inline int __ksc___rhashtable_remove_fast(
 	struct rhashtable *ht, struct rhash_head *obj,
 	const struct rhashtable_params *params, bool rhlist)
 {
@@ -2103,7 +2103,7 @@ __unsafe static __always_inline int __safec___rhashtable_remove_fast(
 	for (;;) {
 		struct bucket_table *__safec_nullable next;
 
-		err = __safec___rhashtable_remove_fast_one(ht, tbl, obj,
+		err = __ksc___rhashtable_remove_fast_one(ht, tbl, obj,
 							   params, rhlist);
 		if (!err)
 			break;
@@ -2118,7 +2118,7 @@ __unsafe static __always_inline int __safec___rhashtable_remove_fast(
 	return err;
 }
 
-__unsafe static __always_inline int __safec___rhashtable_replace_fast(
+__unsafe static __always_inline int __ksc___rhashtable_replace_fast(
 	struct rhashtable *ht, struct bucket_table *tbl,
 	struct rhash_head *obj_old, struct rhash_head *obj_new,
 	const struct rhashtable_params *params)
@@ -2133,8 +2133,8 @@ __unsafe static __always_inline int __safec___rhashtable_replace_fast(
 	/* Minimally, the old and new objects must have same hash
 	 * (which should mean identifiers are the same).
 	 */
-	hash = __safec_rht_head_hashfn(ht, tbl, obj_old, params);
-	if (hash != __safec_rht_head_hashfn(ht, tbl, obj_new, params))
+	hash = __ksc_rht_head_hashfn(ht, tbl, obj_old, params);
+	if (hash != __ksc_rht_head_hashfn(ht, tbl, obj_new, params))
 		return -EINVAL;
 
 	bkt = rht_bucket_var(tbl, hash);

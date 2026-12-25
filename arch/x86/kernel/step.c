@@ -180,7 +180,7 @@ static int enable_single_step(struct task_struct *child)
 	return 1;
 }
 
-__unsafe static inline bool __safec_is_current(const struct task_struct *task)
+__unsafe static inline bool __ksc_is_current(const struct task_struct *task)
 {
 	return task == current;
 }
@@ -207,7 +207,7 @@ void set_task_blockstep(struct task_struct *task, bool on)
 		debugctl &= ~DEBUGCTLMSR_BTF;
 		clear_tsk_thread_flag(task, TIF_BLOCKSTEP);
 	}
-	if (__safec_is_current(task))
+	if (__ksc_is_current(task))
 		update_debugctlmsr(debugctl);
 	local_irq_enable();
 }

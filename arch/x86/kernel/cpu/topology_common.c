@@ -66,7 +66,7 @@ const char *get_topology_cpu_type_name(struct cpuinfo_x86 *c)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline unsigned int __safec_cpuid_leaf4_ncores(void)
+__unsafe static __always_inline unsigned int __ksc_cpuid_leaf4_ncores(void)
 {
 	struct {
 		u32	cache_type	:  5,
@@ -82,7 +82,7 @@ __unsafe static __always_inline unsigned int __safec_cpuid_leaf4_ncores(void)
 }
 
 __unsafe static __always_inline void
-__safec_cpuid_leaf1_ebx(u8 *nproc, u8 *apicid)
+__ksc_cpuid_leaf1_ebx(u8 *nproc, u8 *apicid)
 {
 	struct {
 		u32	unused0		: 16,
@@ -96,7 +96,7 @@ __safec_cpuid_leaf1_ebx(u8 *nproc, u8 *apicid)
 }
 
 __unsafe static __always_inline struct topo_scan
-__safec_topo_scan_init(struct cpuinfo_x86 *c)
+__ksc_topo_scan_init(struct cpuinfo_x86 *c)
 {
 	return (struct topo_scan){ .c = c };
 }
@@ -108,7 +108,7 @@ static unsigned int parse_num_cores_legacy(struct cpuinfo_x86 *c)
 	if (c->cpuid_level < 4)
 		return 1;
 
-	return __safec_cpuid_leaf4_ncores();
+	return __ksc_cpuid_leaf4_ncores();
 #else
 	struct {
 		u32	cache_type	:  5,
@@ -189,7 +189,7 @@ static void parse_topology(struct topo_scan *tscan, bool early)
 
 	/* Preset Initial APIC ID from CPUID leaf 1 */
 #ifdef __SAFE_C__
-	__safec_cpuid_leaf1_ebx(&nproc, &apicid);
+	__ksc_cpuid_leaf1_ebx(&nproc, &apicid);
 	c->topo.initial_apicid = apicid;
 #else
 	cpuid_leaf_reg(1, CPUID_EBX, &ebx);
@@ -266,7 +266,7 @@ void cpu_parse_topology(struct cpuinfo_x86 *c)
 {
 	unsigned int dom, cpu = smp_processor_id();
 #ifdef __SAFE_C__
-	struct topo_scan tscan = __safec_topo_scan_init(c);
+	struct topo_scan tscan = __ksc_topo_scan_init(c);
 #else
 	struct topo_scan tscan = { .c = c, };
 #endif
@@ -298,7 +298,7 @@ void cpu_parse_topology(struct cpuinfo_x86 *c)
 void __init cpu_init_topology(struct cpuinfo_x86 *c)
 {
 #ifdef __SAFE_C__
-	struct topo_scan tscan = __safec_topo_scan_init(c);
+	struct topo_scan tscan = __ksc_topo_scan_init(c);
 #else
 	struct topo_scan tscan = { .c = c, };
 #endif

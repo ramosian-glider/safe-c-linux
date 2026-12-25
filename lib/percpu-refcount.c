@@ -57,7 +57,7 @@ percpu_count_ptr(struct percpu_ref *ref)
 }
 
 __unsafe static inline struct percpu_ref_data *__single __safec_nullable
-__safec_alloc_ref_data(struct percpu_ref *ref, gfp_t gfp)
+__ksc_alloc_ref_data(struct percpu_ref *ref, gfp_t gfp)
 {
 	struct percpu_ref_data *_Unchecked __safec_nullable data =
 		(struct percpu_ref_data *_Unchecked)kzalloc(sizeof(*data), gfp);
@@ -66,26 +66,26 @@ __safec_alloc_ref_data(struct percpu_ref *ref, gfp_t gfp)
 }
 
 __unsafe static inline unsigned long
-__safec_alloc_percpu_raw(size_t size, size_t align, gfp_t gfp)
+__ksc_alloc_percpu_raw(size_t size, size_t align, gfp_t gfp)
 {
 	return (unsigned long)__alloc_percpu_gfp(size, align, gfp);
 }
 
-__unsafe static inline void __safec_free_percpu_raw(unsigned long ptr)
+__unsafe static inline void __ksc_free_percpu_raw(unsigned long ptr)
 {
 	free_percpu(__unsafe_forge_single(void __percpu *, ptr));
 }
 
 __unsafe static inline struct percpu_ref_data *__single __safec_nullable
-__safec_get_ref_data(const struct percpu_ref *ref)
+__ksc_get_ref_data(const struct percpu_ref *ref)
 {
 	return __unsafe_forge_single(struct percpu_ref_data *, ref->data);
 }
 
 __unsafe static inline struct percpu_ref_data *_Unchecked __safec_nullable
-__safec_detach_ref_data(struct percpu_ref *ref)
+__ksc_detach_ref_data(struct percpu_ref *ref)
 {
-	struct percpu_ref_data *__safec_nullable data = __safec_get_ref_data(ref);
+	struct percpu_ref_data *__safec_nullable data = __ksc_get_ref_data(ref);
 
 	if (!data)
 		return NULL;
@@ -96,30 +96,30 @@ __safec_detach_ref_data(struct percpu_ref *ref)
 }
 
 __unsafe static inline void
-__safec_free_ref_data(struct percpu_ref_data *_Unchecked __safec_nullable data)
+__ksc_free_ref_data(struct percpu_ref_data *_Unchecked __safec_nullable data)
 {
 	kfree(data);
 }
 
 __unsafe static inline struct percpu_ref *
-__safec_get_data_ref(const struct percpu_ref_data *data)
+__ksc_get_data_ref(const struct percpu_ref_data *data)
 {
 	return __unsafe_forge_single(struct percpu_ref *, data->ref);
 }
 
-__unsafe static inline void __safec_mem_dump_ref_data(const struct percpu_ref_data *data)
+__unsafe static inline void __ksc_mem_dump_ref_data(const struct percpu_ref_data *data)
 {
 	mem_dump_obj((void *)data);
 }
 
 __unsafe static inline struct percpu_ref_data *
-__safec_data_from_rcu(struct rcu_head *rcu)
+__ksc_data_from_rcu(struct rcu_head *rcu)
 {
 	return container_of(rcu, struct percpu_ref_data, rcu);
 }
 
 __unsafe static inline unsigned long
-__safec_sum_percpu_count(const unsigned long __percpu *percpu_count)
+__ksc_sum_percpu_count(const unsigned long __percpu *percpu_count)
 {
 	unsigned long count = 0;
 	int cpu;
@@ -130,7 +130,7 @@ __safec_sum_percpu_count(const unsigned long __percpu *percpu_count)
 }
 
 __unsafe static inline void
-__safec_zero_percpu_count(unsigned long __percpu *percpu_count)
+__ksc_zero_percpu_count(unsigned long __percpu *percpu_count)
 {
 	int cpu;
 
@@ -138,7 +138,7 @@ __safec_zero_percpu_count(unsigned long __percpu *percpu_count)
 		*per_cpu_ptr(percpu_count, cpu) = 0;
 }
 
-__unsafe static inline void __safec_bug_on(bool cond)
+__unsafe static inline void __ksc_bug_on(bool cond)
 {
 	BUG_ON(cond);
 }
@@ -148,9 +148,9 @@ static unsigned long __percpu *percpu_count_ptr(struct percpu_ref *ref)
 	return (unsigned long __percpu *)
 		(ref->percpu_count_ptr & ~__PERCPU_REF_ATOMIC_DEAD);
 }
-#define __safec_data_from_rcu(rcu) container_of((rcu), struct percpu_ref_data, rcu)
+#define __ksc_data_from_rcu(rcu) container_of((rcu), struct percpu_ref_data, rcu)
 static inline unsigned long
-__safec_sum_percpu_count(const unsigned long __percpu *percpu_count)
+__ksc_sum_percpu_count(const unsigned long __percpu *percpu_count)
 {
 	unsigned long count = 0;
 	int cpu;
@@ -160,14 +160,14 @@ __safec_sum_percpu_count(const unsigned long __percpu *percpu_count)
 	return count;
 }
 static inline void
-__safec_zero_percpu_count(unsigned long __percpu *percpu_count)
+__ksc_zero_percpu_count(unsigned long __percpu *percpu_count)
 {
 	int cpu;
 
 	for_each_possible_cpu(cpu)
 		*per_cpu_ptr(percpu_count, cpu) = 0;
 }
-#define __safec_bug_on(cond) BUG_ON(cond)
+#define __ksc_bug_on(cond) BUG_ON(cond)
 #endif
 
 /**
@@ -194,7 +194,7 @@ int percpu_ref_init(struct percpu_ref *ref, percpu_ref_func_t *release,
 	struct percpu_ref_data *data;
 
 #ifdef __SAFE_C__
-	ref->percpu_count_ptr = __safec_alloc_percpu_raw(sizeof(unsigned long), align, gfp);
+	ref->percpu_count_ptr = __ksc_alloc_percpu_raw(sizeof(unsigned long), align, gfp);
 #else
 	ref->percpu_count_ptr = (unsigned long)
 		__alloc_percpu_gfp(sizeof(unsigned long), align, gfp);
@@ -203,9 +203,9 @@ int percpu_ref_init(struct percpu_ref *ref, percpu_ref_func_t *release,
 		return -ENOMEM;
 
 #ifdef __SAFE_C__
-	data = __safec_alloc_ref_data(ref, gfp);
+	data = __ksc_alloc_ref_data(ref, gfp);
 	if (!data) {
-		__safec_free_percpu_raw(ref->percpu_count_ptr);
+		__ksc_free_percpu_raw(ref->percpu_count_ptr);
 		ref->percpu_count_ptr = 0;
 		return -ENOMEM;
 	}
@@ -249,7 +249,7 @@ static void __percpu_ref_exit(struct percpu_ref *ref)
 
 	if (percpu_count) {
 #ifdef __SAFE_C__
-		struct percpu_ref_data *__safec_nullable data = __safec_get_ref_data(ref);
+		struct percpu_ref_data *__safec_nullable data = __ksc_get_ref_data(ref);
 
 		/* non-NULL confirm_switch indicates switching in progress */
 		WARN_ON_ONCE(data && data->confirm_switch);
@@ -280,11 +280,11 @@ void percpu_ref_exit(struct percpu_ref *ref)
 	__percpu_ref_exit(ref);
 
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);
-	data = __safec_detach_ref_data(ref);
+	data = __ksc_detach_ref_data(ref);
 	spin_unlock_irqrestore(&percpu_ref_switch_lock, flags);
 
 	if (data)
-		__safec_free_ref_data(data);
+		__ksc_free_ref_data(data);
 #else
 	struct percpu_ref_data *data = ref->data;
 	unsigned long flags;
@@ -307,9 +307,9 @@ EXPORT_SYMBOL_GPL(percpu_ref_exit);
 
 static void percpu_ref_call_confirm_rcu(struct rcu_head *rcu)
 {
-	struct percpu_ref_data *data = __safec_data_from_rcu(rcu);
+	struct percpu_ref_data *data = __ksc_data_from_rcu(rcu);
 #ifdef __SAFE_C__
-	struct percpu_ref *ref = __safec_get_data_ref(data);
+	struct percpu_ref *ref = __ksc_get_data_ref(data);
 #else
 	struct percpu_ref *ref = data->ref;
 #endif
@@ -328,9 +328,9 @@ static void percpu_ref_call_confirm_rcu(struct rcu_head *rcu)
 
 static void percpu_ref_switch_to_atomic_rcu(struct rcu_head *rcu)
 {
-	struct percpu_ref_data *data = __safec_data_from_rcu(rcu);
+	struct percpu_ref_data *data = __ksc_data_from_rcu(rcu);
 #ifdef __SAFE_C__
-	struct percpu_ref *ref = __safec_get_data_ref(data);
+	struct percpu_ref *ref = __ksc_get_data_ref(data);
 #else
 	struct percpu_ref *ref = data->ref;
 #endif
@@ -343,7 +343,7 @@ static void percpu_ref_switch_to_atomic_rcu(struct rcu_head *rcu)
 	unsigned long count = 0;
 
 	if (percpu_count)
-		count = __safec_sum_percpu_count(percpu_count);
+		count = __ksc_sum_percpu_count(percpu_count);
 
 	pr_debug("global %lu percpu %lu\n",
 		 atomic_long_read(&data->count), count);
@@ -370,7 +370,7 @@ static void percpu_ref_switch_to_atomic_rcu(struct rcu_head *rcu)
 	    __c11_atomic_fetch_add(&underflows, 1, __ATOMIC_RELAXED) < 3) {
 		pr_err("%s(): percpu_ref underflow",
 		       (const char *__null_terminated)__func__);
-		__safec_mem_dump_ref_data(data);
+		__ksc_mem_dump_ref_data(data);
 	}
 #else
 	    atomic_inc_return(&underflows) < 4) {
@@ -392,7 +392,7 @@ static void __percpu_ref_switch_to_atomic(struct percpu_ref *ref,
 					  percpu_ref_func_t *__safec_nullable confirm_switch)
 {
 #ifdef __SAFE_C__
-	struct percpu_ref_data *data = __safec_ref_data(ref);
+	struct percpu_ref_data *data = __ksc_ref_data(ref);
 #else
 	struct percpu_ref_data *data = ref->data;
 #endif
@@ -417,7 +417,7 @@ static void __percpu_ref_switch_to_atomic(struct percpu_ref *ref,
 
 	percpu_ref_get(ref);	/* put after confirmation */
 #ifdef __SAFE_C__
-	data = __safec_ref_data(ref);
+	data = __ksc_ref_data(ref);
 #endif
 	call_rcu_hurry(&data->rcu,
 		       percpu_ref_switch_to_atomic_rcu);
@@ -427,12 +427,12 @@ static void __percpu_ref_switch_to_percpu(struct percpu_ref *ref)
 {
 	unsigned long __percpu *__safec_nullable percpu_count = percpu_count_ptr(ref);
 #ifdef __SAFE_C__
-	struct percpu_ref_data *data = __safec_ref_data(ref);
+	struct percpu_ref_data *data = __ksc_ref_data(ref);
 #else
 	struct percpu_ref_data *data = ref->data;
 #endif
 
-	__safec_bug_on(!percpu_count);
+	__ksc_bug_on(!percpu_count);
 
 	if (!(ref->percpu_count_ptr & __PERCPU_REF_ATOMIC))
 		return;
@@ -449,7 +449,7 @@ static void __percpu_ref_switch_to_percpu(struct percpu_ref *ref)
 	 * following __PERCPU_REF_ATOMIC clearing.
 	 */
 	if (percpu_count)
-		__safec_zero_percpu_count(percpu_count);
+		__ksc_zero_percpu_count(percpu_count);
 
 	smp_store_release(&ref->percpu_count_ptr,
 			  ref->percpu_count_ptr & ~__PERCPU_REF_ATOMIC);
@@ -459,7 +459,7 @@ static void __percpu_ref_switch_mode(struct percpu_ref *ref,
 				     percpu_ref_func_t *__safec_nullable confirm_switch)
 {
 #ifdef __SAFE_C__
-	struct percpu_ref_data *data = __safec_ref_data(ref);
+	struct percpu_ref_data *data = __ksc_ref_data(ref);
 #else
 	struct percpu_ref_data *data = ref->data;
 #endif
@@ -508,7 +508,7 @@ void percpu_ref_switch_to_atomic(struct percpu_ref *ref,
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);
 
 #ifdef __SAFE_C__
-	__safec_ref_data(ref)->force_atomic = true;
+	__ksc_ref_data(ref)->force_atomic = true;
 #else
 	ref->data->force_atomic = true;
 #endif
@@ -530,7 +530,7 @@ void percpu_ref_switch_to_atomic_sync(struct percpu_ref *ref)
 {
 	percpu_ref_switch_to_atomic(ref, NULL);
 #ifdef __SAFE_C__
-	wait_event(percpu_ref_switch_waitq, !__safec_ref_data(ref)->confirm_switch);
+	wait_event(percpu_ref_switch_waitq, !__ksc_ref_data(ref)->confirm_switch);
 #else
 	wait_event(percpu_ref_switch_waitq, !ref->data->confirm_switch);
 #endif
@@ -562,7 +562,7 @@ void percpu_ref_switch_to_percpu(struct percpu_ref *ref)
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);
 
 #ifdef __SAFE_C__
-	__safec_ref_data(ref)->force_atomic = false;
+	__ksc_ref_data(ref)->force_atomic = false;
 #else
 	ref->data->force_atomic = false;
 #endif
@@ -600,7 +600,7 @@ void percpu_ref_kill_and_confirm(struct percpu_ref *ref,
 	WARN_ONCE(percpu_ref_is_dying(ref),
 		  "%s called more than once on %ps!",
 		  (const char *__null_terminated)__func__,
-		  __safec_ref_data(ref)->release);
+		  __ksc_ref_data(ref)->release);
 #else
 	WARN_ONCE(percpu_ref_is_dying(ref),
 		  "%s called more than once on %ps!",
@@ -633,12 +633,12 @@ bool percpu_ref_is_zero(struct percpu_ref *ref)
 	unsigned long count, flags;
 
 #ifdef __SAFE_C__
-	if (__safec_ref_percpu_ptr(ref))
+	if (__ksc_ref_percpu_ptr(ref))
 		return false;
 
 	/* protect us from being destroyed */
 	spin_lock_irqsave(&percpu_ref_switch_lock, flags);
-	data = __safec_get_ref_data(ref);
+	data = __ksc_get_ref_data(ref);
 	if (data)
 		count = atomic_long_read(&data->count);
 	else
@@ -703,7 +703,7 @@ void percpu_ref_resurrect(struct percpu_ref *ref)
 
 	WARN_ON_ONCE(!percpu_ref_is_dying(ref));
 #ifdef __SAFE_C__
-	WARN_ON_ONCE(__safec_ref_percpu_ptr(ref));
+	WARN_ON_ONCE(__ksc_ref_percpu_ptr(ref));
 #else
 	WARN_ON_ONCE(__ref_is_percpu(ref, &percpu_count));
 #endif

@@ -32,7 +32,7 @@ struct kernfs_global_locks *kernfs_locks __ro_after_init;
 #endif
 
 static __always_inline int
-__safec_kernfs_show_options(struct kernfs_root *root, struct seq_file *sf)
+__ksc_kernfs_show_options(struct kernfs_root *root, struct seq_file *sf)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -51,7 +51,7 @@ __safec_kernfs_show_options(struct kernfs_root *root, struct seq_file *sf)
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_show_path(struct seq_file *sf, struct kernfs_node *node,
+__ksc_kernfs_show_path(struct seq_file *sf, struct kernfs_node *node,
 			 bool *handled)
 {
 	struct kernfs_root *root = kernfs_root(node);
@@ -66,7 +66,7 @@ __safec_kernfs_show_path(struct seq_file *sf, struct kernfs_node *node,
 }
 
 static __always_inline __kernel_fsid_t
-__safec_dentry_fsid(struct dentry *dentry)
+__ksc_dentry_fsid(struct dentry *dentry)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -78,13 +78,13 @@ __safec_dentry_fsid(struct dentry *dentry)
 }
 
 __unsafe static __always_inline struct kernfs_node *__safec_nullable
-__safec_inode_kn(const struct inode *inode)
+__ksc_inode_kn(const struct inode *inode)
 {
 	return inode->i_private;
 }
 
 __unsafe static __always_inline void
-__safec_encode_fh_id(__u32 *fh, const struct inode *inode)
+__ksc_encode_fh_id(__u32 *fh, const struct inode *inode)
 {
 	const struct kernfs_node *__single kn = inode->i_private;
 	u64 id = kn->id;
@@ -98,7 +98,7 @@ __safec_encode_fh_id(__u32 *fh, const struct inode *inode)
 }
 
 static __always_inline u64
-__safec_decode_fh_id(const struct fid *fid)
+__ksc_decode_fh_id(const struct fid *fid)
 {
 #ifdef __SAFE_C__
 	u64 id;
@@ -111,7 +111,7 @@ __safec_decode_fh_id(const struct fid *fid)
 }
 
 static __always_inline struct kernfs_root *
-__safec_sb_info_root(struct super_block *sb)
+__ksc_sb_info_root(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -123,7 +123,7 @@ __safec_sb_info_root(struct super_block *sb)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_sb_dentry_err(struct super_block *sb, int err)
+__ksc_sb_dentry_err(struct super_block *sb, int err)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct dentry *, ERR_PTR(err));
@@ -133,7 +133,7 @@ __safec_sb_dentry_err(struct super_block *sb, int err)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_dentry_err(struct dentry *dentry, int err)
+__ksc_dentry_err(struct dentry *dentry, int err)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct dentry *, ERR_PTR(err));
@@ -143,7 +143,7 @@ __safec_dentry_err(struct dentry *dentry, int err)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_sb_dentry_null(struct super_block *sb)
+__ksc_sb_dentry_null(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct dentry *, NULL);
@@ -158,7 +158,7 @@ static int kernfs_sop_show_options(struct seq_file *sf, struct dentry *dentry)
 
 	if (!node)
 		return 0;
-	return __safec_kernfs_show_options(kernfs_root(node), sf);
+	return __ksc_kernfs_show_options(kernfs_root(node), sf);
 }
 
 static int kernfs_sop_show_path(struct seq_file *sf, struct dentry *dentry)
@@ -169,7 +169,7 @@ static int kernfs_sop_show_path(struct seq_file *sf, struct dentry *dentry)
 
 	if (!node)
 		return 0;
-	ret = __safec_kernfs_show_path(sf, node, &handled);
+	ret = __ksc_kernfs_show_path(sf, node, &handled);
 	if (handled)
 		return ret;
 
@@ -180,7 +180,7 @@ static int kernfs_sop_show_path(struct seq_file *sf, struct dentry *dentry)
 static int kernfs_statfs(struct dentry *dentry, struct kstatfs *buf)
 {
 	simple_statfs(dentry, buf);
-	buf->f_fsid = __safec_dentry_fsid(dentry);
+	buf->f_fsid = __ksc_dentry_fsid(dentry);
 	return 0;
 }
 
@@ -217,14 +217,14 @@ static int kernfs_encode_fh(struct inode *inode, __u32 *fh, int *max_len,
 	}
 
 	*max_len = 2;
-	__safec_encode_fh_id(fh, inode);
+	__ksc_encode_fh_id(fh, inode);
 	return FILEID_KERNFS;
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_fh_lookup_dentry(struct super_block *sb, u64 id, bool get_parent)
+__ksc_fh_lookup_dentry(struct super_block *sb, u64 id, bool get_parent)
 {
-	struct kernfs_root *root = __safec_sb_info_root(sb);
+	struct kernfs_root *root = __ksc_sb_info_root(sb);
 	struct kernfs_node *kn;
 	struct inode *inode;
 
@@ -239,7 +239,7 @@ __safec_fh_lookup_dentry(struct super_block *sb, u64 id, bool get_parent)
 	kn = kernfs_find_and_get_node_by_id(root, id);
 	if (!kn) {
 		up_read(&root->kernfs_rwsem);
-		return __safec_sb_dentry_err(sb, -ESTALE);
+		return __ksc_sb_dentry_err(sb, -ESTALE);
 	}
 
 	if (get_parent) {
@@ -249,7 +249,7 @@ __safec_fh_lookup_dentry(struct super_block *sb, u64 id, bool get_parent)
 		kn = parent;
 		if (!kn) {
 			up_read(&root->kernfs_rwsem);
-			return __safec_sb_dentry_err(sb, -ESTALE);
+			return __ksc_sb_dentry_err(sb, -ESTALE);
 		}
 	}
 
@@ -267,11 +267,11 @@ __kernfs_fh_to_dentry(struct super_block *sb, struct fid *fid, int fh_len,
 	u64 id;
 
 	if (fh_len < 2)
-		return __safec_sb_dentry_null(sb);
+		return __ksc_sb_dentry_null(sb);
 
 	switch (fh_type) {
 	case FILEID_KERNFS:
-		id = __safec_decode_fh_id(fid);
+		id = __ksc_decode_fh_id(fid);
 		break;
 	case FILEID_INO32_GEN:
 	case FILEID_INO32_GEN_PARENT:
@@ -284,10 +284,10 @@ __kernfs_fh_to_dentry(struct super_block *sb, struct fid *fid, int fh_len,
 		id = ((u64)fid->i32.gen << 32) | fid->i32.ino;
 		break;
 	default:
-		return __safec_sb_dentry_null(sb);
+		return __ksc_sb_dentry_null(sb);
 	}
 
-	return __safec_fh_lookup_dentry(sb, id, get_parent);
+	return __ksc_fh_lookup_dentry(sb, id, get_parent);
 }
 
 static struct dentry *kernfs_fh_to_dentry(struct super_block *sb,
@@ -305,14 +305,14 @@ static struct dentry *kernfs_fh_to_parent(struct super_block *sb,
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_obtain_parent_dentry(struct dentry *child)
+__ksc_obtain_parent_dentry(struct dentry *child)
 {
 	struct kernfs_node *kn = kernfs_dentry_node(child);
 	struct kernfs_root *root;
 	struct inode *inode;
 
 	if (!kn)
-		return __safec_dentry_err(child, -ENOENT);
+		return __ksc_dentry_err(child, -ENOENT);
 	root = kernfs_root(kn);
 
 	down_read(&root->kernfs_rwsem);
@@ -323,7 +323,7 @@ __safec_obtain_parent_dentry(struct dentry *child)
 
 static struct dentry *kernfs_get_parent_dentry(struct dentry *child)
 {
-	return __safec_obtain_parent_dentry(child);
+	return __ksc_obtain_parent_dentry(child);
 }
 
 static const struct export_operations kernfs_export_ops = {
@@ -341,7 +341,7 @@ static const struct export_operations kernfs_export_ops = {
  * %NULL is returned.
  */
 __unsafe static __always_inline struct kernfs_root *
-__safec_sb_kernfs_root(struct super_block *sb)
+__ksc_sb_kernfs_root(struct super_block *sb)
 {
 	if (sb->s_op == &kernfs_sops)
 		return kernfs_info(sb)->root;
@@ -350,7 +350,7 @@ __safec_sb_kernfs_root(struct super_block *sb)
 
 struct kernfs_root *kernfs_root_from_sb(struct super_block *sb)
 {
-	return __safec_sb_kernfs_root(sb);
+	return __ksc_sb_kernfs_root(sb);
 }
 
 /*
@@ -379,25 +379,25 @@ static struct kernfs_node *__safec_nullable find_next_ancestor(struct kernfs_nod
 }
 
 __unsafe static __always_inline void
-__safec_check_kernfs_sb(struct super_block *sb)
+__ksc_check_kernfs_sb(struct super_block *sb)
 {
 	BUG_ON(sb->s_op != &kernfs_sops);
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_sb_root_dget(struct super_block *sb)
+__ksc_sb_root_dget(struct super_block *sb)
 {
 	return dget(sb->s_root);
 }
 
 __unsafe static __always_inline bool
-__safec_kn_has_parent(const struct kernfs_node *kn)
+__ksc_kn_has_parent(const struct kernfs_node *kn)
 {
 	return rcu_access_pointer(kn->__parent) != NULL;
 }
 
 __unsafe static __always_inline char *__null_terminated __safec_nullable
-__safec_kstrdup_rcu_name(struct kernfs_node *kntmp)
+__ksc_kstrdup_rcu_name(struct kernfs_node *kntmp)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_null_terminated(
@@ -409,7 +409,7 @@ __safec_kstrdup_rcu_name(struct kernfs_node *kntmp)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_lookup_and_free_name(struct dentry *dentry,
+__ksc_lookup_and_free_name(struct dentry *dentry,
 			     const char *__null_terminated name)
 {
 	struct dentry *dtmp;
@@ -431,7 +431,7 @@ __safec_lookup_and_free_name(struct dentry *dentry,
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_kn_dentry_err(struct kernfs_node *kn, int err)
+__ksc_kn_dentry_err(struct kernfs_node *kn, int err)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct dentry *, ERR_PTR(err));
@@ -441,13 +441,13 @@ __safec_kn_dentry_err(struct kernfs_node *kn, int err)
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_dentry_from_kn(struct kernfs_node *kn, struct dentry *dentry)
+__ksc_dentry_from_kn(struct kernfs_node *kn, struct dentry *dentry)
 {
 	return dentry;
 }
 
 __unsafe static __always_inline struct dentry *
-__safec_walk_dentry_ancestors(struct kernfs_node *kn, struct dentry *dentry)
+__ksc_walk_dentry_ancestors(struct kernfs_node *kn, struct dentry *dentry)
 {
 	struct kernfs_root *root = kernfs_root(kn);
 	struct kernfs_node *__safec_nullable knparent;
@@ -458,7 +458,7 @@ __safec_walk_dentry_ancestors(struct kernfs_node *kn, struct dentry *dentry)
 	if (!knparent) {
 		WARN_ON(1);
 		dput(dentry);
-		return __safec_kn_dentry_err(kn, -EINVAL);
+		return __ksc_kn_dentry_err(kn, -EINVAL);
 	}
 
 	do {
@@ -475,15 +475,15 @@ __safec_walk_dentry_ancestors(struct kernfs_node *kn, struct dentry *dentry)
 			up_read(&root->kernfs_rwsem);
 			WARN_ON(1);
 			dput(dentry);
-			return __safec_kn_dentry_err(kn, -EINVAL);
+			return __ksc_kn_dentry_err(kn, -EINVAL);
 		}
-		name = __safec_kstrdup_rcu_name(kntmp);
+		name = __ksc_kstrdup_rcu_name(kntmp);
 		up_read(&root->kernfs_rwsem);
 		if (!name) {
 			dput(dentry);
-			return __safec_kn_dentry_err(kn, -ENOMEM);
+			return __ksc_kn_dentry_err(kn, -ENOMEM);
 		}
-		dtmp = __safec_lookup_and_free_name(dentry, name);
+		dtmp = __ksc_lookup_and_free_name(dentry, name);
 		dput(dentry);
 		if (IS_ERR(dtmp))
 			return dtmp;
@@ -505,13 +505,13 @@ struct dentry *kernfs_node_dentry(struct kernfs_node *kn,
 	struct dentry *dentry;
 	struct kernfs_root *root;
 
-	__safec_check_kernfs_sb(sb);
+	__ksc_check_kernfs_sb(sb);
 
-	dentry = __safec_sb_root_dget(sb);
+	dentry = __ksc_sb_root_dget(sb);
 
 	/* Check if this is the root kernfs_node */
-	if (!__safec_kn_has_parent(kn))
-		return __safec_dentry_from_kn(kn, dentry);
+	if (!__ksc_kn_has_parent(kn))
+		return __ksc_dentry_from_kn(kn, dentry);
 
 	root = kernfs_root(kn);
 	/*
@@ -520,13 +520,13 @@ struct dentry *kernfs_node_dentry(struct kernfs_node *kn,
 	 * the ancestor node outside of the RCU or locked section.
 	 */
 	if (WARN_ON_ONCE(!(root->flags & KERNFS_ROOT_INVARIANT_PARENT)))
-		return __safec_kn_dentry_err(kn, -EINVAL);
+		return __ksc_kn_dentry_err(kn, -EINVAL);
 
-	return __safec_walk_dentry_ancestors(kn, dentry);
+	return __ksc_walk_dentry_ancestors(kn, dentry);
 }
 
 __unsafe static __always_inline void
-__safec_fill_super_init(struct super_block *sb, struct kernfs_fs_context *kfc)
+__ksc_fill_super_init(struct super_block *sb, struct kernfs_fs_context *kfc)
 {
 	struct kernfs_super_info *info = kernfs_info(sb);
 
@@ -548,7 +548,7 @@ __safec_fill_super_init(struct super_block *sb, struct kernfs_fs_context *kfc)
 }
 
 static __always_inline struct kernfs_node *
-__safec_info_root_kn(struct super_block *sb)
+__ksc_info_root_kn(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -560,7 +560,7 @@ __safec_info_root_kn(struct super_block *sb)
 }
 
 __unsafe static __always_inline void
-__safec_sb_set_root(struct dentry *root)
+__ksc_sb_set_root(struct dentry *root)
 {
 	struct super_block *sb = root->d_sb;
 
@@ -569,7 +569,7 @@ __safec_sb_set_root(struct dentry *root)
 }
 
 static __always_inline struct kernfs_root *
-__safec_kfc_root(struct kernfs_fs_context *kfc)
+__ksc_kfc_root(struct kernfs_fs_context *kfc)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -581,7 +581,7 @@ __safec_kfc_root(struct kernfs_fs_context *kfc)
 }
 
 static __always_inline struct inode *__safec_nullable
-__safec_get_root_inode(struct super_block *sb)
+__ksc_get_root_inode(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -597,12 +597,12 @@ static int kernfs_fill_super(struct super_block *sb, struct kernfs_fs_context *k
 	struct inode *inode;
 	struct dentry *root;
 
-	__safec_fill_super_init(sb, kfc);
+	__ksc_fill_super_init(sb, kfc);
 
 	/* get root inode, initialize and unlock it */
-	down_read(&__safec_kfc_root(kfc)->kernfs_rwsem);
-	inode = __safec_get_root_inode(sb);
-	up_read(&__safec_kfc_root(kfc)->kernfs_rwsem);
+	down_read(&__ksc_kfc_root(kfc)->kernfs_rwsem);
+	inode = __ksc_get_root_inode(sb);
+	up_read(&__ksc_kfc_root(kfc)->kernfs_rwsem);
 	if (!inode) {
 		pr_debug("kernfs: could not get root inode\n");
 		return -ENOMEM;
@@ -615,12 +615,12 @@ static int kernfs_fill_super(struct super_block *sb, struct kernfs_fs_context *k
 			 (const char *__null_terminated)__func__);
 		return -ENOMEM;
 	}
-	__safec_sb_set_root(root);
+	__ksc_sb_set_root(root);
 	return 0;
 }
 
 __unsafe static __always_inline int
-__safec_test_kernfs_super(struct super_block *sb, struct fs_context *fc)
+__ksc_test_kernfs_super(struct super_block *sb, struct fs_context *fc)
 {
 	struct kernfs_super_info *sb_info = kernfs_info(sb);
 	struct kernfs_super_info *__single __safec_nullable info = fc->s_fs_info;
@@ -632,18 +632,18 @@ __safec_test_kernfs_super(struct super_block *sb, struct fs_context *fc)
 
 static int kernfs_test_super(struct super_block *sb, struct fs_context *fc)
 {
-	return __safec_test_kernfs_super(sb, fc);
+	return __ksc_test_kernfs_super(sb, fc);
 }
 
 __unsafe static __always_inline struct kernfs_fs_context *__safec_nullable
-__safec_fc_kfc(struct fs_context *fc)
+__ksc_fc_kfc(struct fs_context *fc)
 {
 	return fc->fs_private;
 }
 
 static int kernfs_set_super(struct super_block *sb, struct fs_context *fc)
 {
-	struct kernfs_fs_context *__safec_nullable kfc = __safec_fc_kfc(fc);
+	struct kernfs_fs_context *__safec_nullable kfc = __ksc_fc_kfc(fc);
 
 	if (!kfc)
 		return -EINVAL;
@@ -652,7 +652,7 @@ static int kernfs_set_super(struct super_block *sb, struct fs_context *fc)
 }
 
 static __always_inline const struct ns_common *__safec_nullable
-__safec_sb_ns(struct super_block *sb)
+__ksc_sb_ns(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -671,11 +671,11 @@ __safec_sb_ns(struct super_block *sb)
  */
 const struct ns_common *__safec_nullable kernfs_super_ns(struct super_block *sb)
 {
-	return __safec_sb_ns(sb);
+	return __ksc_sb_ns(sb);
 }
 
 __unsafe static __always_inline void
-__safec_fc_attach_info(struct fs_context *fc,
+__ksc_fc_attach_info(struct fs_context *fc,
 		       struct kernfs_super_info *_Owned info)
 {
 	struct kernfs_fs_context *__single kfc = fc->fs_private;
@@ -687,13 +687,13 @@ __safec_fc_attach_info(struct fs_context *fc,
 }
 
 __unsafe static __always_inline bool
-__safec_sb_has_root(const struct super_block *sb)
+__ksc_sb_has_root(const struct super_block *sb)
 {
 	return sb->s_root != NULL;
 }
 
 static __always_inline void
-__safec_sb_register_super(struct super_block *sb)
+__ksc_sb_register_super(struct super_block *sb)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -709,26 +709,26 @@ __safec_sb_register_super(struct super_block *sb)
 }
 
 __unsafe static __always_inline void
-__safec_fc_set_root_from_sb(struct fs_context *fc, struct super_block *sb)
+__ksc_fc_set_root_from_sb(struct fs_context *fc, struct super_block *sb)
 {
 	fc->root = dget(sb->s_root);
 }
 
 __unsafe static __always_inline void
-__safec_sb_mark_active_and_uuid(struct super_block *sb, const uuid_t *uuid)
+__ksc_sb_mark_active_and_uuid(struct super_block *sb, const uuid_t *uuid)
 {
 	sb->s_flags |= SB_ACTIVE;
 	super_set_uuid(sb, uuid->b, sizeof(*uuid));
 }
 
 __unsafe static __always_inline struct kernfs_super_info *_Owned __safec_nullable
-__safec_alloc_super_info(void)
+__ksc_alloc_super_info(void)
 {
 	return kzalloc(sizeof(struct kernfs_super_info), GFP_KERNEL);
 }
 
 __unsafe static __always_inline int
-__safec_kernfs_sget_and_fill(struct fs_context *fc)
+__ksc_kernfs_sget_and_fill(struct fs_context *fc)
 {
 	struct super_block *sb;
 	int error;
@@ -737,7 +737,7 @@ __safec_kernfs_sget_and_fill(struct fs_context *fc)
 	if (IS_ERR(sb))
 		return PTR_ERR(sb);
 
-	if (!__safec_sb_has_root(sb)) {
+	if (!__ksc_sb_has_root(sb)) {
 		struct kernfs_fs_context *__single __safec_nullable kfc =
 			fc->fs_private;
 		struct kernfs_root *root;
@@ -755,15 +755,15 @@ __safec_kernfs_sget_and_fill(struct fs_context *fc)
 			return error;
 		}
 		uuid_gen(&uuid);
-		__safec_sb_mark_active_and_uuid(sb, &uuid);
+		__ksc_sb_mark_active_and_uuid(sb, &uuid);
 
 		root = kfc->root;
 		down_write(&root->kernfs_supers_rwsem);
-		__safec_sb_register_super(sb);
+		__ksc_sb_register_super(sb);
 		up_write(&root->kernfs_supers_rwsem);
 	}
 
-	__safec_fc_set_root_from_sb(fc, sb);
+	__ksc_fc_set_root_from_sb(fc, sb);
 	return 0;
 }
 
@@ -786,18 +786,18 @@ int kernfs_get_tree(struct fs_context *fc)
 	struct kernfs_super_info *info;
 #endif
 
-	if (!__safec_fc_kfc(fc))
+	if (!__ksc_fc_kfc(fc))
 		return -EINVAL;
-	info = __safec_alloc_super_info();
+	info = __ksc_alloc_super_info();
 	if (!info)
 		return -ENOMEM;
 
-	__safec_fc_attach_info(fc, info);
-	return __safec_kernfs_sget_and_fill(fc);
+	__ksc_fc_attach_info(fc, info);
+	return __ksc_kernfs_sget_and_fill(fc);
 }
 
 static __always_inline void
-__safec_free_fc_s_fs_info(struct fs_context *fc)
+__ksc_free_fc_s_fs_info(struct fs_context *fc)
 {
 	/* Note that we don't deal with kfc->ns_tag here. */
 #ifdef __SAFE_C__
@@ -812,11 +812,11 @@ __safec_free_fc_s_fs_info(struct fs_context *fc)
 
 void kernfs_free_fs_context(struct fs_context *fc)
 {
-	__safec_free_fc_s_fs_info(fc);
+	__ksc_free_fc_s_fs_info(fc);
 }
 
 static __always_inline void
-__safec_kill_sb_unlink_info(struct super_block *sb)
+__ksc_kill_sb_unlink_info(struct super_block *sb)
 {
 	struct kernfs_super_info *info = kernfs_info(sb);
 #ifdef __SAFE_C__
@@ -835,7 +835,7 @@ __safec_kill_sb_unlink_info(struct super_block *sb)
 }
 
 __unsafe static __always_inline void
-__safec_kill_sb_free_info(struct super_block *sb)
+__ksc_kill_sb_free_info(struct super_block *sb)
 {
 	kfree(kernfs_info(sb));
 }
@@ -850,14 +850,14 @@ __safec_kill_sb_free_info(struct super_block *sb)
  */
 void kernfs_kill_sb(struct super_block *sb)
 {
-	__safec_kill_sb_unlink_info(sb);
+	__ksc_kill_sb_unlink_info(sb);
 
 	/*
 	 * Mark the superblock dead so sget_fc() can't find it,
 	 * before freeing kernfs_super_info.
 	 */
 	kill_anon_super(sb);
-	__safec_kill_sb_free_info(sb);
+	__ksc_kill_sb_free_info(sb);
 }
 
 static void __init kernfs_mutex_init(void)

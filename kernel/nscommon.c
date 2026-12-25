@@ -114,12 +114,12 @@ void __ns_common_free(struct ns_common *ns)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct user_namespace *__safec_nullable
-__safec_ns_owner(struct ns_common *ns)
+__ksc_ns_owner(struct ns_common *ns)
 {
 	return ns->ops->owner(ns);
 }
 #else
-#define __safec_ns_owner(ns) ((ns)->ops->owner(ns))
+#define __ksc_ns_owner(ns) ((ns)->ops->owner(ns))
 #endif
 
 struct ns_common *__must_check ns_owner(struct ns_common *ns)
@@ -129,7 +129,7 @@ struct ns_common *__must_check ns_owner(struct ns_common *ns)
 	if (unlikely(!ns->ops))
 		return NULL;
 	VFS_WARN_ON_ONCE(!ns->ops->owner);
-	owner = __safec_ns_owner(ns);
+	owner = __ksc_ns_owner(ns);
 	VFS_WARN_ON_ONCE(!owner && ns != to_ns_common(&init_user_ns));
 	if (!owner)
 		return NULL;
@@ -339,7 +339,7 @@ void __ns_ref_active_get(struct ns_common *ns)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_may_see_all_namespaces(void)
+__unsafe static __always_inline bool __ksc_may_see_all_namespaces(void)
 {
 	return (task_active_pid_ns(current) == &init_pid_ns) &&
 	       ns_capable_noaudit(init_pid_ns.user_ns, CAP_SYS_ADMIN);
@@ -349,7 +349,7 @@ __unsafe static __always_inline bool __safec_may_see_all_namespaces(void)
 bool may_see_all_namespaces(void)
 {
 #ifdef __SAFE_C__
-	return __safec_may_see_all_namespaces();
+	return __ksc_may_see_all_namespaces();
 #else
 	return (task_active_pid_ns(current) == &init_pid_ns) &&
 	       ns_capable_noaudit(init_pid_ns.user_ns, CAP_SYS_ADMIN);

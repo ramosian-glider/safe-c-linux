@@ -8,13 +8,13 @@ struct __regset_buf {
 };
 
 __unsafe static __always_inline bool
-__safec_regset_has_get(const struct user_regset *regset)
+__ksc_regset_has_get(const struct user_regset *regset)
 {
 	return regset->regset_get != NULL;
 }
 
 __unsafe static __always_inline int
-__safec_call_regset_get(struct task_struct *target,
+__ksc_call_regset_get(struct task_struct *target,
 			const struct user_regset *regset,
 			void *p, unsigned int size)
 {
@@ -25,19 +25,19 @@ __safec_call_regset_get(struct task_struct *target,
 }
 
 __unsafe static __always_inline const struct user_regset *
-__safec_view_regset(const struct user_regset_view *view, unsigned int setno)
+__ksc_view_regset(const struct user_regset_view *view, unsigned int setno)
 {
 	return &view->regsets[setno];
 }
 
 __unsafe static __always_inline void
-__safec_free_owned(const void *_Owned __safec_nullable p)
+__ksc_free_owned(const void *_Owned __safec_nullable p)
 {
 	kvfree(p);
 }
 
 __unsafe static __always_inline void
-__safec_store_owned_buf(struct __regset_buf *buf,
+__ksc_store_owned_buf(struct __regset_buf *buf,
 			void *_Owned __safec_nullable alloc_p,
 			void *__safec_nullable p)
 {
@@ -63,7 +63,7 @@ static int __regset_get(struct task_struct *target,
 	void *alloc_p = NULL;
 #endif
 
-	if (!__safec_regset_has_get(regset))
+	if (!__ksc_regset_has_get(regset))
 		return -EOPNOTSUPP;
 	if (size > regset->n * regset->size)
 		size = regset->n * regset->size;
@@ -71,15 +71,15 @@ static int __regset_get(struct task_struct *target,
 		alloc_p = kvzalloc(size, GFP_KERNEL);
 		if (!alloc_p)
 			return -ENOMEM;
-		res = __safec_call_regset_get(target, regset, alloc_p, size);
+		res = __ksc_call_regset_get(target, regset, alloc_p, size);
 	} else {
-		res = __safec_call_regset_get(target, regset, p, size);
+		res = __ksc_call_regset_get(target, regset, p, size);
 	}
 	if (res < 0) {
-		__safec_free_owned(alloc_p);
+		__ksc_free_owned(alloc_p);
 		return res;
 	}
-	__safec_store_owned_buf(buf, alloc_p, p);
+	__ksc_store_owned_buf(buf, alloc_p, p);
 	return size - res;
 }
 
@@ -124,7 +124,7 @@ int copy_regset_to_user(struct task_struct *target,
 			unsigned int offset, unsigned int size,
 			void __user *data)
 {
-	const struct user_regset *regset = __safec_view_regset(view, setno);
+	const struct user_regset *regset = __ksc_view_regset(view, setno);
 	void *_Unchecked __safec_nullable __single buf = NULL;
 	int ret;
 

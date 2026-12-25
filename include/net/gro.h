@@ -105,7 +105,7 @@ __unsafe static inline int gro_recursion_inc_test(struct sk_buff *skb)
 	return ++NAPI_GRO_CB(skb)->recursion_counter == GRO_RECURSION_LIMIT;
 }
 
-typedef struct sk_buff *(*gro_receive_t)(struct list_head *, struct sk_buff *);
+typedef struct sk_buff *__safec_nullable (*gro_receive_t)(struct list_head *, struct sk_buff *);
 __unsafe static inline struct sk_buff *call_gro_receive(gro_receive_t cb,
 					       struct list_head *head,
 					       struct sk_buff *skb)

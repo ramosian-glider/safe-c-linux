@@ -13,7 +13,7 @@
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_vivaldi_emit_key(char *buf, int at, const char *__null_terminated sep,
+__ksc_vivaldi_emit_key(char *buf, int at, const char *__null_terminated sep,
 			 u32 code)
 {
 	return sysfs_emit_at(buf, at, "%s%02X", sep, code);
@@ -39,7 +39,7 @@ ssize_t vivaldi_function_row_physmap_show(const struct vivaldi_data *data,
 #ifdef __SAFE_C__
 		const char *__null_terminated sep = size ? " " : "";
 
-		size += __safec_vivaldi_emit_key(buf, size, sep, physmap[i]);
+		size += __ksc_vivaldi_emit_key(buf, size, sep, physmap[i]);
 #else
 		size += sysfs_emit_at(buf, size,
 				      "%s%02X", size ? " " : "", physmap[i]);

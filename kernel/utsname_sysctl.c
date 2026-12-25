@@ -43,7 +43,7 @@ static void *get_uts(const struct ctl_table *table, size_t len)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_init_uts_table(struct ctl_table *dst, const struct ctl_table *src,
+__ksc_init_uts_table(struct ctl_table *dst, const struct ctl_table *src,
 		       char *data)
 {
 	memcpy(dst, src, sizeof(*dst));
@@ -51,7 +51,7 @@ __safec_init_uts_table(struct ctl_table *dst, const struct ctl_table *src,
 }
 
 __unsafe static __always_inline void
-__safec_table_poll_notify(const struct ctl_table *table)
+__ksc_table_poll_notify(const struct ctl_table *table)
 {
 	if (table->poll)
 		proc_sys_poll_notify(table->poll);
@@ -66,7 +66,7 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 	char tmp_data[__NEW_UTS_LEN + 1];
 
 #ifdef __SAFE_C__
-	__safec_init_uts_table(&uts_table, table, tmp_data);
+	__ksc_init_uts_table(&uts_table, table, tmp_data);
 #else
 	memcpy(&uts_table, table, sizeof(uts_table));
 	uts_table.data = tmp_data;
@@ -95,7 +95,7 @@ static int proc_do_uts_string(const struct ctl_table *table, int write,
 		memcpy(get_uts(table, sizeof(tmp_data)), tmp_data, sizeof(tmp_data));
 		up_write(&uts_sem);
 #ifdef __SAFE_C__
-		__safec_table_poll_notify(table);
+		__ksc_table_poll_notify(table);
 #else
 		if (table->poll)
 			proc_sys_poll_notify(table->poll);
@@ -182,7 +182,7 @@ static const struct ctl_table uts_kern_table[] = {
  * identified by the parameter proc.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_uts_proc_notify(enum uts_proc proc)
+__unsafe static __always_inline void __ksc_uts_proc_notify(enum uts_proc proc)
 {
 	const struct ctl_table *table = &uts_kern_table[proc];
 
@@ -194,7 +194,7 @@ __unsafe static __always_inline void __safec_uts_proc_notify(enum uts_proc proc)
 void uts_proc_notify(enum uts_proc proc)
 {
 #ifdef __SAFE_C__
-	__safec_uts_proc_notify(proc);
+	__ksc_uts_proc_notify(proc);
 #else
 	const struct ctl_table *table = &uts_kern_table[proc];
 

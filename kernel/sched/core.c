@@ -132,9 +132,12 @@ DEFINE_PER_CPU(struct rnd_state, sched_rnd_state);
 
 #ifdef CONFIG_SCHED_PROXY_EXEC
 DEFINE_STATIC_KEY_TRUE(__sched_proxy_exec);
-static int __init setup_proxy_exec(char *str)
+static int __init setup_proxy_exec(char *__safec_nullable str)
 {
 	bool proxy_enable = true;
+
+	if (!str)
+		return 0;
 
 	if (*str && kstrtobool(str + 1, &proxy_enable)) {
 		pr_warn("Unable to parse sched_proxy_exec=\n");
@@ -151,7 +154,7 @@ static int __init setup_proxy_exec(char *str)
 	return 1;
 }
 #else
-static int __init setup_proxy_exec(char *str)
+static int __init setup_proxy_exec(char *__safec_nullable str)
 {
 	pr_warn("CONFIG_SCHED_PROXY_EXEC=n, so it cannot be enabled or disabled at boot time\n");
 	return 0;
@@ -1140,7 +1143,7 @@ static inline bool set_nr_if_polling(struct task_struct *p)
 
 static bool __wake_q_add(struct wake_q_head *head, struct task_struct *task)
 {
-	return __safec_wake_q_try_add(head, &task->wake_q);
+	return __ksc_wake_q_try_add(head, &task->wake_q);
 }
 
 /**
@@ -1189,8 +1192,8 @@ void wake_up_q(struct wake_q_head *head)
 	struct __safec_wake_q_cursor cursor;
 	struct task_struct *task;
 
-	__safec_wake_q_begin(&cursor, head);
-	while ((task = __safec_wake_q_pop_task(&cursor))) {
+	__ksc_wake_q_begin(&cursor, head);
+	while ((task = __ksc_wake_q_pop_task(&cursor))) {
 		/* Task can safely be re-inserted now. */
 
 		/*
@@ -2752,7 +2755,7 @@ safec_pending_clear_stop(struct set_affinity_pending *pending)
 	safec_pending_set_stop(pending, false);
 }
 
-static int migration_cpu_stop(void *data);
+static int migration_cpu_stop(void *__safec_nullable data);
 
 __unsafe static inline void
 safec_exec_stop_current_cpu(int dest_cpu)
@@ -2845,14 +2848,18 @@ static struct rq *__migrate_task(struct rq *rq, struct rq_flags *rf,
  * and performs thread migration by bumping thread off CPU then
  * 'pushing' onto another runqueue.
  */
-static int migration_cpu_stop(void *data)
+static int migration_cpu_stop(void *__safec_nullable data)
 {
-	struct migration_arg *__single arg = safec_migration_arg_from_data(data);
+	struct migration_arg *__single arg;
 	struct set_affinity_pending *__safec_nullable pending;
 	struct task_struct *p;
 	struct rq *rq = this_rq();
 	bool complete = false;
 	struct rq_flags rf;
+
+	if (unlikely(!data))
+		return 0;
+	arg = safec_migration_arg_from_data(data);
 
 	__unsafe {
 		pending = arg->pending;
@@ -6334,9 +6341,12 @@ __unsafe static inline int safec_kstrtol_raw(char *str, long *valp)
 	return kstrtol(s, 0, valp);
 }
 
-static int __init setup_resched_latency_warn_ms(char *str)
+static int __init setup_resched_latency_warn_ms(char *__safec_nullable str)
 {
 	long val;
+
+	if (!str)
+		return 0;
 
 	if ((safec_kstrtol_raw(str, &val))) {
 		pr_warn("Unable to set resched_latency_warn_ms\n");
@@ -6496,7 +6506,7 @@ static void sched_tick_remote(struct work_struct *work)
 	os = atomic_fetch_add_unless(&twork->state, -1, TICK_SCHED_REMOTE_RUNNING);
 	WARN_ON_ONCE(os == TICK_SCHED_REMOTE_OFFLINE);
 	if (os == TICK_SCHED_REMOTE_RUNNING)
-		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq), dwork, HZ);
+		queue_delayed_work(__ksc_wq_nonnull(system_dfl_wq), dwork, HZ);
 }
 
 static void sched_tick_start(int cpu)
@@ -6515,7 +6525,7 @@ static void sched_tick_start(int cpu)
 	if (os == TICK_SCHED_REMOTE_OFFLINE) {
 		twork->cpu = cpu;
 		INIT_DELAYED_WORK(&twork->work, sched_tick_remote);
-		queue_delayed_work(__safec_wq_nonnull(system_dfl_wq), &twork->work, HZ);
+		queue_delayed_work(__ksc_wq_nonnull(system_dfl_wq), &twork->work, HZ);
 	}
 }
 
@@ -9060,7 +9070,7 @@ void sched_setnuma(struct task_struct *p, int nid)
  */
 __unsafe static void sched_force_init_mm(void)
 {
-	struct mm_struct *mm = __safec_require_mm(current->active_mm);
+	struct mm_struct *mm = __ksc_require_mm(current->active_mm);
 
 	if (mm != &init_mm) {
 		mmgrab_lazy_tlb(&init_mm);
@@ -11770,7 +11780,7 @@ static void sched_mm_cid_fork(struct task_struct *t)
 
 static bool sched_mm_cid_remove_user(struct task_struct *t)
 {
-	struct mm_struct *mm = __safec_require_mm(t->mm);
+	struct mm_struct *mm = __ksc_require_mm(t->mm);
 
 	lockdep_assert_held(&mm->mm_cid.lock);
 
@@ -11785,7 +11795,7 @@ static bool sched_mm_cid_remove_user(struct task_struct *t)
 
 static bool __sched_mm_cid_exit(struct task_struct *t)
 {
-	struct mm_struct *mm = __safec_require_mm(t->mm);
+	struct mm_struct *mm = __ksc_require_mm(t->mm);
 
 	if (!sched_mm_cid_remove_user(t))
 		return false;

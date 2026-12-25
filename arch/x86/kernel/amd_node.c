@@ -243,7 +243,7 @@ static struct pci_dev *__safec_nullable get_next_root(struct pci_dev *__safec_nu
 
 static bool enable_dfs;
 
-static int __init amd_smn_enable_dfs(char *str)
+static int __init amd_smn_enable_dfs(char *__safec_nullable str)
 {
 	enable_dfs = true;
 	return 1;

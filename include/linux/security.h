@@ -2177,7 +2177,7 @@ static inline void security_audit_rule_free(void *lsmrule)
 #endif /* CONFIG_AUDIT */
 
 #ifdef __SAFE_C__
-__unsafe static inline struct dentry *_Static __safec_dentry_err_ptr(long err)
+__unsafe static inline struct dentry *_Static __ksc_dentry_err_ptr(long err)
 {
 	return (struct dentry *)ERR_PTR(err);
 }
@@ -2203,7 +2203,7 @@ static inline struct dentry *securityfs_create_dir(const char *name,
 						   struct dentry *__safec_nullable parent)
 {
 #ifdef __SAFE_C__
-	return __safec_dentry_err_ptr(-ENODEV);
+	return __ksc_dentry_err_ptr(-ENODEV);
 #else
 	return ERR_PTR(-ENODEV);
 #endif
@@ -2216,7 +2216,7 @@ static inline struct dentry *securityfs_create_file(const char *name,
 						    const struct file_operations *__safec_nullable fops)
 {
 #ifdef __SAFE_C__
-	return __safec_dentry_err_ptr(-ENODEV);
+	return __ksc_dentry_err_ptr(-ENODEV);
 #else
 	return ERR_PTR(-ENODEV);
 #endif
@@ -2228,7 +2228,7 @@ static inline struct dentry *securityfs_create_symlink(const char *name,
 					const struct inode_operations *__safec_nullable iops)
 {
 #ifdef __SAFE_C__
-	return __safec_dentry_err_ptr(-ENODEV);
+	return __ksc_dentry_err_ptr(-ENODEV);
 #else
 	return ERR_PTR(-ENODEV);
 #endif

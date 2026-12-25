@@ -415,17 +415,17 @@ struct static_key_false {
 
 extern bool ____wrong_branch_error(void);
 
-static __always_inline struct static_key *__safec_sk_from_key(struct static_key *k)
+static __always_inline struct static_key *__ksc_sk_from_key(struct static_key *k)
 {
 	return k;
 }
 
-static __always_inline struct static_key *__safec_sk_from_true(struct static_key_true *k)
+static __always_inline struct static_key *__ksc_sk_from_true(struct static_key_true *k)
 {
 	return &k->key;
 }
 
-static __always_inline struct static_key *__safec_sk_from_false(struct static_key_false *k)
+static __always_inline struct static_key *__ksc_sk_from_false(struct static_key_false *k)
 {
 	return &k->key;
 }
@@ -437,9 +437,9 @@ static __always_inline struct static_key *__safec_sk_from_false(struct static_ke
 	    !__builtin_types_compatible_p(typeof(*x), struct static_key_false))	\
 		____wrong_branch_error();					\
 	static_key_count(_Generic(*(x),						\
-		struct static_key: __safec_sk_from_key,			\
-		struct static_key_true: __safec_sk_from_true,		\
-		struct static_key_false: __safec_sk_from_false)(x)) > 0;\
+		struct static_key: __ksc_sk_from_key,			\
+		struct static_key_true: __ksc_sk_from_true,		\
+		struct static_key_false: __ksc_sk_from_false)(x)) > 0;\
 })
 
 #ifdef CONFIG_JUMP_LABEL

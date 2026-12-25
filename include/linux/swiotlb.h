@@ -147,7 +147,7 @@ struct io_tlb_pool *__safec_nullable __swiotlb_find_pool(struct device *dev, phy
  *   can be used to determine if @paddr denotes a swiotlb bounce buffer.
  */
 __unsafe static inline struct io_tlb_mem *__safec_nullable
-__safec_dev_io_tlb_mem(struct device *dev)
+__ksc_dev_io_tlb_mem(struct device *dev)
 {
 	return dev->dma_io_tlb_mem;
 }
@@ -155,7 +155,7 @@ __safec_dev_io_tlb_mem(struct device *dev)
 static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct device *dev,
 		phys_addr_t paddr)
 {
-	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
+	struct io_tlb_mem *__safec_nullable mem = __ksc_dev_io_tlb_mem(dev);
 
 	if (!mem)
 		return NULL;
@@ -184,7 +184,7 @@ static inline struct io_tlb_pool *__safec_nullable swiotlb_find_pool(struct devi
 
 static inline bool is_swiotlb_force_bounce(struct device *dev)
 {
-	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
+	struct io_tlb_mem *__safec_nullable mem = __ksc_dev_io_tlb_mem(dev);
 
 	return mem && mem->force_bounce;
 }

@@ -2958,10 +2958,12 @@ int pci_scan_slot(struct pci_bus *bus, int devfn)
 }
 EXPORT_SYMBOL(pci_scan_slot);
 
-static int pcie_find_smpss(struct pci_dev *dev, void *data)
+static int pcie_find_smpss(struct pci_dev *dev, void *__safec_nullable data)
 {
 	u8 *__single smpss;
 
+	if (!data)
+		return 0;
 	__unsafe { smpss = data; }
 
 	if (!pci_is_pcie(dev))
@@ -3061,7 +3063,7 @@ static void pcie_write_mrrs(struct pci_dev *dev)
 		pci_err(dev, "MRRS was unable to be configured with a safe value.  If problems are experienced, try running with pci=pcie_bus_safe\n");
 }
 
-static int pcie_bus_configure_set(struct pci_dev *dev, void *data)
+static int pcie_bus_configure_set(struct pci_dev *dev, void *__safec_nullable data)
 {
 	int mps, orig_mps;
 
@@ -3074,6 +3076,8 @@ static int pcie_bus_configure_set(struct pci_dev *dev, void *data)
 
 	u8 *__single smpss;
 
+	if (!data)
+		return 0;
 	__unsafe { smpss = data; }
 	mps = 128 << *smpss;
 	orig_mps = pcie_get_mps(dev);

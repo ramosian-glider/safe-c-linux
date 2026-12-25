@@ -23,7 +23,7 @@
 #include <asm/byteorder.h>
 
 #ifdef __SAFE_C__
-__unsafe static inline const char *__safec_nullable __safec_of_cstr(const void *__safec_nullable p)
+__unsafe static inline const char *__safec_nullable __ksc_of_cstr(const void *__safec_nullable p)
 {
 	return p ? __unsafe_forge_null_terminated(const char *, p) : NULL;
 }
@@ -914,7 +914,7 @@ static inline bool of_machine_device_match(const struct of_device_id *matches)
 static inline const char *__safec_nullable of_node_get_device_type(const struct device_node *__safec_nullable np)
 {
 #ifdef __SAFE_C__
-	return __safec_of_cstr(of_get_property(np, "device_type", NULL));
+	return __ksc_of_cstr(of_get_property(np, "device_type", NULL));
 #else
 	return of_get_property(np, "device_type", NULL);
 #endif

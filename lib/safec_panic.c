@@ -10,7 +10,7 @@
 #include <linux/stdarg.h>
 
 int fflush(void *__safec_nullable stream);
-int fflush(void *__safec_nullable stream)
+__unsafe int fflush(void *__safec_nullable stream)
 {
 	return 0;
 }

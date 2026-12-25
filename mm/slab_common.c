@@ -105,13 +105,13 @@ struct kmem_cache *__safec_nullable kmem_cache;
  */
 __unsafe static bool slab_nomerge = !IS_ENABLED(CONFIG_SLAB_MERGE_DEFAULT);
 
-static int __init setup_slab_nomerge(char *str)
+static int __init setup_slab_nomerge(char *__safec_nullable str)
 {
 	slab_nomerge = true;
 	return 1;
 }
 
-static int __init setup_slab_merge(char *str)
+static int __init setup_slab_merge(char *__safec_nullable str)
 {
 	slab_nomerge = false;
 	return 1;
@@ -2436,7 +2436,7 @@ schedule_page_work_fn(struct hrtimer *t)
 	struct kfree_rcu_cpu *krcp =
 		container_of(t, struct kfree_rcu_cpu, hrtimer);
 
-	queue_delayed_work(__safec_wq_nonnull(system_highpri_wq), &krcp->page_cache_work, 0);
+	queue_delayed_work(__ksc_wq_nonnull(system_highpri_wq), &krcp->page_cache_work, 0);
 	return HRTIMER_NORESTART;
 }
 

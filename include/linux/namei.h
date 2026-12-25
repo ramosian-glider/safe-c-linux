@@ -136,7 +136,7 @@ static inline void end_creating(struct dentry *child)
  *
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_dget_ok(struct dentry *child)
+__unsafe static __always_inline void __ksc_dget_ok(struct dentry *child)
 {
 	dget(child);
 }
@@ -146,7 +146,7 @@ static inline struct dentry *end_creating_keep(struct dentry *child)
 {
 	if (!IS_ERR(child))
 #ifdef __SAFE_C__
-		__safec_dget_ok(child);
+		__ksc_dget_ok(child);
 #else
 		dget(child);
 #endif
@@ -201,7 +201,7 @@ void end_renaming(struct renamedata *rd);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline bool
-__safec_dir_strip_umask(const struct inode *dir)
+__ksc_dir_strip_umask(const struct inode *dir)
 {
 	return !IS_POSIXACL(dir) && !(dir->i_sb->s_iflags & SB_I_NOUMASK);
 }
@@ -210,7 +210,7 @@ __safec_dir_strip_umask(const struct inode *dir)
 static inline umode_t __must_check mode_strip_umask(const struct inode *dir, umode_t mode)
 {
 #ifdef __SAFE_C__
-	if (__safec_dir_strip_umask(dir))
+	if (__ksc_dir_strip_umask(dir))
 		mode &= ~current_umask();
 #else
 	if (!IS_POSIXACL(dir) && !(dir->i_sb->s_iflags & SB_I_NOUMASK))
@@ -223,7 +223,7 @@ extern int __must_check nd_jump_link(const struct path *path);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_nd_terminate_link(void *name, size_t off)
+__ksc_nd_terminate_link(void *name, size_t off)
 {
 	char *__bidi_indexable p = __unsafe_forge_bidi_indexable(
 		char *, name, off + 1);
@@ -234,7 +234,7 @@ __safec_nd_terminate_link(void *name, size_t off)
 static inline void nd_terminate_link(void *name, size_t len, size_t maxlen)
 {
 #ifdef __SAFE_C__
-	__safec_nd_terminate_link(name, min(len, maxlen));
+	__ksc_nd_terminate_link(name, min(len, maxlen));
 #else
 	((char *) name)[min(len, maxlen)] = '\0';
 #endif

@@ -333,7 +333,11 @@ int bpf_prog_calc_tag(struct bpf_prog *fp)
 	 */
 	for (i = 0, was_ld_map = false; i < fp->len; i++) {
 		__unsafe {
-			dst[i] = fp->insnsi[i];
+			struct bpf_insn *insns = __unsafe_forge_bidi_indexable(
+				struct bpf_insn *, fp->insnsi,
+				(size_t)fp->len * sizeof(struct bpf_insn));
+
+			dst[i] = insns[i];
 		}
 		if (!was_ld_map &&
 		    dst[i].code == (BPF_LD | BPF_IMM | BPF_DW) &&
@@ -1889,8 +1893,8 @@ static u32 abs_s32(s32 x)
 	return x >= 0 ? (u32)x : -(u32)x;
 }
 
-static u64 (*interpreters_args[])(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5,
-				  const struct bpf_insn *insn);
+static u64 (*interpreters_args[MAX_BPF_STACK / 32])(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5,
+						    const struct bpf_insn *insn);
 
 /**
  *	___bpf_prog_run - run eBPF program on a given context
@@ -2225,7 +2229,9 @@ select_insn:
 			goto out;
 
 		prog = __unsafe_forge_single(struct bpf_prog *,
-					     READ_ONCE(array->ptrs[index]));
+					     READ_ONCE(__unsafe_forge_bidi_indexable(
+						     void *__single *, array->ptrs,
+						     (size_t)array->map.max_entries * sizeof(void *))[index]));
 		if (!prog)
 			goto out;
 
@@ -2517,8 +2523,8 @@ EVAL4(PROG_NAME_LIST, 416, 448, 480, 512)
 #undef PROG_NAME_LIST
 #define PROG_NAME_LIST(stack_size) PROG_NAME_ARGS(stack_size),
 static __maybe_unused
-u64 (*interpreters_args[])(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5,
-			   const struct bpf_insn *insn) = {
+u64 (*interpreters_args[MAX_BPF_STACK / 32])(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5,
+					     const struct bpf_insn *insn) = {
 EVAL6(PROG_NAME_LIST, 32, 64, 96, 128, 160, 192)
 EVAL6(PROG_NAME_LIST, 224, 256, 288, 320, 352, 384)
 EVAL4(PROG_NAME_LIST, 416, 448, 480, 512)

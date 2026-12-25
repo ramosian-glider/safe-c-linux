@@ -969,13 +969,13 @@ __unsafe static inline bool proc_cache_state_incoherent(void)
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static inline void __safec_stop_bug(void)
+__unsafe static inline void __ksc_stop_bug(void)
 {
 	BUG();
 }
 #pragma clang diagnostic pop
 #else
-static inline void __safec_stop_bug(void)
+static inline void __ksc_stop_bug(void)
 {
 	BUG();
 }
@@ -1013,7 +1013,7 @@ void __noreturn stop_this_cpu(void *dummy)
 #ifdef CONFIG_SMP
 	if (smp_ops.stop_this_cpu) {
 		smp_ops.stop_this_cpu();
-		__safec_stop_bug();
+		__ksc_stop_bug();
 	}
 #endif
 
@@ -1197,19 +1197,19 @@ void __init arch_post_acpi_subsys_init(void)
 }
 
 __unsafe static __always_inline const char *__null_terminated
-__safec_proc_cstr(char *str)
+__ksc_proc_cstr(char *str)
 {
 	return __unsafe_forge_null_terminated(const char *, str);
 }
 
-static int __init idle_setup(char *str)
+static int __init idle_setup(char *__safec_nullable str)
 {
 	const char *__null_terminated s;
 
 	if (!str)
 		return -EINVAL;
 
-	s = __safec_proc_cstr(str);
+	s = __ksc_proc_cstr(str);
 	if (!strcmp(s, "poll")) {
 		pr_info("using polling idle threads\n");
 		boot_option_idle_override = IDLE_POLL;

@@ -37,7 +37,7 @@ __unsafe static void fpu__init_cpu_generic(void)
 	asm volatile ("fninit");
 }
 
-__unsafe static inline void __safec_enable_kernel_fpu(void)
+__unsafe static inline void __ksc_enable_kernel_fpu(void)
 {
 	this_cpu_write(kernel_fpu_allowed, true);
 }
@@ -51,10 +51,10 @@ void fpu__init_cpu(void)
 	fpu__init_cpu_xstate();
 
 	/* Start allowing kernel-mode FPU: */
-	__safec_enable_kernel_fpu();
+	__ksc_enable_kernel_fpu();
 }
 
-__unsafe static inline void __safec_probe_fpu(u16 *fsw, u16 *fcw)
+__unsafe static inline void __ksc_probe_fpu(u16 *fsw, u16 *fcw)
 {
 	asm volatile("fninit ; fnstsw %0 ; fnstcw %1" : "+m" (*fsw), "+m" (*fcw));
 }
@@ -70,14 +70,14 @@ static bool __init fpu__probe_without_cpuid(void)
 	cr0 &= ~(X86_CR0_TS | X86_CR0_EM);
 	write_cr0(cr0);
 
-	__safec_probe_fpu(&fsw, &fcw);
+	__ksc_probe_fpu(&fsw, &fcw);
 
 	pr_info("x86/fpu: Probing for FPU: FSW=0x%04hx FCW=0x%04hx\n", fsw, fcw);
 
 	return fsw == 0 && (fcw & 0x103f) == 0x003f;
 }
 
-__unsafe static __always_inline void __safec_fpu_init_system_early_generic(void)
+__unsafe static __always_inline void __ksc_fpu_init_system_early_generic(void)
 {
 	set_thread_flag(TIF_NEED_FPU_LOAD);
 
@@ -98,7 +98,7 @@ __unsafe static __always_inline void __safec_fpu_init_system_early_generic(void)
 
 static void __init fpu__init_system_early_generic(void)
 {
-	__safec_fpu_init_system_early_generic();
+	__ksc_fpu_init_system_early_generic();
 }
 
 /*
@@ -106,7 +106,7 @@ static void __init fpu__init_system_early_generic(void)
  */
 __unsafe unsigned int mxcsr_feature_mask __ro_after_init = 0xffffffffu;
 
-__unsafe static inline u32 __init __safec_fxsave_mxcsr_mask(void)
+__unsafe static inline u32 __init __ksc_fxsave_mxcsr_mask(void)
 {
 	/* Static because GCC does not get 16-byte stack alignment right: */
 	static struct fxregs_state fxregs __initdata;
@@ -120,7 +120,7 @@ static void __init fpu__init_system_mxcsr(void)
 	unsigned int mask = 0;
 
 	if (boot_cpu_has(X86_FEATURE_FXSR)) {
-		mask = __safec_fxsave_mxcsr_mask();
+		mask = __ksc_fxsave_mxcsr_mask();
 
 		/*
 		 * If zero then use the default features mask,

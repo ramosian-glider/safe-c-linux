@@ -79,12 +79,12 @@ __unsafe static bool rcu_defer_draining;
 static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func);
 static inline bool rcu_reclaim_tiny(struct rcu_head *head);
 
-__unsafe static inline struct llist_node *__safec_rcu_to_llist(struct rcu_head *head)
+__unsafe static inline struct llist_node *__ksc_rcu_to_llist(struct rcu_head *head)
 {
 	return (struct llist_node *)head;
 }
 
-__unsafe static __always_inline void __safec_double_free_err(struct rcu_head *head)
+__unsafe static __always_inline void __ksc_double_free_err(struct rcu_head *head)
 {
 	pr_err("%s(): Double-freed CB %p->%pS()!!!  ",
 	       (const char *__null_terminated)__func__, head, head->func);
@@ -92,7 +92,7 @@ __unsafe static __always_inline void __safec_double_free_err(struct rcu_head *he
 }
 
 __unsafe static __always_inline void
-__safec_rcu_enqueue(struct rcu_head *head, rcu_callback_t func)
+__ksc_rcu_enqueue(struct rcu_head *head, rcu_callback_t func)
 {
 	head->func = func;
 	head->next = NULL;
@@ -100,12 +100,12 @@ __safec_rcu_enqueue(struct rcu_head *head, rcu_callback_t func)
 	rcu_ctrlblk.curtail = (unsigned long)&head->next;
 }
 
-__unsafe static __always_inline bool __safec_is_idle_task(void)
+__unsafe static __always_inline bool __ksc_is_idle_task(void)
 {
 	return unlikely(is_idle_task(current));
 }
 
-__unsafe static __always_inline bool __safec_rcu_defer_drain_list(void)
+__unsafe static __always_inline bool __ksc_rcu_defer_drain_list(void)
 {
 	struct llist_node *node, *next;
 	bool drained = false;
@@ -121,19 +121,19 @@ __unsafe static __always_inline bool __safec_rcu_defer_drain_list(void)
 	return drained;
 }
 
-__unsafe static __always_inline void __safec_wait_rcu_gp_hurry(void)
+__unsafe static __always_inline void __ksc_wait_rcu_gp_hurry(void)
 {
 	wait_rcu_gp(call_rcu_hurry);
 }
 
 __unsafe static __always_inline void
-__safec_rcu_clear_func_and_call(struct rcu_head *head, rcu_callback_t f)
+__ksc_rcu_clear_func_and_call(struct rcu_head *head, rcu_callback_t f)
 {
 	WRITE_ONCE(head->func, (rcu_callback_t)0L);
 	f(head);
 }
 
-__unsafe static __always_inline void __safec_rcu_process_callbacks(void)
+__unsafe static __always_inline void __ksc_rcu_process_callbacks(void)
 {
 	struct rcu_head *__safec_nullable next, *__safec_nullable list;
 	unsigned long flags;
@@ -168,7 +168,7 @@ __unsafe static __always_inline void __safec_rcu_process_callbacks(void)
 	}
 }
 
-__unsafe static __always_inline void __safec_rcu_sync_gp(void)
+__unsafe static __always_inline void __ksc_rcu_sync_gp(void)
 {
 	preempt_disable();
 	WRITE_ONCE(rcu_ctrlblk.gp_seq, rcu_ctrlblk.gp_seq + 2);
@@ -189,7 +189,7 @@ static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func)
 	if (debug_rcu_head_queue(head)) {
 		if (atomic_inc_return(&doublefrees) < 4) {
 #ifdef __SAFE_C__
-			__safec_double_free_err(head);
+			__ksc_double_free_err(head);
 #else
 			pr_err("%s(): Double-freed CB %p->%pS()!!!  ",
 			       (const char *__null_terminated)__func__, head, head->func);
@@ -201,7 +201,7 @@ static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func)
 
 #ifdef __SAFE_C__
 	local_irq_save(flags);
-	__safec_rcu_enqueue(head, func);
+	__ksc_rcu_enqueue(head, func);
 	local_irq_restore(flags);
 #else
 	head->func = func;
@@ -218,7 +218,7 @@ static void rcu_do_enqueue(struct rcu_head *head, rcu_callback_t func)
 static void rcu_resched_if_idle(void)
 {
 #ifdef __SAFE_C__
-	if (__safec_is_idle_task())
+	if (__ksc_is_idle_task())
 		resched_cpu(0);
 #else
 	if (unlikely(is_idle_task(current)))
@@ -240,7 +240,7 @@ static void __rcu_defer_drain(void)
 	/* Re-issued newest-first; nothing depends on call_rcu() ordering. */
 	local_irq_save(flags);
 #ifdef __SAFE_C__
-	drained = __safec_rcu_defer_drain_list();
+	drained = __ksc_rcu_defer_drain_list();
 #else
 	llist_for_each_safe(node, next, llist_del_all(&rcu_defer_list)) {
 		struct rcu_head *head = (struct rcu_head *)node;
@@ -275,7 +275,7 @@ static void call_rcu_defer(struct rcu_head *head, rcu_callback_t func)
 	}
 	head->func = func;
 #ifdef __SAFE_C__
-	if (llist_add(__safec_rcu_to_llist(head), &rcu_defer_list))
+	if (llist_add(__ksc_rcu_to_llist(head), &rcu_defer_list))
 #else
 	if (llist_add((struct llist_node *)head, &rcu_defer_list))
 #endif
@@ -287,7 +287,7 @@ void rcu_barrier(void)
 	/* Register any deferred callbacks so the wait below covers them. */
 	__rcu_defer_drain();
 #ifdef __SAFE_C__
-	__safec_wait_rcu_gp_hurry();
+	__ksc_wait_rcu_gp_hurry();
 #else
 	wait_rcu_gp(call_rcu_hurry);
 #endif
@@ -336,7 +336,7 @@ static inline bool rcu_reclaim_tiny(struct rcu_head *head)
 	f = head->func;
 	debug_rcu_head_callback(head);
 #ifdef __SAFE_C__
-	__safec_rcu_clear_func_and_call(head, f);
+	__ksc_rcu_clear_func_and_call(head, f);
 #else
 	WRITE_ONCE(head->func, (rcu_callback_t)0L);
 	f(head);
@@ -349,7 +349,7 @@ static inline bool rcu_reclaim_tiny(struct rcu_head *head)
 static __latent_entropy void rcu_process_callbacks(void)
 {
 #ifdef __SAFE_C__
-	__safec_rcu_process_callbacks();
+	__ksc_rcu_process_callbacks();
 #else
 	struct rcu_head *__safec_nullable next, *__safec_nullable list;
 	unsigned long flags;
@@ -399,7 +399,7 @@ void synchronize_rcu(void)
 			 lock_is_held(&rcu_sched_lock_map),
 			 "Illegal synchronize_rcu() in RCU read-side critical section");
 #ifdef __SAFE_C__
-	__safec_rcu_sync_gp();
+	__ksc_rcu_sync_gp();
 #else
 	preempt_disable();
 	WRITE_ONCE(rcu_ctrlblk.gp_seq, rcu_ctrlblk.gp_seq + 2);

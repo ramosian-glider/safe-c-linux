@@ -107,7 +107,7 @@ static inline int l3mdev_master_ifindex_by_index(struct net *net, int ifindex)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct net_device *
-__safec_l3mdev_unconst_dev(const struct net_device *dev)
+__ksc_l3mdev_unconst_dev(const struct net_device *dev)
 {
 	return __unsafe_forge_single(struct net_device *, (unsigned long)dev);
 }
@@ -120,7 +120,7 @@ struct net_device *__safec_nullable l3mdev_master_dev_rcu(const struct net_devic
 		return 0;
 #ifdef __SAFE_C__
 	{
-		struct net_device *dev = __safec_l3mdev_unconst_dev(_dev);
+		struct net_device *dev = __ksc_l3mdev_unconst_dev(_dev);
 		struct net_device *__safec_nullable master;
 
 		if (netif_is_l3_master(dev))

@@ -84,7 +84,7 @@ static void __init pat_disable(const char *msg_reason)
 	memory_caching_control &= ~CACHE_PAT;
 }
 
-static int __init nopat(char *str)
+static int __init nopat(char *__safec_nullable str)
 {
 	pat_disable("PAT support disabled via boot option.");
 	return 0;
@@ -102,7 +102,7 @@ EXPORT_SYMBOL_GPL(pat_enabled);
 
 __unsafe int pat_debug_enable;
 
-static int __init pat_debug_setup(char *str)
+static int __init pat_debug_setup(char *__safec_nullable str)
 {
 	__unsafe { pat_debug_enable = 1; }
 	return 1;
@@ -455,19 +455,19 @@ static int pat_pagerange_is_ram(resource_size_t start, resource_size_t end)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline enum page_cache_mode
-__safec_get_pfn_memtype(unsigned long pfn)
+__ksc_get_pfn_memtype(unsigned long pfn)
 {
 	return get_page_memtype(pfn_to_page(pfn));
 }
 
 __unsafe static __always_inline void
-__safec_set_pfn_memtype(unsigned long pfn, enum page_cache_mode type)
+__ksc_set_pfn_memtype(unsigned long pfn, enum page_cache_mode type)
 {
 	set_page_memtype(pfn_to_page(pfn), type);
 }
 
 __unsafe static __always_inline int
-__safec_memtype_reserve_insert(u64 start, u64 end,
+__ksc_memtype_reserve_insert(u64 start, u64 end,
 			       enum page_cache_mode actual_type,
 			       enum page_cache_mode req_type,
 			       enum page_cache_mode *__safec_nullable new_type)
@@ -506,7 +506,7 @@ __safec_memtype_reserve_insert(u64 start, u64 end,
 }
 
 __unsafe static __always_inline bool
-__safec_memtype_erase_and_free(u64 start, u64 end)
+__ksc_memtype_erase_and_free(u64 start, u64 end)
 {
 	struct memtype *entry_old;
 
@@ -522,27 +522,27 @@ __safec_memtype_erase_and_free(u64 start, u64 end)
 }
 
 __unsafe static __always_inline pid_t
-__safec_get_current_comm_pid(char *__safec_sized_by(len) comm, size_t len)
+__ksc_get_current_comm_pid(char *__safec_sized_by(len) comm, size_t len)
 {
 	memcpy(comm, current->comm, len);
 	comm[len - 1] = '\0';
 	return current->pid;
 }
 
-__unsafe static __always_inline unsigned long __safec_high_memory_addr(void)
+__unsafe static __always_inline unsigned long __ksc_high_memory_addr(void)
 {
 	return (unsigned long)high_memory;
 }
 
 __unsafe static __always_inline int
-__safec_ioremap_change_attr_phys(u64 base, unsigned long id_sz,
+__ksc_ioremap_change_attr_phys(u64 base, unsigned long id_sz,
 				 enum page_cache_mode pcm)
 {
 	return ioremap_change_attr((unsigned long)__va(base), id_sz, pcm);
 }
 
 __unsafe static __always_inline enum page_cache_mode
-__safec_lookup_nonram_memtype(u64 paddr)
+__ksc_lookup_nonram_memtype(u64 paddr)
 {
 	struct memtype *entry;
 	enum page_cache_mode rettype;
@@ -559,7 +559,7 @@ __safec_lookup_nonram_memtype(u64 paddr)
 }
 
 __unsafe static __always_inline const char *__null_terminated _Static
-__safec_cattr_name(enum page_cache_mode pcm)
+__ksc_cattr_name(enum page_cache_mode pcm)
 {
 	return cattr_name(pcm);
 }
@@ -590,7 +590,7 @@ static int reserve_ram_pages_type(u64 start, u64 end,
 		enum page_cache_mode type;
 
 #ifdef __SAFE_C__
-		type = __safec_get_pfn_memtype(pfn);
+		type = __ksc_get_pfn_memtype(pfn);
 #else
 		page = pfn_to_page(pfn);
 		type = get_page_memtype(page);
@@ -610,7 +610,7 @@ static int reserve_ram_pages_type(u64 start, u64 end,
 
 	for (pfn = (start >> PAGE_SHIFT); pfn < (end >> PAGE_SHIFT); ++pfn) {
 #ifdef __SAFE_C__
-		__safec_set_pfn_memtype(pfn, req_type);
+		__ksc_set_pfn_memtype(pfn, req_type);
 #else
 		page = pfn_to_page(pfn);
 		set_page_memtype(page, req_type);
@@ -628,7 +628,7 @@ static int free_ram_pages_type(u64 start, u64 end)
 
 	for (pfn = (start >> PAGE_SHIFT); pfn < (end >> PAGE_SHIFT); ++pfn) {
 #ifdef __SAFE_C__
-		__safec_set_pfn_memtype(pfn, _PAGE_CACHE_MODE_WB);
+		__ksc_set_pfn_memtype(pfn, _PAGE_CACHE_MODE_WB);
 #else
 		page = pfn_to_page(pfn);
 		set_page_memtype(page, _PAGE_CACHE_MODE_WB);
@@ -726,7 +726,7 @@ int memtype_reserve(u64 start, u64 end, enum page_cache_mode req_type,
 	}
 
 #ifdef __SAFE_C__
-	return __safec_memtype_reserve_insert(start, end, actual_type, req_type,
+	return __ksc_memtype_reserve_insert(start, end, actual_type, req_type,
 					      new_type);
 #else
 	entry_new = kzalloc_obj(struct memtype);
@@ -786,9 +786,9 @@ int memtype_free(u64 start, u64 end)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	if (!__safec_memtype_erase_and_free(start, end)) {
+	if (!__ksc_memtype_erase_and_free(start, end)) {
 		char comm[TASK_COMM_LEN];
-		pid_t pid = __safec_get_current_comm_pid(comm, sizeof(comm));
+		pid_t pid = __ksc_get_current_comm_pid(comm, sizeof(comm));
 
 		pr_info("x86/PAT: %s:%d freeing invalid memtype [mem %#010Lx-%#010Lx]\n",
 			comm, pid, start, end - 1);
@@ -841,7 +841,7 @@ static enum page_cache_mode lookup_memtype(u64 paddr)
 
 	if (pat_pagerange_is_ram(paddr, paddr + PAGE_SIZE)) {
 #ifdef __SAFE_C__
-		return __safec_get_pfn_memtype(paddr >> PAGE_SHIFT);
+		return __ksc_get_pfn_memtype(paddr >> PAGE_SHIFT);
 #else
 		struct page *page;
 
@@ -851,7 +851,7 @@ static enum page_cache_mode lookup_memtype(u64 paddr)
 	}
 
 #ifdef __SAFE_C__
-	return __safec_lookup_nonram_memtype(paddr);
+	return __ksc_lookup_nonram_memtype(paddr);
 #else
 	__unsafe { spin_lock(&memtype_lock); }
 
@@ -995,7 +995,7 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 {
 	unsigned long id_sz;
 #ifdef __SAFE_C__
-	unsigned long hi_addr = __safec_high_memory_addr();
+	unsigned long hi_addr = __ksc_high_memory_addr();
 	unsigned long hi_pa = __pa(hi_addr - 1);
 
 	if (base > hi_pa)
@@ -1010,13 +1010,13 @@ int memtype_kernel_map_sync(u64 base, unsigned long size,
 
 	id_sz = (hi_pa <= base + size) ? __pa(hi_addr) - base : size;
 
-	if (__safec_ioremap_change_attr_phys(base, id_sz, pcm) < 0) {
+	if (__ksc_ioremap_change_attr_phys(base, id_sz, pcm) < 0) {
 		char comm[TASK_COMM_LEN];
-		pid_t pid = __safec_get_current_comm_pid(comm, sizeof(comm));
+		pid_t pid = __ksc_get_current_comm_pid(comm, sizeof(comm));
 
 		pr_info("x86/PAT: %s:%d ioremap_change_attr failed %s for [mem %#010Lx-%#010Lx]\n",
 			comm, pid,
-			__safec_cattr_name(pcm),
+			__ksc_cattr_name(pcm),
 			base, (unsigned long long)(base + size-1));
 		return -EINVAL;
 	}
@@ -1080,14 +1080,14 @@ static int reserve_pfn_range(u64 paddr, unsigned long size, pgprot_t *vma_prot)
 		if (want_pcm != pcm) {
 			char comm[TASK_COMM_LEN];
 #ifdef __SAFE_C__
-			pid_t pid = __safec_get_current_comm_pid(comm, sizeof(comm));
+			pid_t pid = __ksc_get_current_comm_pid(comm, sizeof(comm));
 
 			pr_warn("x86/PAT: %s:%d map pfn RAM range req %s for [mem %#010Lx-%#010Lx], got %s\n",
 				comm, pid,
-				__safec_cattr_name(want_pcm),
+				__ksc_cattr_name(want_pcm),
 				(unsigned long long)paddr,
 				(unsigned long long)(paddr + size - 1),
-				__safec_cattr_name(pcm));
+				__ksc_cattr_name(pcm));
 #else
 			memcpy(comm, current->comm, sizeof(comm));
 			comm[sizeof(comm) - 1] = '\0';
@@ -1114,14 +1114,14 @@ static int reserve_pfn_range(u64 paddr, unsigned long size, pgprot_t *vma_prot)
 			memtype_free(paddr, paddr + size);
 #ifdef __SAFE_C__
 			{
-				pid_t pid = __safec_get_current_comm_pid(comm, sizeof(comm));
+				pid_t pid = __ksc_get_current_comm_pid(comm, sizeof(comm));
 
 				pr_err("x86/PAT: %s:%d map pfn expected mapping type %s for [mem %#010Lx-%#010Lx], got %s\n",
 				       comm, pid,
-				       __safec_cattr_name(want_pcm),
+				       __ksc_cattr_name(want_pcm),
 				       (unsigned long long)paddr,
 				       (unsigned long long)(paddr + size - 1),
-				       __safec_cattr_name(pcm));
+				       __ksc_cattr_name(pcm));
 			}
 #else
 			memcpy(comm, current->comm, sizeof(comm));

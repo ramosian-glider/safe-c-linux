@@ -1836,7 +1836,7 @@ static struct task_struct *__safec_nullable pick_task_rt(struct rq *rq, struct r
 	return p;
 }
 
-static void put_prev_task_rt(struct rq *rq, struct task_struct *p, struct task_struct *next)
+static void put_prev_task_rt(struct rq *rq, struct task_struct *p, struct task_struct *__safec_nullable next)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 	struct rt_rq *rt_rq = &rq->rt;

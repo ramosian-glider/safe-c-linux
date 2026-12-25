@@ -28,34 +28,34 @@ struct timer_list_iter {
  * to the console (on SysRq-Q):
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline struct timer_list_iter *__safec_v_to_iter(void *v)
+__unsafe static __always_inline struct timer_list_iter *__ksc_v_to_iter(void *v)
 {
 	return v;
 }
-__unsafe static __always_inline void *__safec_iter_to_v(struct timer_list_iter *iter)
+__unsafe static __always_inline void *__ksc_iter_to_v(struct timer_list_iter *iter)
 {
 	return __unsafe_forge_single(void *, iter);
 }
 __unsafe static __always_inline struct timer_list_iter *
-__safec_file_iter(struct seq_file *file)
+__ksc_file_iter(struct seq_file *file)
 {
 	return file->private;
 }
 
 __unsafe static __always_inline struct hrtimer *
-__safec_hrtimer_of(struct timerqueue_linked_node *curr)
+__ksc_hrtimer_of(struct timerqueue_linked_node *curr)
 {
 	return container_of(curr, struct hrtimer, node);
 }
 
 static __always_inline unsigned long
-__safec_ptr_addr(const struct hrtimer *p)
+__ksc_ptr_addr(const struct hrtimer *p)
 {
 	return (unsigned long)p;
 }
 
 static __always_inline void
-__safec_lock_clock_base(struct hrtimer_clock_base *base, unsigned long *flags)
+__ksc_lock_clock_base(struct hrtimer_clock_base *base, unsigned long *flags)
 {
 	__unsafe {
 		raw_spin_lock_irqsave(&base->cpu_base->lock, *flags);
@@ -63,15 +63,15 @@ __safec_lock_clock_base(struct hrtimer_clock_base *base, unsigned long *flags)
 }
 
 static __always_inline void
-__safec_unlock_clock_base(struct hrtimer_clock_base *base, unsigned long flags)
+__ksc_unlock_clock_base(struct hrtimer_clock_base *base, unsigned long flags)
 {
 	__unsafe {
 		raw_spin_unlock_irqrestore(&base->cpu_base->lock, flags);
 	}
 }
 #else
-#define __safec_v_to_iter(v) ((struct timer_list_iter *)(v))
-#define __safec_iter_to_v(iter) ((void *)(iter))
+#define __ksc_v_to_iter(v) ((struct timer_list_iter *)(v))
+#define __ksc_iter_to_v(iter) ((void *)(iter))
 #endif
 
 __printf(2, 3)
@@ -94,7 +94,7 @@ static void SEQ_printf(struct seq_file *__safec_nullable m, const char *fmt, ...
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_print_timer(struct seq_file *__safec_nullable m, unsigned long taddr,
+__ksc_print_timer(struct seq_file *__safec_nullable m, unsigned long taddr,
 		    struct hrtimer *timer, int idx, ktime_t now)
 {
 	SEQ_printf(m, " #%d: <%p>, %ps", idx, (void *)taddr,
@@ -142,7 +142,7 @@ next_one:
 	touch_nmi_watchdog();
 
 #ifdef __SAFE_C__
-	__safec_lock_clock_base(base, &flags);
+	__ksc_lock_clock_base(base, &flags);
 #else
 	raw_spin_lock_irqsave(&base->cpu_base->lock, flags);
 #endif
@@ -159,12 +159,12 @@ next_one:
 
 	if (curr) {
 #ifdef __SAFE_C__
-		timer = __safec_hrtimer_of(curr);
-		taddr = __safec_ptr_addr(timer);
+		timer = __ksc_hrtimer_of(curr);
+		taddr = __ksc_ptr_addr(timer);
 		__unsafe { tmp = *timer; }
-		__safec_unlock_clock_base(base, flags);
+		__ksc_unlock_clock_base(base, flags);
 
-		__safec_print_timer(m, taddr, &tmp, i, now);
+		__ksc_print_timer(m, taddr, &tmp, i, now);
 #else
 		timer = container_of(curr, struct hrtimer, node);
 		tmp = *timer;
@@ -176,7 +176,7 @@ next_one:
 		goto next_one;
 	}
 #ifdef __SAFE_C__
-	__safec_unlock_clock_base(base, flags);
+	__ksc_unlock_clock_base(base, flags);
 #else
 	raw_spin_unlock_irqrestore(&base->cpu_base->lock, flags);
 #endif
@@ -184,7 +184,7 @@ next_one:
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_print_base_ptr(struct seq_file *__safec_nullable m,
+__ksc_print_base_ptr(struct seq_file *__safec_nullable m,
 		       struct hrtimer_clock_base *base)
 {
 	SEQ_printf(m, "  .base:       %p\n", base);
@@ -195,7 +195,7 @@ static void
 print_base(struct seq_file *__safec_nullable m, struct hrtimer_clock_base *base, ktime_t now)
 {
 #ifdef __SAFE_C__
-	__safec_print_base_ptr(m, base);
+	__ksc_print_base_ptr(m, base);
 #else
 	SEQ_printf(m, "  .base:       %p\n", base);
 #endif
@@ -212,7 +212,7 @@ print_base(struct seq_file *__safec_nullable m, struct hrtimer_clock_base *base,
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_print_cpu(struct seq_file *__safec_nullable m, int cpu, ktime_t now)
+__ksc_print_cpu(struct seq_file *__safec_nullable m, int cpu, ktime_t now)
 {
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 	int i;
@@ -279,7 +279,7 @@ __safec_print_cpu(struct seq_file *__safec_nullable m, int cpu, ktime_t now)
 static void print_cpu(struct seq_file *__safec_nullable m, int cpu, ktime_t now)
 {
 #ifdef __SAFE_C__
-	__safec_print_cpu(m, cpu, now);
+	__ksc_print_cpu(m, cpu, now);
 #else
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 	int i;
@@ -346,7 +346,7 @@ static void print_cpu(struct seq_file *__safec_nullable m, int cpu, ktime_t now)
 #ifdef CONFIG_GENERIC_CLOCKEVENTS
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_print_tickdevice(struct seq_file *__safec_nullable m,
+__ksc_print_tickdevice(struct seq_file *__safec_nullable m,
 			 struct tick_device *td, int cpu)
 {
 	struct clock_event_device *__safec_nullable dev = td->evtdev;
@@ -415,7 +415,7 @@ static void
 print_tickdevice(struct seq_file *__safec_nullable m, struct tick_device *td, int cpu)
 {
 #ifdef __SAFE_C__
-	__safec_print_tickdevice(m, td, cpu);
+	__ksc_print_tickdevice(m, td, cpu);
 #else
 	struct clock_event_device *__safec_nullable dev = td->evtdev;
 
@@ -481,7 +481,7 @@ print_tickdevice(struct seq_file *__safec_nullable m, struct tick_device *td, in
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_print_broadcast_tickdevice(struct seq_file *__safec_nullable m)
+__ksc_print_broadcast_tickdevice(struct seq_file *__safec_nullable m)
 {
 	print_tickdevice(m, tick_get_broadcast_device(), -1);
 	SEQ_printf(m, "tick_broadcast_mask: %*pb\n",
@@ -494,7 +494,7 @@ __safec_print_broadcast_tickdevice(struct seq_file *__safec_nullable m)
 }
 
 __unsafe static __always_inline void
-__safec_print_cpu_tickdevice(struct seq_file *__safec_nullable m, int cpu)
+__ksc_print_cpu_tickdevice(struct seq_file *__safec_nullable m, int cpu)
 {
 	print_tickdevice(m, tick_get_device(cpu), cpu);
 }
@@ -504,7 +504,7 @@ static void timer_list_show_tickdevices_header(struct seq_file *__safec_nullable
 {
 #ifdef CONFIG_GENERIC_CLOCKEVENTS_BROADCAST
 #ifdef __SAFE_C__
-	__safec_print_broadcast_tickdevice(m);
+	__ksc_print_broadcast_tickdevice(m);
 #else
 	print_tickdevice(m, tick_get_broadcast_device(), -1);
 	SEQ_printf(m, "tick_broadcast_mask: %*pb\n",
@@ -541,7 +541,7 @@ void sysrq_timer_list_show(void)
 	timer_list_show_tickdevices_header(NULL);
 	for_each_online_cpu(cpu)
 #ifdef __SAFE_C__
-		__safec_print_cpu_tickdevice(NULL, cpu);
+		__ksc_print_cpu_tickdevice(NULL, cpu);
 #else
 		print_tickdevice(NULL, tick_get_device(cpu), cpu);
 #endif
@@ -553,7 +553,7 @@ void sysrq_timer_list_show(void)
 static int timer_list_show(struct seq_file *m, void *v)
 {
 #ifdef __SAFE_C__
-	struct timer_list_iter *__single iter = __safec_v_to_iter(v);
+	struct timer_list_iter *__single iter = __ksc_v_to_iter(v);
 #else
 	struct timer_list_iter *iter = v;
 #endif
@@ -567,7 +567,7 @@ static int timer_list_show(struct seq_file *m, void *v)
 		timer_list_show_tickdevices_header(m);
 	else
 #ifdef __SAFE_C__
-		__safec_print_cpu_tickdevice(m, iter->cpu);
+		__ksc_print_cpu_tickdevice(m, iter->cpu);
 #else
 		print_tickdevice(m, tick_get_device(iter->cpu), iter->cpu);
 #endif
@@ -591,13 +591,13 @@ static void *__safec_nullable move_iter(struct timer_list_iter *iter, loff_t off
 #endif
 		}
 	}
-	return __safec_iter_to_v(iter);
+	return __ksc_iter_to_v(iter);
 }
 
 static void *__safec_nullable timer_list_start(struct seq_file *file, loff_t *offset)
 {
 #ifdef __SAFE_C__
-	struct timer_list_iter *__single iter = __safec_file_iter(file);
+	struct timer_list_iter *__single iter = __ksc_file_iter(file);
 #else
 	struct timer_list_iter *iter = file->private;
 #endif
@@ -612,7 +612,7 @@ static void *__safec_nullable timer_list_start(struct seq_file *file, loff_t *of
 static void *__safec_nullable timer_list_next(struct seq_file *file, void *v, loff_t *offset)
 {
 #ifdef __SAFE_C__
-	struct timer_list_iter *__single iter = __safec_file_iter(file);
+	struct timer_list_iter *__single iter = __ksc_file_iter(file);
 #else
 	struct timer_list_iter *iter = file->private;
 #endif

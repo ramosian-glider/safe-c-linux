@@ -336,7 +336,7 @@ again:
 __unsafe bool earlycon_acpi_spcr_enable __initdata;
 
 /* early_param wrapper for setup_earlycon() */
-static int __init param_setup_earlycon(char *buf)
+static int __init param_setup_earlycon(char *__safec_nullable buf)
 {
 	int err;
 
@@ -363,7 +363,7 @@ early_param("earlycon", param_setup_earlycon);
  * `bootconsole` using `earlycon=uartXXXX` (handled above), or via
  * the `console=uartXXX` alias. See the comment in `8250_early.c`.
  */
-static int __init param_setup_earlycon_console_alias(char *buf)
+static int __init param_setup_earlycon_console_alias(char *__safec_nullable buf)
 {
 	/*
 	 * A plain `console` parameter must not enable the SPCR `bootconsole`

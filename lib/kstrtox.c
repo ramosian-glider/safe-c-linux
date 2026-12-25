@@ -543,14 +543,14 @@ EXPORT_SYMBOL(kstrtodec64);
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long
-__safec_kstrto_copy_user(char *__bidi_indexable to, const char __user *s,
+__ksc_kstrto_copy_user(char *__bidi_indexable to, const char __user *s,
 			 unsigned long n)
 {
 	return copy_from_user(to, __unsafe_forge_single(const void __user *, s), n);
 }
 
 __unsafe static __always_inline int
-__safec_kstrtobool(const char *__bidi_indexable buf, bool *res)
+__ksc_kstrtobool(const char *__bidi_indexable buf, bool *res)
 {
 	return kstrtobool(__unsafe_forge_null_terminated(const char *, buf), res);
 }
@@ -563,10 +563,10 @@ int kstrtobool_from_user(const char __user *s, size_t count, bool *res)
 
 	count = min(count, sizeof(buf) - 1);
 #ifdef __SAFE_C__
-	if (__safec_kstrto_copy_user(buf, s, count))
+	if (__ksc_kstrto_copy_user(buf, s, count))
 		return -EFAULT;
 	buf[count] = '\0';
-	return __safec_kstrtobool(buf, res);
+	return __ksc_kstrtobool(buf, res);
 #else
 	if (copy_from_user(buf, s, count))
 		return -EFAULT;
@@ -577,7 +577,7 @@ int kstrtobool_from_user(const char __user *s, size_t count, bool *res)
 EXPORT_SYMBOL(kstrtobool_from_user);
 
 #ifdef __SAFE_C__
-#define __kstrto_copy_user(buf, s, count)	__safec_kstrto_copy_user((buf), (s), (count))
+#define __kstrto_copy_user(buf, s, count)	__ksc_kstrto_copy_user((buf), (s), (count))
 #else
 #define __kstrto_copy_user(buf, s, count) copy_from_user((buf), (s), (count))
 #endif

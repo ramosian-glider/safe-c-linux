@@ -594,7 +594,7 @@ EXPORT_SYMBOL_GPL(devres_destroy);
  * 0 if devres is found and freed, -ENOENT if not found.
  */
 __unsafe static __always_inline int
-__safec_devres_release_impl(struct device *dev, dr_release_t release,
+__ksc_devres_release_impl(struct device *dev, dr_release_t release,
 			    dr_match_t match, void *match_data)
 {
 	void *__single __safec_nullable res;
@@ -611,7 +611,7 @@ __safec_devres_release_impl(struct device *dev, dr_release_t release,
 int devres_release(struct device *dev, dr_release_t release,
 		   dr_match_t match, void *match_data)
 {
-	return __safec_devres_release_impl(dev, release, match, match_data);
+	return __ksc_devres_release_impl(dev, release, match, match_data);
 }
 EXPORT_SYMBOL_GPL(devres_release);
 

@@ -363,9 +363,12 @@ static int __init housekeeping_setup(char *str, unsigned long flags)
 	return __housekeeping_setup_body(str, flags);
 }
 
-static int __init housekeeping_nohz_full_setup(char *str)
+static int __init housekeeping_nohz_full_setup(char *__safec_nullable str)
 {
 	unsigned long flags;
+
+	if (!str)
+		return 0;
 
 	flags = HK_FLAG_KERNEL_NOISE;
 
@@ -428,8 +431,10 @@ __unsafe static __always_inline int __housekeeping_isolcpus_setup_body(char *str
 	return __housekeeping_setup_body(__unsafe_forge_single(char *, s), flags);
 }
 
-static int __init housekeeping_isolcpus_setup(char *str)
+static int __init housekeeping_isolcpus_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return __housekeeping_isolcpus_setup_body(str);
 }
 __setup("isolcpus=", housekeeping_isolcpus_setup);

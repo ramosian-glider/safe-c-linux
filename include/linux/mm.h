@@ -143,7 +143,7 @@ __unsafe extern int mmap_rnd_compat_bits __read_mostly;
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline unsigned long *__bidi_indexable
-__safec_mm_zero_struct_page_ptr(struct page *page)
+__ksc_mm_zero_struct_page_ptr(struct page *page)
 {
 	return __unsafe_forge_bidi_indexable(unsigned long *, page,
 					     sizeof(struct page));
@@ -154,7 +154,7 @@ __safec_mm_zero_struct_page_ptr(struct page *page)
 static inline void __mm_zero_struct_page(struct page *page)
 {
 #ifdef __SAFE_C__
-	unsigned long *__bidi_indexable _pp = __safec_mm_zero_struct_page_ptr(page);
+	unsigned long *__bidi_indexable _pp = __ksc_mm_zero_struct_page_ptr(page);
 
 	BUILD_BUG_ON(sizeof(struct page) & 7);
 	BUILD_BUG_ON(sizeof(struct page) < 56);
@@ -1383,7 +1383,7 @@ static inline bool vma_is_anonymous(const struct vm_area_struct *vma)
  */
 static inline bool vma_is_initial_heap(const struct vm_area_struct *vma)
 {
-	const struct mm_struct *mm = __safec_vma_mm(vma);
+	const struct mm_struct *mm = __ksc_vma_mm(vma);
 
 	return vma->vm_start < mm->brk &&
 		vma->vm_end > mm->start_brk;
@@ -1395,7 +1395,7 @@ static inline bool vma_is_initial_heap(const struct vm_area_struct *vma)
  */
 static inline bool vma_is_initial_stack(const struct vm_area_struct *vma)
 {
-	const struct mm_struct *mm = __safec_vma_mm(vma);
+	const struct mm_struct *mm = __ksc_vma_mm(vma);
 
 	/*
 	 * We make no effort to guess what a given thread considers to be
@@ -1722,7 +1722,7 @@ static inline void vma_iter_free(struct vma_iterator *vmi)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_vma_mas_store(struct ma_state *mas,
+__unsafe static __always_inline void __ksc_vma_mas_store(struct ma_state *mas,
 							   struct vm_area_struct *vma)
 {
 	mas_store(mas, vma);
@@ -1735,7 +1735,7 @@ static inline int vma_iter_bulk_store(struct vma_iterator *vmi,
 	vmi->mas.index = vma->vm_start;
 	vmi->mas.last = vma->vm_end - 1;
 #ifdef __SAFE_C__
-	__safec_vma_mas_store(&vmi->mas, vma);
+	__ksc_vma_mas_store(&vmi->mas, vma);
 #else
 	mas_store(&vmi->mas, vma);
 #endif
@@ -1823,7 +1823,7 @@ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline const struct folio *
-__safec_mm_raw_page_to_folio(const struct page *page)
+__ksc_mm_raw_page_to_folio(const struct page *page)
 {
 	return (const struct folio *)page;
 }
@@ -1832,7 +1832,7 @@ __safec_mm_raw_page_to_folio(const struct page *page)
 static inline unsigned int compound_order(const struct page *page)
 {
 #ifdef __SAFE_C__
-	const struct folio *folio = __safec_mm_raw_page_to_folio(page);
+	const struct folio *folio = __ksc_mm_raw_page_to_folio(page);
 	unsigned int __ret = 0;
 
 	__unsafe {
@@ -2050,7 +2050,7 @@ static inline bool folio_mapped(const struct folio *folio)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct page *
-__safec_mm_virt_to_page(const void *x)
+__ksc_mm_virt_to_page(const void *x)
 {
 	return virt_to_page(x);
 }
@@ -2059,7 +2059,7 @@ __safec_mm_virt_to_page(const void *x)
 static inline struct page *virt_to_head_page(const void *x)
 {
 #ifdef __SAFE_C__
-	struct page *page = __safec_mm_virt_to_page(x);
+	struct page *page = __ksc_mm_virt_to_page(x);
 #else
 	struct page *page = virt_to_page(x);
 #endif
@@ -2070,7 +2070,7 @@ static inline struct page *virt_to_head_page(const void *x)
 static inline struct folio *virt_to_folio(const void *x)
 {
 #ifdef __SAFE_C__
-	struct page *page = __safec_mm_virt_to_page(x);
+	struct page *page = __ksc_mm_virt_to_page(x);
 
 	return page_folio(page);
 #else
@@ -2961,7 +2961,7 @@ static inline bool folio_maybe_dma_pinned(struct folio *folio)
 static inline bool folio_needs_cow_for_dma(struct vm_area_struct *vma,
 					  struct folio *folio)
 {
-	struct mm_struct *mm = __safec_vma_mm(vma);
+	struct mm_struct *mm = __ksc_vma_mm(vma);
 
 	VM_BUG_ON(!(raw_read_seqcount(&mm->write_protect_seq) & 1));
 
@@ -3000,18 +3000,18 @@ static inline bool is_zero_folio(const struct folio *folio)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_mm_folio_is_device_coherent(const struct folio *folio)
+__unsafe static __always_inline bool __ksc_mm_folio_is_device_coherent(const struct folio *folio)
 {
 	return folio_is_device_coherent(folio);
 }
 
-__unsafe static __always_inline bool __safec_mm_folio_is_fsdax(const struct folio *folio)
+__unsafe static __always_inline bool __ksc_mm_folio_is_fsdax(const struct folio *folio)
 {
 	return folio_is_fsdax(folio);
 }
 #else
-#define __safec_mm_folio_is_device_coherent(f)	folio_is_device_coherent(f)
-#define __safec_mm_folio_is_fsdax(f)		folio_is_fsdax(f)
+#define __ksc_mm_folio_is_device_coherent(f)	folio_is_device_coherent(f)
+#define __ksc_mm_folio_is_fsdax(f)		folio_is_fsdax(f)
 #endif
 
 /* MIGRATE_CMA and ZONE_MOVABLE do not allow pin folios */
@@ -3029,14 +3029,14 @@ static inline bool folio_is_longterm_pinnable(struct folio *folio)
 		return true;
 
 	/* Coherent device memory must always allow eviction. */
-	if (__safec_mm_folio_is_device_coherent(folio))
+	if (__ksc_mm_folio_is_device_coherent(folio))
 		return false;
 
 	/*
 	 * Filesystems can only tolerate transient delays to truncate and
 	 * hole-punch operations
 	 */
-	if (__safec_mm_folio_is_fsdax(folio))
+	if (__ksc_mm_folio_is_fsdax(folio))
 		return false;
 
 	/* Otherwise, non-movable zone folios can be pinned. */
@@ -3091,7 +3091,7 @@ static inline unsigned long folio_nr_pages(const struct folio *folio)
 static inline unsigned long compound_nr(const struct page *page)
 {
 #ifdef __SAFE_C__
-	const struct folio *folio = __safec_mm_raw_page_to_folio(page);
+	const struct folio *folio = __ksc_mm_raw_page_to_folio(page);
 	unsigned long __ret = 1;
 
 	__unsafe {
@@ -3260,7 +3260,7 @@ static inline bool folio_maybe_mapped_shared(struct folio *folio)
  * Returns: the expected folio refcount.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_folio_has_mapping(const struct folio *folio)
+__unsafe static __always_inline bool __ksc_folio_has_mapping(const struct folio *folio)
 {
 	return !!data_race(folio->mapping);
 }
@@ -3290,7 +3290,7 @@ static inline int folio_expected_ref_count(const struct folio *folio)
 		 * Use data_race() since folio might not be locked.
 		 */
 #ifdef __SAFE_C__
-		ref_count += __safec_folio_has_mapping(folio) << order;
+		ref_count += __ksc_folio_has_mapping(folio) << order;
 #else
 		ref_count += !!data_race(folio->mapping) << order;
 #endif
@@ -4044,26 +4044,26 @@ static inline void pagetable_free_kernel(struct ptdesc *pt)
 #endif
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct ptdesc *
-__safec_mm_page_ptdesc(struct page *page)
+__ksc_mm_page_ptdesc(struct page *page)
 {
 	return page_ptdesc(page);
 }
 
 __unsafe static __always_inline struct folio *
-__safec_mm_ptdesc_folio(struct ptdesc *ptdesc)
+__ksc_mm_ptdesc_folio(struct ptdesc *ptdesc)
 {
 	return ptdesc_folio(ptdesc);
 }
 
 __unsafe static __always_inline struct page *
-__safec_mm_ptdesc_page(struct ptdesc *ptdesc)
+__ksc_mm_ptdesc_page(struct ptdesc *ptdesc)
 {
 	return ptdesc_page(ptdesc);
 }
 #else
-#define __safec_mm_page_ptdesc(p)	page_ptdesc(p)
-#define __safec_mm_ptdesc_folio(pt)	ptdesc_folio(pt)
-#define __safec_mm_ptdesc_page(pt)	ptdesc_page(pt)
+#define __ksc_mm_page_ptdesc(p)	page_ptdesc(p)
+#define __ksc_mm_ptdesc_folio(pt)	ptdesc_folio(pt)
+#define __ksc_mm_ptdesc_page(pt)	ptdesc_page(pt)
 #endif
 
 #if defined(CONFIG_SPLIT_PTE_PTLOCKS)
@@ -4098,7 +4098,7 @@ static inline spinlock_t *ptlock_ptr(struct ptdesc *ptdesc)
 
 __unsafe static inline spinlock_t *pte_lockptr(struct mm_struct *mm, pmd_t *pmd)
 {
-	return ptlock_ptr(__safec_mm_page_ptdesc(pmd_page(*pmd)));
+	return ptlock_ptr(__ksc_mm_page_ptdesc(pmd_page(*pmd)));
 }
 
 __unsafe static inline spinlock_t *ptep_lockptr(struct mm_struct *mm, pte_t *pte)
@@ -4117,7 +4117,7 @@ static inline bool ptlock_init(struct ptdesc *ptdesc)
 	 * It can happen if arch try to use slab for page table allocation:
 	 * slab code uses page->slab_cache, which share storage with page->ptl.
 	 */
-	VM_BUG_ON_PAGE(ptdesc->_pt_pad_2, __safec_mm_ptdesc_page(ptdesc));
+	VM_BUG_ON_PAGE(ptdesc->_pt_pad_2, __ksc_mm_ptdesc_page(ptdesc));
 	if (!ptlock_alloc(ptdesc))
 		return false;
 	spin_lock_init(ptlock_ptr(ptdesc));
@@ -4143,7 +4143,7 @@ static inline void ptlock_free(struct ptdesc *ptdesc) {}
 
 static inline void __pagetable_ctor(struct ptdesc *ptdesc)
 {
-	struct folio *folio = __safec_mm_ptdesc_folio(ptdesc);
+	struct folio *folio = __ksc_mm_ptdesc_folio(ptdesc);
 
 	__folio_set_pgtable(folio);
 	lruvec_stat_add_folio(folio, NR_PAGETABLE);
@@ -4151,7 +4151,7 @@ static inline void __pagetable_ctor(struct ptdesc *ptdesc)
 
 static inline void pagetable_dtor(struct ptdesc *ptdesc)
 {
-	struct folio *folio = __safec_mm_ptdesc_folio(ptdesc);
+	struct folio *folio = __ksc_mm_ptdesc_folio(ptdesc);
 
 	__folio_clear_pgtable(folio);
 	lruvec_stat_sub_folio(folio, NR_PAGETABLE);
@@ -4167,7 +4167,7 @@ static inline void pagetable_dtor(struct ptdesc *ptdesc)
  */
 static inline void pagetable_free(struct ptdesc *pt)
 {
-	if (PageTable(__safec_mm_ptdesc_page(pt)))
+	if (PageTable(__ksc_mm_ptdesc_page(pt)))
 		pagetable_dtor(pt);
 
 	if (ptdesc_test_kernel(pt)) {
@@ -4184,7 +4184,7 @@ static inline void pagetable_dtor_free(struct ptdesc *ptdesc)
 	pagetable_free(ptdesc);
 }
 
-__unsafe static __always_inline bool __safec_mm_is_init_mm(const struct mm_struct *mm)
+__unsafe static __always_inline bool __ksc_mm_is_init_mm(const struct mm_struct *mm)
 {
 	return mm == &init_mm;
 }
@@ -4192,7 +4192,7 @@ __unsafe static __always_inline bool __safec_mm_is_init_mm(const struct mm_struc
 static inline bool pagetable_pte_ctor(struct mm_struct *mm,
 				      struct ptdesc *ptdesc)
 {
-	if (!__safec_mm_is_init_mm(mm) && !ptlock_init(ptdesc))
+	if (!__ksc_mm_is_init_mm(mm) && !ptlock_init(ptdesc))
 		return false;
 	__pagetable_ctor(ptdesc);
 	return true;
@@ -4242,7 +4242,7 @@ __unsafe static inline struct page *pmd_pgtable_page(pmd_t *pmd)
 
 static inline struct ptdesc *pmd_ptdesc(pmd_t *pmd)
 {
-	return __safec_mm_page_ptdesc(pmd_pgtable_page(pmd));
+	return __ksc_mm_page_ptdesc(pmd_pgtable_page(pmd));
 }
 
 __unsafe static inline spinlock_t *pmd_lockptr(struct mm_struct *mm, pmd_t *pmd)
@@ -4283,7 +4283,7 @@ static inline spinlock_t *pmd_lock(struct mm_struct *mm, pmd_t *pmd)
 static inline bool pagetable_pmd_ctor(struct mm_struct *mm,
 				      struct ptdesc *ptdesc)
 {
-	if (!__safec_mm_is_init_mm(mm) && !pmd_ptlock_init(ptdesc))
+	if (!__ksc_mm_is_init_mm(mm) && !pmd_ptlock_init(ptdesc))
 		return false;
 	ptdesc_pmd_pts_init(ptdesc);
 	__pagetable_ctor(ptdesc);
@@ -4347,7 +4347,7 @@ static inline void free_reserved_page(struct page *page)
 
 static inline void free_reserved_ptdesc(struct ptdesc *pt)
 {
-	free_reserved_page(__safec_mm_ptdesc_page(pt));
+	free_reserved_page(__ksc_mm_ptdesc_page(pt));
 }
 
 /*
@@ -4898,7 +4898,7 @@ static inline void mmap_action_simple_ioremap(struct vm_area_desc *desc,
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_mmap_action_set_kernel_pages(struct mmap_action *action,
+__ksc_mmap_action_set_kernel_pages(struct mmap_action *action,
 				     unsigned long start,
 				     struct page *_Unchecked *pages,
 				     unsigned long nr_pages, pgoff_t pgoff)
@@ -4910,7 +4910,7 @@ __safec_mmap_action_set_kernel_pages(struct mmap_action *action,
 }
 
 __unsafe static __always_inline void
-__safec_mmap_action_set_discontig(struct mmap_action *action,
+__ksc_mmap_action_set_discontig(struct mmap_action *action,
 				  void *init_private,
 				  const struct discontig_kernel_page_ops *ops)
 {
@@ -4919,7 +4919,7 @@ __safec_mmap_action_set_discontig(struct mmap_action *action,
 }
 
 __unsafe static __always_inline void
-__safec_discontig_set_page(struct discontig_kernel_page_state *state,
+__ksc_discontig_set_page(struct discontig_kernel_page_state *state,
 			   struct page *page, unsigned long nr_pages)
 {
 	state->__page = page;
@@ -4927,7 +4927,7 @@ __safec_discontig_set_page(struct discontig_kernel_page_state *state,
 }
 
 __unsafe static __always_inline void
-__safec_discontig_set_pages(struct discontig_kernel_page_state *state,
+__ksc_discontig_set_pages(struct discontig_kernel_page_state *state,
 			    struct page *_Unchecked *page_arr,
 			    unsigned long nr_pages)
 {
@@ -4944,7 +4944,7 @@ static inline void mmap_action_map_kernel_pages(struct vm_area_desc *desc,
 
 	action->type = MMAP_KERNEL_PAGES;
 #ifdef __SAFE_C__
-	__safec_mmap_action_set_kernel_pages(action, start, pages, nr_pages,
+	__ksc_mmap_action_set_kernel_pages(action, start, pages, nr_pages,
 					     desc->pgoff);
 #else
 	action->map_kernel.start = start;
@@ -4979,7 +4979,7 @@ void mmap_action_map_discontig_kernel_pages(struct vm_area_desc *desc,
 
 	action->type = MMAP_DISCONTIG_KERNEL_PAGES;
 #ifdef __SAFE_C__
-	__safec_mmap_action_set_discontig(action, init_private, ops);
+	__ksc_mmap_action_set_discontig(action, init_private, ops);
 #else
 	action->map_kernel_discontig.init_private = init_private;
 	action->map_kernel_discontig.ops = ops;
@@ -4998,7 +4998,7 @@ discontig_kernel_map_abort(struct discontig_kernel_page_state *state)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_discontig_warn_non_head(const struct page *page,
+__ksc_discontig_warn_non_head(const struct page *page,
 				 const struct folio *folio)
 {
 	VM_WARN_ON_ONCE(page != folio_page(folio, 0));
@@ -5014,7 +5014,7 @@ discontig_kernel_map_page(struct discontig_kernel_page_state *state,
 
 	if (folio_test_large(folio)) {
 #ifdef __SAFE_C__
-		__safec_discontig_warn_non_head(page, folio);
+		__ksc_discontig_warn_non_head(page, folio);
 #else
 		VM_WARN_ON_ONCE(page != folio_page(folio, 0));
 #endif
@@ -5023,7 +5023,7 @@ discontig_kernel_map_page(struct discontig_kernel_page_state *state,
 
 	state->action = DISCONTIG_KERNEL_PAGE_MAP_CONTIG_PAGES;
 #ifdef __SAFE_C__
-	__safec_discontig_set_page(state, page, nr_pages);
+	__ksc_discontig_set_page(state, page, nr_pages);
 #else
 	state->__page = page;
 	state->__nr_pages = min(nr_pages, state->nr_pages_remain);
@@ -5036,7 +5036,7 @@ discontig_kernel_map_pages(struct discontig_kernel_page_state *state,
 {
 	state->action = DISCONTIG_KERNEL_PAGE_MAP_PAGES;
 #ifdef __SAFE_C__
-	__safec_discontig_set_pages(state, page_arr, nr_pages);
+	__ksc_discontig_set_pages(state, page_arr, nr_pages);
 #else
 	state->__page_arr = page_arr;
 	state->__nr_pages = min(nr_pages, state->nr_pages_remain);

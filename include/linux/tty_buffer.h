@@ -38,7 +38,7 @@ struct tty_buffer {
 
 #ifdef __SAFE_C__
 static inline u8 *__counted_by(rem)
-__safec_tty_ptr(struct tty_buffer *b, unsigned int ofs, unsigned int rem)
+__ksc_tty_ptr(struct tty_buffer *b, unsigned int ofs, unsigned int rem)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(u8 *,
@@ -51,7 +51,7 @@ __extension__ ({							\
 	struct tty_buffer *__b = (b);					\
 	unsigned int __ofs = (ofs);					\
 	unsigned int __rem = __ofs <= __b->size ? __b->size - __ofs : 0;\
-	__safec_tty_ptr(__b, __ofs, __rem);				\
+	__ksc_tty_ptr(__b, __ofs, __rem);				\
 })
 
 #define flag_buf_ptr(b, ofs)						\
@@ -60,7 +60,7 @@ __extension__ ({							\
 	unsigned int __ofs = (ofs);					\
 	unsigned int __rem = (__ofs <= __b->size && __b->flags) ?	\
 		__b->size - __ofs : 0;					\
-	__safec_tty_ptr(__b, __b->size + __ofs, __rem);			\
+	__ksc_tty_ptr(__b, __b->size + __ofs, __rem);			\
 })
 #else
 static inline u8 *char_buf_ptr(struct tty_buffer *b, unsigned int ofs)

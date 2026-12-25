@@ -1369,8 +1369,8 @@ void inet_sk_state_store(struct sock *sk, int newstate)
 	smp_store_release(&sk->sk_state, newstate);
 }
 
-struct sk_buff *inet_gso_segment(struct sk_buff *skb,
-				 netdev_features_t features)
+struct sk_buff *__safec_nullable inet_gso_segment(struct sk_buff *skb,
+						  netdev_features_t features)
 {
 	bool udpfrag = false, fixedid = false, gso_partial, encap;
 	struct sk_buff *__single segs;
@@ -1431,6 +1431,7 @@ struct sk_buff *inet_gso_segment(struct sk_buff *skb,
 										  skb_end_pointer(skb) - skb_mac_header(skb));
 				skb->network_header = (mh + nhoff) - skb->head;
 			}
+			goto out;
 		}
 	}
 
@@ -1489,8 +1490,8 @@ out:
 	return segs;
 }
 
-static struct sk_buff *ipip_gso_segment(struct sk_buff *skb,
-					netdev_features_t features)
+static struct sk_buff *__safec_nullable ipip_gso_segment(struct sk_buff *skb,
+							 netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_IPXIP4))
 		__unsafe { return ERR_PTR(-EINVAL); }

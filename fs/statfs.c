@@ -12,31 +12,31 @@
 #include "internal.h"
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_mnt_sb_flags(struct vfsmount *mnt)
+__unsafe static __always_inline int __ksc_mnt_sb_flags(struct vfsmount *mnt)
 {
 	return mnt->mnt_sb->s_flags;
 }
 
 __unsafe static __always_inline bool
-__safec_has_statfs(struct dentry *dentry)
+__ksc_has_statfs(struct dentry *dentry)
 {
 	return dentry->d_sb->s_op->statfs != NULL;
 }
 
 __unsafe static __always_inline int
-__safec_call_statfs(struct dentry *dentry, struct kstatfs *buf)
+__ksc_call_statfs(struct dentry *dentry, struct kstatfs *buf)
 {
 	return dentry->d_sb->s_op->statfs(dentry, buf);
 }
 
 __unsafe static __always_inline struct dentry *__safec_nullable
-__safec_statfs_path_dentry(const struct path *path)
+__ksc_statfs_path_dentry(const struct path *path)
 {
 	return path->dentry;
 }
 
 __unsafe static __always_inline struct vfsmount *__safec_nullable
-__safec_statfs_path_mnt(const struct path *path)
+__ksc_statfs_path_mnt(const struct path *path)
 {
 	return path->mnt;
 }
@@ -81,7 +81,7 @@ static int calculate_f_flags(struct vfsmount *mnt)
 {
 	return ST_VALID | flags_by_mnt(mnt->mnt_flags) |
 #ifdef __SAFE_C__
-		flags_by_sb(__safec_mnt_sb_flags(mnt));
+		flags_by_sb(__ksc_mnt_sb_flags(mnt));
 #else
 		flags_by_sb(mnt->mnt_sb->s_flags);
 #endif
@@ -92,7 +92,7 @@ static int statfs_by_dentry(struct dentry *dentry, struct kstatfs *buf)
 	int retval;
 
 #ifdef __SAFE_C__
-	if (!__safec_has_statfs(dentry))
+	if (!__ksc_has_statfs(dentry))
 		return -ENOSYS;
 #else
 	if (!dentry->d_sb->s_op->statfs)
@@ -104,7 +104,7 @@ static int statfs_by_dentry(struct dentry *dentry, struct kstatfs *buf)
 	if (retval)
 		return retval;
 #ifdef __SAFE_C__
-	retval = __safec_call_statfs(dentry, buf);
+	retval = __ksc_call_statfs(dentry, buf);
 #else
 	retval = dentry->d_sb->s_op->statfs(dentry, buf);
 #endif
@@ -134,19 +134,19 @@ calculate_f_flags_const(const struct vfsmount *mnt)
 }
 
 __unsafe static __always_inline int
-__safec_statfs_by_dentry(const struct dentry *dentry, struct kstatfs *buf)
+__ksc_statfs_by_dentry(const struct dentry *dentry, struct kstatfs *buf)
 {
 	return statfs_by_dentry((struct dentry *)dentry, buf);
 }
 
 __unsafe static __always_inline struct filename *_Owned
-__safec_statfs_getname(const char __user *pathname)
+__ksc_statfs_getname(const char __user *pathname)
 {
 	return getname(pathname);
 }
 
 __unsafe static __always_inline void
-__safec_statfs_putname(struct filename *_Owned name)
+__ksc_statfs_putname(struct filename *_Owned name)
 {
 	putname(name);
 }
@@ -154,8 +154,8 @@ __safec_statfs_putname(struct filename *_Owned name)
 int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 #ifdef __SAFE_C__
-	struct dentry *__safec_nullable dentry = __safec_statfs_path_dentry(path);
-	struct vfsmount *__safec_nullable mnt = __safec_statfs_path_mnt(path);
+	struct dentry *__safec_nullable dentry = __ksc_statfs_path_dentry(path);
+	struct vfsmount *__safec_nullable mnt = __ksc_statfs_path_mnt(path);
 #else
 	struct dentry *__safec_nullable dentry = path->dentry;
 	struct vfsmount *__safec_nullable mnt = path->mnt;
@@ -165,7 +165,7 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 	if (!dentry || !mnt)
 		return -EINVAL;
 #ifdef __SAFE_C__
-	error = __safec_statfs_by_dentry(dentry, buf);
+	error = __ksc_statfs_by_dentry(dentry, buf);
 #else
 	error = statfs_by_dentry(dentry, buf);
 #endif
@@ -185,7 +185,7 @@ int user_statfs(const char __user *pathname, struct kstatfs *st)
 	int error;
 	unsigned int lookup_flags = LOOKUP_FOLLOW|LOOKUP_AUTOMOUNT;
 #ifdef __SAFE_C__
-	struct filename *_Owned name = __safec_statfs_getname(pathname);
+	struct filename *_Owned name = __ksc_statfs_getname(pathname);
 retry:
 	error = filename_lookup(AT_FDCWD, name, lookup_flags, &path, NULL);
 	if (!error) {
@@ -196,7 +196,7 @@ retry:
 			goto retry;
 		}
 	}
-	__safec_statfs_putname(name);
+	__ksc_statfs_putname(name);
 	return error;
 #else
 	CLASS(filename, name)(pathname);
@@ -216,7 +216,7 @@ retry:
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_fd_statfs(int fd, struct kstatfs *st)
+__ksc_fd_statfs(int fd, struct kstatfs *st)
 {
 	struct fd f = fdget_raw(fd);
 	int ret;
@@ -232,7 +232,7 @@ __safec_fd_statfs(int fd, struct kstatfs *st)
 int fd_statfs(int fd, struct kstatfs *st)
 {
 #ifdef __SAFE_C__
-	return __safec_fd_statfs(fd, st);
+	return __ksc_fd_statfs(fd, st);
 #else
 	CLASS(fd_raw, f)(fd);
 
@@ -354,7 +354,7 @@ SYSCALL_DEFINE3(fstatfs64, unsigned int, fd, size_t, sz, struct statfs64 __user 
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_vfs_ustat(dev_t dev, struct kstatfs *sbuf)
+__ksc_vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 {
 	struct super_block *s = user_get_super(dev, false);
 	struct dentry *__safec_nullable root;
@@ -377,7 +377,7 @@ __safec_vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 static int vfs_ustat(dev_t dev, struct kstatfs *sbuf)
 {
 #ifdef __SAFE_C__
-	return __safec_vfs_ustat(dev, sbuf);
+	return __ksc_vfs_ustat(dev, sbuf);
 #else
 	struct super_block *s = user_get_super(dev, false);
 	struct dentry *__safec_nullable root;

@@ -29,7 +29,7 @@ struct io_wq_hash {
 };
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_io_wq_kfree_hash(struct io_wq_hash *hash)
+__unsafe static __always_inline void __ksc_io_wq_kfree_hash(struct io_wq_hash *hash)
 {
 	kfree(hash);
 }
@@ -39,7 +39,7 @@ static inline void io_wq_put_hash(struct io_wq_hash *hash)
 {
 	if (refcount_dec_and_test(&hash->refs))
 #ifdef __SAFE_C__
-		__safec_io_wq_kfree_hash(hash);
+		__ksc_io_wq_kfree_hash(hash);
 #else
 		kfree(hash);
 #endif

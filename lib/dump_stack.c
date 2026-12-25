@@ -56,13 +56,13 @@ void __init dump_stack_set_arch_desc(const char *fmt, ...)
  * Arch-specific dump_stack() implementations can use this function to
  * print out the same debug information as the generic dump_stack().
  */
-__unsafe static __always_inline uid_t __safec_current_euid(void)
+__unsafe static __always_inline uid_t __ksc_current_euid(void)
 {
 	return __kuid_val(current_real_cred()->euid);
 }
 
 __unsafe static __always_inline pid_t
-__safec_copy_current_comm_pid(char *__bidi_indexable comm_buf, size_t comm_sz)
+__ksc_copy_current_comm_pid(char *__bidi_indexable comm_buf, size_t comm_sz)
 {
 	memcpy(comm_buf, current->comm, comm_sz - 1);
 	comm_buf[comm_sz - 1] = '\0';
@@ -70,7 +70,7 @@ __safec_copy_current_comm_pid(char *__bidi_indexable comm_buf, size_t comm_sz)
 }
 
 __unsafe static __always_inline void
-__safec_copy_uts_release_version(char *__bidi_indexable rel_buf, size_t rel_sz,
+__ksc_copy_uts_release_version(char *__bidi_indexable rel_buf, size_t rel_sz,
 				   char *__bidi_indexable ver_buf, size_t ver_sz)
 {
 	struct new_utsname *uts = init_utsname();
@@ -82,7 +82,7 @@ __safec_copy_uts_release_version(char *__bidi_indexable rel_buf, size_t rel_sz,
 }
 
 __unsafe static __always_inline void
-__safec_printk_dump_stack_info(const char *log_lvl, pid_t pid, uid_t euid,
+__ksc_printk_dump_stack_info(const char *log_lvl, pid_t pid, uid_t euid,
 			       const char *__null_terminated comm_nt,
 			       const char *__null_terminated kdump_nt,
 			       const char *__null_terminated rel_nt,
@@ -98,14 +98,14 @@ __safec_printk_dump_stack_info(const char *log_lvl, pid_t pid, uid_t euid,
 }
 
 __unsafe static __always_inline void
-__safec_print_tainted_verbose(const char *log_lvl)
+__ksc_print_tainted_verbose(const char *log_lvl)
 {
 	if (get_taint())
 		printk("%s%s\n", log_lvl, print_tainted_verbose());
 }
 
 __unsafe static __always_inline void
-__safec_print_current_info(const char *log_lvl)
+__ksc_print_current_info(const char *log_lvl)
 {
 	print_worker_info(log_lvl, current);
 	print_stop_info(log_lvl, current);
@@ -124,8 +124,8 @@ void dump_stack_print_info(const char *log_lvl)
 	const char *__null_terminated kdump_nt;
 	pid_t pid;
 
-	pid = __safec_copy_current_comm_pid(comm_buf, sizeof(comm_buf));
-	__safec_copy_uts_release_version(rel_buf, sizeof(rel_buf),
+	pid = __ksc_copy_current_comm_pid(comm_buf, sizeof(comm_buf));
+	__ksc_copy_uts_release_version(rel_buf, sizeof(rel_buf),
 					 ver_buf, sizeof(ver_buf));
 	__unsafe {
 		comm_nt = __unsafe_null_terminated_from_indexable(comm_buf);
@@ -133,7 +133,7 @@ void dump_stack_print_info(const char *log_lvl)
 		ver_nt = __unsafe_null_terminated_from_indexable(ver_buf);
 	}
 	kdump_nt = kexec_crash_loaded() ? "Kdump: loaded " : "";
-	__safec_printk_dump_stack_info(log_lvl, pid, __safec_current_euid(),
+	__ksc_printk_dump_stack_info(log_lvl, pid, __ksc_current_euid(),
 				       comm_nt, kdump_nt, rel_nt, ver_nt);
 #else
 	printk("%sCPU: %d UID: %u PID: %d Comm: %.20s %s%s %s %.*s %s " BUILD_ID_FMT "\n",
@@ -147,7 +147,7 @@ void dump_stack_print_info(const char *log_lvl)
 	       init_utsname()->version, preempt_model_str(), BUILD_ID_VAL);
 #endif
 
-	__safec_print_tainted_verbose(log_lvl);
+	__ksc_print_tainted_verbose(log_lvl);
 
 	if (dump_stack_arch_desc_str[0] != '\0') {
 #ifdef __SAFE_C__
@@ -166,7 +166,7 @@ void dump_stack_print_info(const char *log_lvl)
 #endif
 	}
 
-	__safec_print_current_info(log_lvl);
+	__ksc_print_current_info(log_lvl);
 }
 
 /**

@@ -111,13 +111,13 @@ struct serdev_controller {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void *
-__safec_serdev_dev_get_drvdata(const struct device *dev)
+__ksc_serdev_dev_get_drvdata(const struct device *dev)
 {
 	return dev_get_drvdata(dev);
 }
 
 __unsafe static __always_inline void
-__safec_serdev_dev_set_drvdata(struct device *dev, void *data)
+__ksc_serdev_dev_set_drvdata(struct device *dev, void *data)
 {
 	dev_set_drvdata(dev, data);
 }
@@ -126,7 +126,7 @@ __safec_serdev_dev_set_drvdata(struct device *dev, void *data)
 static inline void *serdev_device_get_drvdata(const struct serdev_device *serdev)
 {
 #ifdef __SAFE_C__
-	return __safec_serdev_dev_get_drvdata(&serdev->dev);
+	return __ksc_serdev_dev_get_drvdata(&serdev->dev);
 #else
 	return dev_get_drvdata(&serdev->dev);
 #endif
@@ -135,7 +135,7 @@ static inline void *serdev_device_get_drvdata(const struct serdev_device *serdev
 static inline void serdev_device_set_drvdata(struct serdev_device *serdev, void *data)
 {
 #ifdef __SAFE_C__
-	__safec_serdev_dev_set_drvdata(&serdev->dev, data);
+	__ksc_serdev_dev_set_drvdata(&serdev->dev, data);
 #else
 	dev_set_drvdata(&serdev->dev, data);
 #endif
@@ -163,7 +163,7 @@ void *__safec_nullable serdev_controller_get_drvdata(const struct serdev_control
 	if (!ctrl)
 		return NULL;
 #ifdef __SAFE_C__
-	return __safec_serdev_dev_get_drvdata(&ctrl->dev);
+	return __ksc_serdev_dev_get_drvdata(&ctrl->dev);
 #else
 	return dev_get_drvdata(&ctrl->dev);
 #endif
@@ -173,7 +173,7 @@ static inline void serdev_controller_set_drvdata(struct serdev_controller *ctrl,
 					       void *data)
 {
 #ifdef __SAFE_C__
-	__safec_serdev_dev_set_drvdata(&ctrl->dev, data);
+	__ksc_serdev_dev_set_drvdata(&ctrl->dev, data);
 #else
 	dev_set_drvdata(&ctrl->dev, data);
 #endif
@@ -346,7 +346,7 @@ int serdev_tty_port_unregister(struct tty_port *port);
 #else
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct device *_Static
-__safec_serdev_err_ptr(long err)
+__ksc_serdev_err_ptr(long err)
 {
 	return ERR_PTR(err);
 }
@@ -357,7 +357,7 @@ static inline struct device *serdev_tty_port_register(struct tty_port *port,
 					   struct tty_driver *drv, int idx)
 {
 #ifdef __SAFE_C__
-	return __safec_serdev_err_ptr(-ENODEV);
+	return __ksc_serdev_err_ptr(-ENODEV);
 #else
 	return ERR_PTR(-ENODEV);
 #endif

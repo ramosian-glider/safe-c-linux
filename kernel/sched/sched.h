@@ -1945,26 +1945,26 @@ __unsafe static inline const struct sched_class *sched_class_next(const struct s
 	for (class = (_from); class < (_to); class = sched_class_next(class))
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline const void *_Static __safec_sched_class_highest_ptr(void)
+__unsafe static __always_inline const void *_Static __ksc_sched_class_highest_ptr(void)
 {
 	return __unsafe_forge_single(const void *, &__sched_class_highest);
 }
 
-__unsafe static __always_inline const void *_Static __safec_sched_class_lowest_ptr(void)
+__unsafe static __always_inline const void *_Static __ksc_sched_class_lowest_ptr(void)
 {
 	return __unsafe_forge_single(const void *, &__sched_class_lowest);
 }
 
 __unsafe static __always_inline const struct sched_class *
-__safec_sched_class_cast(const void *p)
+__ksc_sched_class_cast(const void *p)
 {
 	return __unsafe_forge_single(const struct sched_class *, p);
 }
 
 #define __safec_sched_class_highest() \
-	__safec_sched_class_cast(__safec_sched_class_highest_ptr())
+	__ksc_sched_class_cast(__ksc_sched_class_highest_ptr())
 #define __safec_sched_class_lowest() \
-	__safec_sched_class_cast(__safec_sched_class_lowest_ptr())
+	__ksc_sched_class_cast(__ksc_sched_class_lowest_ptr())
 
 #define for_each_class(class) \
 	for_class_range(class, __safec_sched_class_highest(), __safec_sched_class_lowest())
@@ -3481,7 +3481,7 @@ safec_trace_set_current_state(int state_value)
 __unsafe static __always_inline struct mm_struct *
 safec_task_active_mm(const struct task_struct *p)
 {
-	return __safec_require_mm(p->active_mm);
+	return __ksc_require_mm(p->active_mm);
 }
 
 __unsafe static __always_inline const struct cpumask *_Static

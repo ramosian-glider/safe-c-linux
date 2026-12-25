@@ -23,7 +23,7 @@ int __vdso_gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz)
 
 #ifdef __SAFE_C__
 int gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz);
-int gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz)
+__unsafe int gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz)
 {
 	return __vdso_gettimeofday(tv, tz);
 }
@@ -34,7 +34,7 @@ __kernel_old_time_t __vdso_time(__kernel_old_time_t *t)
 }
 
 __kernel_old_time_t time(__kernel_old_time_t *t);
-__kernel_old_time_t time(__kernel_old_time_t *t)
+__unsafe __kernel_old_time_t time(__kernel_old_time_t *t)
 {
 	return __vdso_time(t);
 }
@@ -61,7 +61,7 @@ int __vdso_clock_gettime(clockid_t clock, struct __kernel_timespec *ts)
 
 #ifdef __SAFE_C__
 int clock_gettime(clockid_t clock, struct __kernel_timespec *ts);
-int clock_gettime(clockid_t clock, struct __kernel_timespec *ts)
+__unsafe int clock_gettime(clockid_t clock, struct __kernel_timespec *ts)
 {
 	return __vdso_clock_gettime(clock, ts);
 }

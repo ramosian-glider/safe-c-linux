@@ -134,7 +134,7 @@ void inet_frags_fini(struct inet_frags *f)
 EXPORT_SYMBOL(inet_frags_fini);
 
 /* called from rhashtable_free_and_destroy() at netns_frags dismantle */
-static void inet_frags_free_cb(void *ptr, void *arg)
+static void inet_frags_free_cb(void *ptr, void *__safec_nullable arg)
 {
 	struct inet_frag_queue *__single fq;
 

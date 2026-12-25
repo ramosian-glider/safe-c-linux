@@ -51,7 +51,7 @@ __unsafe static inline struct seq_file *file_seq(const struct file *file)
 }
 
 __unsafe static inline struct seq_file *__safec_nullable
-__safec_seq_alloc(struct file *file, const struct seq_operations *op)
+__ksc_seq_alloc(struct file *file, const struct seq_operations *op)
 {
 	struct seq_file *__single p;
 
@@ -65,118 +65,118 @@ __safec_seq_alloc(struct file *file, const struct seq_operations *op)
 	return p;
 }
 
-__unsafe static inline void __safec_seq_free(struct seq_file *m)
+__unsafe static inline void __ksc_seq_free(struct seq_file *m)
 {
 	kvfree(m->buf);
 	kmem_cache_free(seq_file_cache, m);
 }
 
 static inline void
-__safec_seq_set_buf(struct seq_file *m, char *_Owned __safec_nullable buf)
+__ksc_seq_set_buf(struct seq_file *m, char *_Owned __safec_nullable buf)
 {
 	m->buf = buf;
 }
 
-__unsafe static inline void __safec_seq_drop_buf(struct seq_file *m)
+__unsafe static inline void __ksc_seq_drop_buf(struct seq_file *m)
 {
 	kvfree(m->buf);
 	m->buf = NULL;
 }
 
-__unsafe static inline bool __safec_seq_has_buf(const struct seq_file *m)
+__unsafe static inline bool __ksc_seq_has_buf(const struct seq_file *m)
 {
 	return m->buf != NULL;
 }
 
 __unsafe static inline const struct seq_operations *
-__safec_seq_op(const struct seq_file *m)
+__ksc_seq_op(const struct seq_file *m)
 {
 	return m->op;
 }
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_op_start(struct seq_file *m)
+__ksc_seq_op_start(struct seq_file *m)
 {
 	return m->op->start(m, &m->index);
 }
 
 __unsafe static inline int
-__safec_seq_op_show(struct seq_file *m, const void *p)
+__ksc_seq_op_show(struct seq_file *m, const void *p)
 {
 	return m->op->show(m, (void *)p);
 }
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_op_next(struct seq_file *m, void *p, loff_t *pos)
+__ksc_seq_op_next(struct seq_file *m, void *p, loff_t *pos)
 {
 	return m->op->next(m, p, pos);
 }
 
 __unsafe static inline void
-__safec_seq_op_stop(struct seq_file *m, void *__safec_nullable p)
+__ksc_seq_op_stop(struct seq_file *m, void *__safec_nullable p)
 {
 	m->op->stop(m, p);
 }
 
-__unsafe static inline bool __safec_seq_has_overflowed(struct seq_file *m)
+__unsafe static inline bool __ksc_seq_has_overflowed(struct seq_file *m)
 {
 	return seq_has_overflowed(m);
 }
 
 __unsafe static inline size_t
-__safec_seq_get_buf_call(struct seq_file *m, char *_Unchecked __safec_nullable *bufp)
+__ksc_seq_get_buf_call(struct seq_file *m, char *_Unchecked __safec_nullable *bufp)
 {
 	return seq_get_buf(m, bufp);
 }
 
 __unsafe static inline void
-__safec_seq_set_private(struct seq_file *m, void *__safec_nullable data)
+__ksc_seq_set_private(struct seq_file *m, void *__safec_nullable data)
 {
 	m->private = data;
 }
 
-__unsafe static inline void __safec_seq_free_private(struct seq_file *m)
+__unsafe static inline void __ksc_seq_free_private(struct seq_file *m)
 {
 	kfree(m->private);
 	m->private = NULL;
 }
 
 __unsafe static inline void
-__safec_seq_free_op(const struct seq_operations *op)
+__ksc_seq_free_op(const struct seq_operations *op)
 {
 	kfree(op);
 }
 
 __unsafe static inline struct seq_file *
-__safec_kiocb_seq(const struct kiocb *iocb)
+__ksc_kiocb_seq(const struct kiocb *iocb)
 {
 	return file_seq(iocb->ki_filp);
 }
 
 __unsafe static __always_inline size_t
-__safec_iov_iter_count(const struct iov_iter *iter)
+__ksc_iov_iter_count(const struct iov_iter *iter)
 {
 	return iov_iter_count(iter);
 }
 
 __unsafe static __always_inline void
-__safec_seq_warn_bad_next(const struct seq_file *m)
+__ksc_seq_warn_bad_next(const struct seq_file *m)
 {
 	pr_info_ratelimited("buggy .next function %ps did not update position index\n",
-			    __safec_seq_op(m)->next);
+			    __ksc_seq_op(m)->next);
 }
 
 __unsafe static __always_inline void
-__safec_seq_commit(struct seq_file *m, int num)
+__ksc_seq_commit(struct seq_file *m, int num)
 {
 	seq_commit(m, num);
 }
 
 __unsafe static inline int
-__safec_single_open(struct file *file, int (*show)(struct seq_file *, void *),
+__ksc_single_open(struct file *file, int (*show)(struct seq_file *, void *),
 		    void *__safec_nullable data,
-		    void *(*start)(struct seq_file *, loff_t *),
-		    void *(*next)(struct seq_file *, void *, loff_t *),
+		    void *__safec_nullable (*start)(struct seq_file *, loff_t *),
+		    void *__safec_nullable (*next)(struct seq_file *, void *, loff_t *),
 		    void (*stop)(struct seq_file *, void *))
 {
 	struct seq_operations *op = kmalloc_obj(*op, GFP_KERNEL_ACCOUNT);
@@ -197,13 +197,13 @@ __safec_single_open(struct file *file, int (*show)(struct seq_file *, void *),
 }
 
 __unsafe static inline void
-__safec_seq_kvfree_buf(char *_Owned __safec_nullable buf)
+__ksc_seq_kvfree_buf(char *_Owned __safec_nullable buf)
 {
 	kvfree(buf);
 }
 
 __unsafe static __always_inline int
-__safec_seq_escape_mem_into(const char *src, size_t len,
+__ksc_seq_escape_mem_into(const char *src, size_t len,
 			    char *_Unchecked __safec_nullable __single buf,
 			    size_t size, unsigned int flags, const char *esc)
 {
@@ -213,7 +213,7 @@ __safec_seq_escape_mem_into(const char *src, size_t len,
 }
 
 __unsafe static __always_inline int
-__safec_seq_path_buf(const struct path *path,
+__ksc_seq_path_buf(const struct path *path,
 		     char *_Unchecked __safec_nullable __single buf,
 		     size_t size, const char *esc)
 {
@@ -235,7 +235,7 @@ __safec_seq_path_buf(const struct path *path,
 }
 
 __unsafe static __always_inline int
-__safec_seq_path_root_buf(const struct path *path, const struct path *root,
+__ksc_seq_path_root_buf(const struct path *path, const struct path *root,
 			  char *_Unchecked __safec_nullable __single buf,
 			  size_t size, const char *esc, bool *skip)
 {
@@ -266,7 +266,7 @@ __safec_seq_path_root_buf(const struct path *path, const struct path *root,
 }
 
 __unsafe static __always_inline int
-__safec_seq_dentry_buf(struct dentry *dentry,
+__ksc_seq_dentry_buf(struct dentry *dentry,
 		       char *_Unchecked __safec_nullable __single buf,
 		       size_t size, const char *esc)
 {
@@ -288,30 +288,30 @@ __safec_seq_dentry_buf(struct dentry *dentry,
 }
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_kzalloc_priv(int psize)
+__ksc_seq_kzalloc_priv(int psize)
 {
 	return kzalloc(psize, GFP_KERNEL_ACCOUNT);
 }
 
-static inline void __safec_seq_kfree_priv(void *__safec_nullable p)
+static inline void __ksc_seq_kfree_priv(void *__safec_nullable p)
 {
 	kfree(p);
 }
 
-__unsafe static inline void __safec_seq_init_cache(void)
+__unsafe static inline void __ksc_seq_init_cache(void)
 {
 	seq_file_cache = KMEM_CACHE(seq_file, SLAB_ACCOUNT|SLAB_PANIC);
 }
 
 __unsafe static __always_inline struct list_head *
-__safec_seq_null_lh(struct list_head *head)
+__ksc_seq_null_lh(struct list_head *head)
 {
 	(void)head;
 	return __unsafe_forge_single(struct list_head *, NULL);
 }
 
 __unsafe static __always_inline struct hlist_node *
-__safec_seq_null_hn(struct hlist_head *head)
+__ksc_seq_null_hn(struct hlist_head *head)
 {
 	(void)head;
 	return __unsafe_forge_single(struct hlist_node *, NULL);
@@ -356,7 +356,7 @@ int seq_open(struct file *file, const struct seq_operations *op)
 
 	WARN_ON(file_seq(file));
 
-	p = __safec_seq_alloc(file, op);
+	p = __ksc_seq_alloc(file, op);
 	if (!p)
 		return -ENOMEM;
 #else
@@ -399,38 +399,38 @@ struct __safec_seq_start_show_res {
 };
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_op_next_u(struct seq_file *m, unsigned long p_val)
+__ksc_seq_op_next_u(struct seq_file *m, unsigned long p_val)
 {
 	return m->op->next(m, __unsafe_forge_single(void *, p_val), &m->index);
 }
 
 __unsafe static inline void
-__safec_seq_op_stop_u(struct seq_file *m, unsigned long p_val)
+__ksc_seq_op_stop_u(struct seq_file *m, unsigned long p_val)
 {
 	m->op->stop(m, __unsafe_forge_single(void *, p_val));
 }
 
 __unsafe static inline int
-__safec_seq_op_show_u(struct seq_file *m, unsigned long p_val)
+__ksc_seq_op_show_u(struct seq_file *m, unsigned long p_val)
 {
 	return m->op->show(m, __unsafe_forge_single(void *, p_val));
 }
 
 __unsafe static inline unsigned long
-__safec_seq_ulong_from_ptr(const void *__safec_nullable p)
+__ksc_seq_ulong_from_ptr(const void *__safec_nullable p)
 {
 	return (unsigned long)p;
 }
 
 __unsafe static inline void *__safec_nullable
-__safec_seq_ptr_from_ulong(const struct seq_file *m, unsigned long v)
+__ksc_seq_ptr_from_ulong(const struct seq_file *m, unsigned long v)
 {
 	(void)m;
 	return __unsafe_forge_single(void *, v);
 }
 
 __unsafe static inline struct __safec_seq_start_show_res
-__safec_seq_start_show(struct seq_file *m)
+__ksc_seq_start_show(struct seq_file *m)
 {
 	struct __safec_seq_start_show_res res;
 	void *__single __safec_nullable p = m->op->start(m, &m->index);
@@ -459,17 +459,17 @@ static int traverse(struct seq_file *m, loff_t offset)
 #ifdef __SAFE_C__
 	unsigned long p_val = 0;
 
-	if (!__safec_seq_has_buf(m)) {
+	if (!__ksc_seq_has_buf(m)) {
 		char *_Owned __safec_nullable buf = seq_buf_alloc(m->size = PAGE_SIZE);
 		if (!buf)
 			return -ENOMEM;
-		__safec_seq_set_buf(m, buf);
+		__ksc_seq_set_buf(m, buf);
 	}
 	{
-		struct __safec_seq_start_show_res ss = __safec_seq_start_show(m);
+		struct __safec_seq_start_show_res ss = __ksc_seq_start_show(m);
 
 		p_val = ss.p_val;
-		p = __safec_seq_ptr_from_ulong(m, p_val);
+		p = __ksc_seq_ptr_from_ulong(m, p_val);
 		error = ss.error;
 		if (p && !IS_ERR(p))
 			goto traverse_first_shown;
@@ -478,8 +478,8 @@ static int traverse(struct seq_file *m, loff_t offset)
 		error = PTR_ERR(p);
 		if (IS_ERR(p))
 			break;
-		p_val = __safec_seq_ulong_from_ptr(p);
-		error = __safec_seq_op_show_u(m, p_val);
+		p_val = __ksc_seq_ulong_from_ptr(p);
+		error = __ksc_seq_op_show_u(m, p_val);
 traverse_first_shown:
 		if (error < 0)
 			break;
@@ -487,10 +487,10 @@ traverse_first_shown:
 			error = 0;
 			m->count = 0;
 		}
-		if (__safec_seq_has_overflowed(m))
+		if (__ksc_seq_has_overflowed(m))
 			goto Eoverflow;
-		p = __safec_seq_op_next_u(m, p_val);
-		p_val = __safec_seq_ulong_from_ptr(p);
+		p = __ksc_seq_op_next_u(m, p_val);
+		p_val = __ksc_seq_ulong_from_ptr(p);
 		if (pos + m->count > offset) {
 			m->from = offset - pos;
 			m->count -= m->from;
@@ -501,15 +501,15 @@ traverse_first_shown:
 		if (pos == offset)
 			break;
 	}
-	__safec_seq_op_stop_u(m, p_val);
+	__ksc_seq_op_stop_u(m, p_val);
 	return error;
 
 Eoverflow:
-	__safec_seq_op_stop_u(m, p_val);
-	__safec_seq_drop_buf(m);
+	__ksc_seq_op_stop_u(m, p_val);
+	__ksc_seq_drop_buf(m);
 	m->count = 0;
-	__safec_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
-	return !__safec_seq_has_buf(m) ? -ENOMEM : -EAGAIN;
+	__ksc_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
+	return !__ksc_seq_has_buf(m) ? -ENOMEM : -EAGAIN;
 #else
 	if (!m->buf) {
 		char *__safec_nullable buf = seq_buf_alloc(m->size = PAGE_SIZE);
@@ -586,7 +586,7 @@ EXPORT_SYMBOL(seq_read);
 ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 {
 #ifdef __SAFE_C__
-	struct seq_file *m = __safec_kiocb_seq(iocb);
+	struct seq_file *m = __ksc_kiocb_seq(iocb);
 #else
 	struct seq_file *m = file_seq(iocb->ki_filp);
 #endif
@@ -596,7 +596,7 @@ ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 	int err = 0;
 
 #ifdef __SAFE_C__
-	if (!__safec_iov_iter_count(iter))
+	if (!__ksc_iov_iter_count(iter))
 #else
 	if (!iov_iter_count(iter))
 #endif
@@ -630,11 +630,11 @@ ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 
 	/* grab buffer if we didn't have one */
 #ifdef __SAFE_C__
-	if (!__safec_seq_has_buf(m)) {
+	if (!__ksc_seq_has_buf(m)) {
 		char *_Owned __safec_nullable buf = seq_buf_alloc(m->size = PAGE_SIZE);
 		if (!buf)
 			goto Enomem;
-		__safec_seq_set_buf(m, buf);
+		__ksc_seq_set_buf(m, buf);
 	}
 	// something left in the buffer - copy it out first
 	if (m->count) {
@@ -652,11 +652,11 @@ ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 
 	m->from = 0;
 	{
-		struct __safec_seq_start_show_res ss = __safec_seq_start_show(m);
+		struct __safec_seq_start_show_res ss = __ksc_seq_start_show(m);
 
 		p_val = ss.p_val;
 
-		p = __safec_seq_ptr_from_ulong(m, p_val);
+		p = __ksc_seq_ptr_from_ulong(m, p_val);
 		err = ss.error;
 		if (p && !IS_ERR(p))
 			goto read_first_shown;
@@ -664,32 +664,32 @@ ssize_t seq_read_iter(struct kiocb *iocb, struct iov_iter *iter)
 			err = PTR_ERR(p);
 			if (!p || IS_ERR(p))	// EOF or an error
 				break;
-			p_val = __safec_seq_ulong_from_ptr(p);
-			err = __safec_seq_op_show_u(m, p_val);
+			p_val = __ksc_seq_ulong_from_ptr(p);
+			err = __ksc_seq_op_show_u(m, p_val);
 read_first_shown:
 			if (err < 0)		// hard error
 				break;
 			if (unlikely(err))	// ->show() says "skip it"
 				m->count = 0;
 			if (unlikely(!m->count)) { // empty record
-				p = __safec_seq_op_next_u(m, p_val);
-				p_val = __safec_seq_ulong_from_ptr(p);
+				p = __ksc_seq_op_next_u(m, p_val);
+				p_val = __ksc_seq_ulong_from_ptr(p);
 				continue;
 			}
-			if (!__safec_seq_has_overflowed(m)) // got it
+			if (!__ksc_seq_has_overflowed(m)) // got it
 				goto Fill;
 			// need a bigger buffer
-			__safec_seq_op_stop_u(m, p_val);
-			__safec_seq_drop_buf(m);
+			__ksc_seq_op_stop_u(m, p_val);
+			__ksc_seq_drop_buf(m);
 			m->count = 0;
-			__safec_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
-			if (!__safec_seq_has_buf(m))
+			__ksc_seq_set_buf(m, seq_buf_alloc(m->size <<= 1));
+			if (!__ksc_seq_has_buf(m))
 				goto Enomem;
-			p = __safec_seq_op_start(m);
-			p_val = __safec_seq_ulong_from_ptr(p);
+			p = __ksc_seq_op_start(m);
+			p_val = __ksc_seq_ulong_from_ptr(p);
 		}
 		// EOF or an error
-		__safec_seq_op_stop_u(m, p_val);
+		__ksc_seq_op_stop_u(m, p_val);
 		m->count = 0;
 		goto Done;
 	}
@@ -701,25 +701,25 @@ Fill:
 		size_t offs = m->count;
 		loff_t pos = m->index;
 
-		p = __safec_seq_op_next_u(m, p_val);
-		p_val = __safec_seq_ulong_from_ptr(p);
+		p = __ksc_seq_op_next_u(m, p_val);
+		p_val = __ksc_seq_ulong_from_ptr(p);
 		if (pos == m->index) {
-			__safec_seq_warn_bad_next(m);
+			__ksc_seq_warn_bad_next(m);
 			m->index++;
 		}
 		if (!p || IS_ERR(p))	// no next record for us
 			break;
-		if (m->count >= __safec_iov_iter_count(iter))
+		if (m->count >= __ksc_iov_iter_count(iter))
 			break;
-		err = __safec_seq_op_show_u(m, p_val);
+		err = __ksc_seq_op_show_u(m, p_val);
 		if (err > 0) {		// ->show() says "skip it"
 			m->count = offs;
-		} else if (err || __safec_seq_has_overflowed(m)) {
+		} else if (err || __ksc_seq_has_overflowed(m)) {
 			m->count = offs;
 			break;
 		}
 	}
-	__safec_seq_op_stop_u(m, p_val);
+	__ksc_seq_op_stop_u(m, p_val);
 	__unsafe {
 		n = copy_to_iter(seq_buf_ptr(m), m->count, iter);
 	}
@@ -873,7 +873,7 @@ int seq_release(struct inode *inode, struct file *file)
 {
 	struct seq_file *m = file_seq(file);
 #ifdef __SAFE_C__
-	__safec_seq_free(m);
+	__ksc_seq_free(m);
 #else
 	kvfree(m->buf);
 	kmem_cache_free(seq_file_cache, m);
@@ -900,14 +900,14 @@ void seq_escape_mem(struct seq_file *m, const char *src, size_t len,
 {
 	char *_Unchecked __safec_nullable __single buf = NULL;
 #ifdef __SAFE_C__
-	size_t size = __safec_seq_get_buf_call(m, &buf);
-	int ret = __safec_seq_escape_mem_into(src, len, buf, size, flags, esc);
+	size_t size = __ksc_seq_get_buf_call(m, &buf);
+	int ret = __ksc_seq_escape_mem_into(src, len, buf, size, flags, esc);
 #else
 	size_t size = seq_get_buf(m, &buf);
 	int ret = string_escape_mem(src, len, buf, size, flags, esc);
 #endif
 #ifdef __SAFE_C__
-	__safec_seq_commit(m, ret < size ? ret : -1);
+	__ksc_seq_commit(m, ret < size ? ret : -1);
 #else
 	seq_commit(m, ret < size ? ret : -1);
 #endif
@@ -1023,7 +1023,7 @@ int seq_path(struct seq_file *m, const struct path *path, const char *esc)
 {
 	char *_Unchecked __safec_nullable __single buf = NULL;
 #ifdef __SAFE_C__
-	size_t size = __safec_seq_get_buf_call(m, &buf);
+	size_t size = __ksc_seq_get_buf_call(m, &buf);
 #else
 	size_t size = seq_get_buf(m, &buf);
 #endif
@@ -1031,7 +1031,7 @@ int seq_path(struct seq_file *m, const struct path *path, const char *esc)
 
 	if (size) {
 #ifdef __SAFE_C__
-		res = __safec_seq_path_buf(path, buf, size, esc);
+		res = __ksc_seq_path_buf(path, buf, size, esc);
 #else
 		char *p = d_path(path, buf, size);
 		if (!IS_ERR(p)) {
@@ -1042,7 +1042,7 @@ int seq_path(struct seq_file *m, const struct path *path, const char *esc)
 #endif
 	}
 #ifdef __SAFE_C__
-	__safec_seq_commit(m, res);
+	__ksc_seq_commit(m, res);
 #else
 	seq_commit(m, res);
 #endif
@@ -1073,7 +1073,7 @@ int seq_path_root(struct seq_file *m, const struct path *path,
 {
 	char *_Unchecked __safec_nullable __single buf = NULL;
 #ifdef __SAFE_C__
-	size_t size = __safec_seq_get_buf_call(m, &buf);
+	size_t size = __ksc_seq_get_buf_call(m, &buf);
 #else
 	size_t size = seq_get_buf(m, &buf);
 #endif
@@ -1083,7 +1083,7 @@ int seq_path_root(struct seq_file *m, const struct path *path,
 #ifdef __SAFE_C__
 		bool skip = false;
 
-		res = __safec_seq_path_root_buf(path, root, buf, size, esc, &skip);
+		res = __ksc_seq_path_root_buf(path, root, buf, size, esc, &skip);
 		if (skip)
 			return SEQ_SKIP;
 #else
@@ -1103,7 +1103,7 @@ int seq_path_root(struct seq_file *m, const struct path *path,
 #endif
 	}
 #ifdef __SAFE_C__
-	__safec_seq_commit(m, res);
+	__ksc_seq_commit(m, res);
 #else
 	seq_commit(m, res);
 #endif
@@ -1118,7 +1118,7 @@ int seq_dentry(struct seq_file *m, struct dentry *dentry, const char *esc)
 {
 	char *_Unchecked __safec_nullable __single buf = NULL;
 #ifdef __SAFE_C__
-	size_t size = __safec_seq_get_buf_call(m, &buf);
+	size_t size = __ksc_seq_get_buf_call(m, &buf);
 #else
 	size_t size = seq_get_buf(m, &buf);
 #endif
@@ -1126,7 +1126,7 @@ int seq_dentry(struct seq_file *m, struct dentry *dentry, const char *esc)
 
 	if (size) {
 #ifdef __SAFE_C__
-		res = __safec_seq_dentry_buf(dentry, buf, size, esc);
+		res = __ksc_seq_dentry_buf(dentry, buf, size, esc);
 #else
 		char *p = dentry_path(dentry, buf, size);
 		if (!IS_ERR(p)) {
@@ -1137,7 +1137,7 @@ int seq_dentry(struct seq_file *m, struct dentry *dentry, const char *esc)
 #endif
 	}
 #ifdef __SAFE_C__
-	__safec_seq_commit(m, res);
+	__ksc_seq_commit(m, res);
 #else
 	seq_commit(m, res);
 #endif
@@ -1165,7 +1165,7 @@ int single_open(struct file *file, int (*show)(struct seq_file *, void *),
 		void *data)
 {
 #ifdef __SAFE_C__
-	return __safec_single_open(file, show, data,
+	return __ksc_single_open(file, show, data,
 				   single_start, single_next, single_stop);
 #else
 	struct seq_operations *op = kmalloc_obj(*op, GFP_KERNEL_ACCOUNT);
@@ -1197,7 +1197,7 @@ int single_open_size(struct file *file, int (*show)(struct seq_file *, void *),
 	ret = single_open(file, show, data);
 	if (ret) {
 #ifdef __SAFE_C__
-		__safec_seq_kvfree_buf(buf);
+		__ksc_seq_kvfree_buf(buf);
 #else
 		kvfree(buf);
 #endif
@@ -1206,7 +1206,7 @@ int single_open_size(struct file *file, int (*show)(struct seq_file *, void *),
 #ifdef __SAFE_C__
 	{
 		struct seq_file *seq = file_seq(file);
-		__safec_seq_set_buf(seq, buf);
+		__ksc_seq_set_buf(seq, buf);
 		seq->size = size;
 	}
 #else
@@ -1219,11 +1219,11 @@ EXPORT_SYMBOL(single_open_size);
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline int
-__safec_single_release(struct inode *inode, struct file *file)
+__ksc_single_release(struct inode *inode, struct file *file)
 {
-	const struct seq_operations *op = __safec_seq_op(file_seq(file));
+	const struct seq_operations *op = __ksc_seq_op(file_seq(file));
 	int res = seq_release(inode, file);
-	__safec_seq_free_op(op);
+	__ksc_seq_free_op(op);
 	return res;
 }
 #endif
@@ -1231,7 +1231,7 @@ __safec_single_release(struct inode *inode, struct file *file)
 int single_release(struct inode *inode, struct file *file)
 {
 #ifdef __SAFE_C__
-	return __safec_single_release(inode, file);
+	return __ksc_single_release(inode, file);
 #else
 	const struct seq_operations *op = file_seq(file)->op;
 	int res = seq_release(inode, file);
@@ -1246,7 +1246,7 @@ int seq_release_private(struct inode *inode, struct file *file)
 	struct seq_file *seq = file_seq(file);
 
 #ifdef __SAFE_C__
-	__safec_seq_free_private(seq);
+	__ksc_seq_free_private(seq);
 #else
 	kfree(seq->private);
 	seq->private = NULL;
@@ -1555,7 +1555,7 @@ struct list_head *seq_list_start(struct list_head *head, loff_t pos)
 	}
 
 #ifdef __SAFE_C__
-	return __safec_seq_null_lh(head);
+	return __ksc_seq_null_lh(head);
 #else
 	return NULL;
 #endif
@@ -1630,7 +1630,7 @@ struct hlist_node *seq_hlist_start(struct hlist_head *head, loff_t pos)
 				return node;
 	}
 #ifdef __SAFE_C__
-	return __safec_seq_null_hn(head);
+	return __ksc_seq_null_hn(head);
 #else
 	return NULL;
 #endif
@@ -1805,7 +1805,7 @@ EXPORT_SYMBOL(seq_hlist_next_percpu);
 void __init seq_file_init(void)
 {
 #ifdef __SAFE_C__
-	__safec_seq_init_cache();
+	__ksc_seq_init_cache();
 #else
 	seq_file_cache = KMEM_CACHE(seq_file, SLAB_ACCOUNT|SLAB_PANIC);
 #endif

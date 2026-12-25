@@ -2879,7 +2879,7 @@ intel_call_drain_pebs(struct pt_regs *regs, struct perf_sample_data *data)
 }
 
 __unsafe static __always_inline void
-__safec_intel_enable_event(struct perf_event *event, u64 enable_mask)
+__ksc_intel_enable_event(struct perf_event *event, u64 enable_mask)
 {
 	__x86_pmu_enable_event(&event->hw, enable_mask);
 }
@@ -3061,7 +3061,7 @@ static void intel_pmu_nhm_workaround(void)
 
 		if (event) {
 			x86_call_pmu_set_period(event);
-			__safec_intel_enable_event(event,
+			__ksc_intel_enable_event(event,
 						   ARCH_PERFMON_EVENTSEL_ENABLE);
 		} else
 			wrmsrq(MSR_ARCH_PERFMON_EVENTSEL0 + i, 0x0);
@@ -4621,7 +4621,7 @@ __intel_shared_reg_put_constraints(struct cpu_hw_events *cpuc,
 }
 
 __unsafe static __always_inline struct event_constraint *_Static __safec_nullable
-__safec_intel_shared_reg_get(struct cpu_hw_events *cpuc,
+__ksc_intel_shared_reg_get(struct cpu_hw_events *cpuc,
 			     struct perf_event *event,
 			     bool is_branch)
 {
@@ -4631,7 +4631,7 @@ __safec_intel_shared_reg_get(struct cpu_hw_events *cpuc,
 }
 
 __unsafe static __always_inline void
-__safec_intel_shared_reg_put(struct cpu_hw_events *cpuc,
+__ksc_intel_shared_reg_put(struct cpu_hw_events *cpuc,
 			     struct perf_event *event,
 			     bool is_branch)
 {
@@ -4649,15 +4649,15 @@ intel_shared_regs_constraints(struct cpu_hw_events *cpuc,
 
 	__unsafe { xidx = event->hw.extra_reg.idx; }
 	if (xidx != EXTRA_REG_NONE) {
-		c = __safec_intel_shared_reg_get(cpuc, event, false);
+		c = __ksc_intel_shared_reg_get(cpuc, event, false);
 		if (c == &emptyconstraint)
 			return c;
 	}
 	__unsafe { bidx = event->hw.branch_reg.idx; }
 	if (bidx != EXTRA_REG_NONE) {
-		d = __safec_intel_shared_reg_get(cpuc, event, true);
+		d = __ksc_intel_shared_reg_get(cpuc, event, true);
 		if (d == &emptyconstraint) {
-			__safec_intel_shared_reg_put(cpuc, event, false);
+			__ksc_intel_shared_reg_put(cpuc, event, false);
 			c = d;
 		}
 	}
@@ -5933,7 +5933,7 @@ static void core_pmu_enable_all(int added)
 		if (!event || event->attr.exclude_host)
 			continue;
 
-		__safec_intel_enable_event(event, ARCH_PERFMON_EVENTSEL_ENABLE);
+		__ksc_intel_enable_event(event, ARCH_PERFMON_EVENTSEL_ENABLE);
 	}
 }
 
@@ -6576,7 +6576,7 @@ static void __intel_pmu_check_dyn_constr(struct event_constraint *constr,
 		if (new_weight <= 1)
 			continue;
 
-		for_each_event_constraint(c2, __safec_ec_next(c1)) {
+		for_each_event_constraint(c2, __ksc_ec_next(c1)) {
 			bool check_fail = false;
 
 			check_mask = c2->idxmsk64 & mask;

@@ -52,7 +52,10 @@
 struct pericom8250 {
 	void __iomem *virt;
 	unsigned int nr;
-	struct uart_8250_port *uport[];
+#ifdef __SAFE_C__
+	unsigned int nr_alloc;
+#endif
+	struct uart_8250_port *uport[] __safec_counted_by(nr_alloc);
 };
 
 static void pericom_do_set_divisor(struct uart_port *port, unsigned int baud,
@@ -92,7 +95,7 @@ static void pericom_do_set_divisor(struct uart_port *port, unsigned int baud,
 __unsafe static int pericom8250_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	unsigned int nr, i, bar = 0, maxnr;
-	struct pericom8250 *__PR_SINGLE pericom;
+	struct pericom8250 *pericom;
 	struct uart_8250_port uart;
 	int ret;
 
@@ -110,13 +113,22 @@ __unsafe static int pericom8250_probe(struct pci_dev *pdev, const struct pci_dev
 		nr = 1;
 
 #ifdef __SAFE_C__
-	pericom = __unsafe_forge_single(struct pericom8250 *,
-		devm_kzalloc(&pdev->dev, struct_size(pericom, uport, nr), GFP_KERNEL));
+	{
+		void *__single raw = devm_kzalloc(&pdev->dev,
+					 struct_size(pericom, uport, nr),
+					 GFP_KERNEL);
+		if (!raw)
+			return -ENOMEM;
+		pericom = __unsafe_forge_bidi_indexable(
+			struct pericom8250 *, raw,
+			struct_size(pericom, uport, nr));
+		pericom->nr_alloc = nr;
+	}
 #else
 	pericom = devm_kzalloc_flex(&pdev->dev, *pericom, uport, nr);
-#endif
 	if (!pericom)
 		return -ENOMEM;
+#endif
 	pericom->nr = nr;
 
 	pericom->virt = pcim_iomap(pdev, bar, 0);

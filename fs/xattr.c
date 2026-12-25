@@ -34,7 +34,7 @@ struct sx_key {
 };
 
 #ifdef __SAFE_C__
-static inline const char *__safec_advance_str(const char *s, size_t n)
+static inline const char *__ksc_advance_str(const char *s, size_t n)
 {
 	while (n-- && *s)
 		s++;
@@ -355,7 +355,7 @@ strcmp_prefix(const char *a, const char *a_prefix)
  */
 #ifdef __SAFE_C__
 __unsafe static inline const struct xattr_handler *__safec_nullable
-__safec_sb_xattr_handler_at(const struct super_block *sb, size_t idx)
+__ksc_sb_xattr_handler_at(const struct super_block *sb, size_t idx)
 {
 	const struct xattr_handler *__safec_nullable const *__unsafe_indexable p = sb->s_xattr;
 
@@ -364,7 +364,7 @@ __safec_sb_xattr_handler_at(const struct super_block *sb, size_t idx)
 
 #define for_each_sb_xattr_handler(sb, handler)				\
 	for (size_t __xh_i = 0;						\
-	     ((handler) = __safec_sb_xattr_handler_at((sb), __xh_i)) != NULL; \
+	     ((handler) = __ksc_sb_xattr_handler_at((sb), __xh_i)) != NULL; \
 	     __xh_i++)
 #else
 #define for_each_sb_xattr_handler(sb, handler)				\
@@ -572,7 +572,7 @@ xattr_resolve_and_get_alloc(struct dentry *dentry, const char *name,
 
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-	name = __safec_advance_str(name, prefix_len);
+	name = __ksc_advance_str(name, prefix_len);
 	return xattr_getxattr_alloc_finish(handler, dentry, name, xattr_value,
 					   xattr_size, flags);
 }
@@ -588,7 +588,7 @@ xattr_resolve_and_call_get(struct dentry *dentry, struct inode *inode,
 
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-	name = __safec_advance_str(name, prefix_len);
+	name = __ksc_advance_str(name, prefix_len);
 	return xattr_handler_call_get(handler, dentry, inode, name,
 				      value, size);
 }
@@ -603,7 +603,7 @@ xattr_resolve_and_call_remove(const struct mnt_idmap *idmap,
 
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-	name = __safec_advance_str(name, prefix_len);
+	name = __ksc_advance_str(name, prefix_len);
 	return xattr_handler_call_remove_dentry(handler, idmap, dentry, name);
 }
 
@@ -634,7 +634,7 @@ xattr_resolve_and_call_set(const struct mnt_idmap *idmap, struct dentry *dentry,
 
 	if (IS_ERR(handler))
 		return PTR_ERR(handler);
-	name = __safec_advance_str(name, prefix_len);
+	name = __ksc_advance_str(name, prefix_len);
 	return xattr_handler_call_set(handler, idmap, dentry, inode, name,
 				      value, size, flags);
 }
@@ -740,7 +740,7 @@ int __vfs_setxattr_noperm(const struct mnt_idmap *idmap,
 		if (issec) {
 #ifdef __SAFE_C__
 			const char *__null_terminated suffix =
-				__safec_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
+				__ksc_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
 #else
 			const char *suffix = name + XATTR_SECURITY_PREFIX_LEN;
 #endif
@@ -1007,7 +1007,7 @@ vfs_getxattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 				XATTR_SECURITY_PREFIX_LEN)) {
 #ifdef __SAFE_C__
 		const char *__null_terminated suffix =
-			__safec_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
+			__ksc_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
 		int ret = xattr_getsecurity(idmap, xattr_d_inode(dentry),
 					    suffix, value, size);
 #else
@@ -2887,7 +2887,7 @@ static bool xattr_is_maclabel(const char *name)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated suffix =
-		__safec_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
+		__ksc_advance_str(name, XATTR_SECURITY_PREFIX_LEN);
 #else
 	const char *suffix = name + XATTR_SECURITY_PREFIX_LEN;
 #endif

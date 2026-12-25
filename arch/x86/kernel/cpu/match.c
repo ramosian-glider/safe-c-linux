@@ -35,7 +35,7 @@
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline const struct x86_cpu_id *
-__safec_next_cpu_id(const struct x86_cpu_id *m)
+__ksc_next_cpu_id(const struct x86_cpu_id *m)
 {
 	return __unsafe_forge_single(const struct x86_cpu_id *,
 				     (unsigned long)m + sizeof(*m));
@@ -67,7 +67,7 @@ const struct x86_cpu_id *__safec_nullable x86_match_cpu(const struct x86_cpu_id 
 		return m;
 next:
 #ifdef __SAFE_C__
-		m = __safec_next_cpu_id(m);
+		m = __ksc_next_cpu_id(m);
 #else
 		m++;
 #endif

@@ -416,7 +416,7 @@ static long change_softleaf_pte(struct vm_area_struct *vma,
 		 */
 		if (uffd_prot_resolve) {
 #ifdef __SAFE_C__
-			pte_clear(__safec_vma_mm(vma), addr, pte);
+			pte_clear(__ksc_vma_mm(vma), addr, pte);
 #else
 			pte_clear(vma->vm_mm, addr, pte);
 #endif
@@ -434,7 +434,7 @@ static long change_softleaf_pte(struct vm_area_struct *vma,
 
 	if (!pte_same(oldpte, newpte)) {
 #ifdef __SAFE_C__
-		set_pte_at(__safec_vma_mm(vma), addr, pte, newpte);
+		set_pte_at(__ksc_vma_mm(vma), addr, pte, newpte);
 #else
 		set_pte_at(vma->vm_mm, addr, pte, newpte);
 #endif
@@ -527,7 +527,7 @@ static long change_pte_range(struct mmu_gather *tlb,
 		is_private_single_threaded = vma_is_single_threaded_private(vma);
 
 #ifdef __SAFE_C__
-	flush_tlb_batched_pending(__safec_vma_mm(vma));
+	flush_tlb_batched_pending(__ksc_vma_mm(vma));
 #else
 	flush_tlb_batched_pending(vma->vm_mm);
 #endif
@@ -610,7 +610,7 @@ static long change_pte_range(struct mmu_gather *tlb,
 				 * exist.  Doing that by install a marker.
 				 */
 #ifdef __SAFE_C__
-				set_pte_at(__safec_vma_mm(vma), addr, pte,
+				set_pte_at(__ksc_vma_mm(vma), addr, pte,
 					   make_pte_marker(PTE_MARKER_UFFD_WP));
 #else
 				set_pte_at(vma->vm_mm, addr, pte,
@@ -677,7 +677,7 @@ pgtable_populate_needed(struct vm_area_struct *vma, unsigned long cp_flags)
 	({								\
 		long err = 0;						\
 		if (unlikely(pgtable_populate_needed(vma, cp_flags))) {	\
-			if (pte_alloc(__safec_vma_mm(vma), pmd))	\
+			if (pte_alloc(__ksc_vma_mm(vma), pmd))	\
 				err = -ENOMEM;				\
 		}							\
 		err;							\
@@ -704,7 +704,7 @@ pgtable_populate_needed(struct vm_area_struct *vma, unsigned long cp_flags)
 	  ({								\
 		long err = 0;						\
 		if (unlikely(pgtable_populate_needed(vma, cp_flags))) {	\
-			low##_t *p = low##_alloc(__safec_vma_mm(vma),	\
+			low##_t *p = low##_alloc(__ksc_vma_mm(vma),	\
 						 high, addr);		\
 			if (p == NULL)					\
 				err = -ENOMEM;				\
@@ -828,7 +828,7 @@ again:
 #ifdef __SAFE_C__
 			mmu_notifier_range_init(&range,
 						MMU_NOTIFY_PROTECTION_VMA, 0,
-						__safec_vma_mm(vma), addr, end);
+						__ksc_vma_mm(vma), addr, end);
 #else
 			mmu_notifier_range_init(&range,
 						MMU_NOTIFY_PROTECTION_VMA, 0,
@@ -892,7 +892,7 @@ static long change_protection_range(struct mmu_gather *tlb,
 		unsigned long end, pgprot_t newprot, unsigned long cp_flags)
 {
 #ifdef __SAFE_C__
-	struct mm_struct *mm = __safec_vma_mm(vma);
+	struct mm_struct *mm = __ksc_vma_mm(vma);
 #else
 	struct mm_struct *mm = vma->vm_mm;
 #endif
@@ -1012,7 +1012,7 @@ static const struct mm_walk_ops prot_none_walk_ops = {
 
 #ifdef __SAFE_C__
 static __always_inline vma_flags_t
-__safec_read_once_vma_flags(const struct vm_area_struct *vma)
+__ksc_read_once_vma_flags(const struct vm_area_struct *vma)
 {
 	vma_flags_t flags = EMPTY_VMA_FLAGS;
 	int i;
@@ -1031,7 +1031,7 @@ mprotect_fixup(struct vma_iterator *vmi, struct mmu_gather *tlb,
 {
 #ifdef __SAFE_C__
 	struct mm_struct *mm;
-	const vma_flags_t old_vma_flags = __safec_read_once_vma_flags(vma);
+	const vma_flags_t old_vma_flags = __ksc_read_once_vma_flags(vma);
 #else
 	struct mm_struct *mm = vma->vm_mm;
 	const vma_flags_t old_vma_flags = READ_ONCE(vma->flags);
@@ -1081,7 +1081,7 @@ mprotect_fixup(struct vma_iterator *vmi, struct mmu_gather *tlb,
 	 */
 	if (vma_flags_test(&new_vma_flags, VMA_WRITE_BIT)) {
 #ifdef __SAFE_C__
-		mm = __safec_vma_mm(vma);
+		mm = __ksc_vma_mm(vma);
 #endif
 		/* Check space limits when area turns into data. */
 		if (!may_expand_vm(mm, &new_vma_flags, nrpages) &&
@@ -1142,7 +1142,7 @@ mprotect_fixup(struct vma_iterator *vmi, struct mmu_gather *tlb,
 		populate_vma_page_range(vma, start, end, NULL);
 
 #ifdef __SAFE_C__
-	mm = __safec_vma_mm(vma);
+	mm = __ksc_vma_mm(vma);
 #endif
 	vm_stat_account(mm, vma_flags_to_legacy(old_vma_flags), -nrpages);
 	newflags = vma_flags_to_legacy(new_vma_flags);

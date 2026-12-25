@@ -1935,9 +1935,12 @@ const struct attribute_group aspm_ctrl_attr_group = {
 	.is_visible = aspm_ctrl_attrs_are_visible,
 };
 
-static int __init pcie_aspm_disable(char *str)
+static int __init pcie_aspm_disable(char *__safec_nullable str)
 {
 	const char *__null_terminated s;
+
+	if (!str)
+		return 0;
 
 	__unsafe { s = __unsafe_forge_null_terminated(const char *, str); }
 	if (!strcmp(s, "off")) {

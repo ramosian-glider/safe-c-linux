@@ -86,24 +86,24 @@ clockevent_to_channel(struct clock_event_device *evt)
 	return container_of(evt, struct hpet_channel, evt);
 }
 
-__unsafe static __always_inline unsigned int __safec_hpet_readl(unsigned int a)
+__unsafe static __always_inline unsigned int __ksc_hpet_readl(unsigned int a)
 {
 	return readl(__unsafe_forge_bidi_indexable(void __iomem *, hpet_virt_address,
 						   HPET_MMAP_SIZE) + a);
 }
 
-__unsafe static __always_inline void __safec_hpet_writel(unsigned int d, unsigned int a)
+__unsafe static __always_inline void __ksc_hpet_writel(unsigned int d, unsigned int a)
 {
 	writel(d, __unsafe_forge_bidi_indexable(void __iomem *, hpet_virt_address,
 						HPET_MMAP_SIZE) + a);
 }
 
-__unsafe static inline void __safec_hpet_set_mapping(void)
+__unsafe static inline void __ksc_hpet_set_mapping(void)
 {
 	hpet_virt_address = ioremap(hpet_address, HPET_MMAP_SIZE);
 }
 
-static inline void __safec_hpet_iounmap(void __iomem *_Unchecked __safec_nullable addr)
+static inline void __ksc_hpet_iounmap(void __iomem *_Unchecked __safec_nullable addr)
 {
 	__unsafe {
 		iounmap(addr);
@@ -111,25 +111,25 @@ static inline void __safec_hpet_iounmap(void __iomem *_Unchecked __safec_nullabl
 }
 
 __unsafe static inline struct hpet_channel *_Unchecked __safec_counted_by_or_null(n)
-__safec_alloc_hpet_channels(unsigned int n)
+__ksc_alloc_hpet_channels(unsigned int n)
 {
 	return kzalloc_objs(struct hpet_channel, n);
 }
 
 __unsafe static inline void
-__safec_set_evt_cpumask(struct clock_event_device *evt, unsigned int cpu)
+__ksc_set_evt_cpumask(struct clock_event_device *evt, unsigned int cpu)
 {
 	evt->cpumask = cpumask_of(cpu);
 }
 
 __unsafe static inline const char *__null_terminated __safec_nullable
-__safec_hpet_cstr(char *__safec_nullable str)
+__ksc_hpet_cstr(char *__safec_nullable str)
 {
 	return str ? __unsafe_forge_null_terminated(const char *, str) : NULL;
 }
 
 static inline const char *__null_terminated __safec_nullable
-__safec_hpet_next_opt(const char *__null_terminated s)
+__ksc_hpet_next_opt(const char *__null_terminated s)
 {
 	const char *__null_terminated __safec_nullable next = strchr(s, ',');
 
@@ -146,7 +146,7 @@ struct hpet_channel *clockevent_to_channel(struct clock_event_device *evt)
 inline unsigned int hpet_readl(unsigned int a)
 {
 #ifdef __SAFE_C__
-	return __safec_hpet_readl(a);
+	return __ksc_hpet_readl(a);
 #else
 	return readl(hpet_virt_address + a);
 #endif
@@ -155,7 +155,7 @@ inline unsigned int hpet_readl(unsigned int a)
 static inline void hpet_writel(unsigned int d, unsigned int a)
 {
 #ifdef __SAFE_C__
-	__safec_hpet_writel(d, a);
+	__ksc_hpet_writel(d, a);
 #else
 	writel(d, hpet_virt_address + a);
 #endif
@@ -163,7 +163,7 @@ static inline void hpet_writel(unsigned int d, unsigned int a)
 
 #ifdef __SAFE_C__
 __unsafe static inline void
-__safec_init_hpet_channels(struct hpet_channel *_Unchecked __safec_counted_by(channels) hc,
+__ksc_init_hpet_channels(struct hpet_channel *_Unchecked __safec_counted_by(channels) hc,
 			   unsigned int channels)
 {
 	unsigned int i, irq;
@@ -194,7 +194,7 @@ __safec_init_hpet_channels(struct hpet_channel *_Unchecked __safec_counted_by(ch
 static inline void hpet_set_mapping(void)
 {
 #ifdef __SAFE_C__
-	__safec_hpet_set_mapping();
+	__ksc_hpet_set_mapping();
 #else
 	hpet_virt_address = ioremap(hpet_address, HPET_MMAP_SIZE);
 #endif
@@ -204,7 +204,7 @@ static inline void hpet_clear_mapping(void)
 {
 	if (hpet_virt_address)
 #ifdef __SAFE_C__
-		__safec_hpet_iounmap(hpet_virt_address);
+		__ksc_hpet_iounmap(hpet_virt_address);
 #else
 		iounmap(hpet_virt_address);
 #endif
@@ -214,11 +214,15 @@ static inline void hpet_clear_mapping(void)
 /*
  * HPET command line enable / disable
  */
-static int __init hpet_setup(char *str)
+static int __init hpet_setup(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated __safec_nullable s = __safec_hpet_cstr(str);
+	const char *__null_terminated __safec_nullable s;
 
+	if (!str)
+		return 1;
+
+	s = __ksc_hpet_cstr(str);
 	while (s) {
 		if (!strncmp("disable", s, 7))
 			boot_hpet_disable = true;
@@ -226,7 +230,7 @@ static int __init hpet_setup(char *str)
 			hpet_force_user = true;
 		if (!strncmp("verbose", s, 7))
 			hpet_verbose = true;
-		s = __safec_hpet_next_opt(s);
+		s = __ksc_hpet_next_opt(s);
 	}
 #else
 	while (str) {
@@ -247,7 +251,7 @@ static int __init hpet_setup(char *str)
 }
 __setup("hpet=", hpet_setup);
 
-static int __init disable_hpet(char *str)
+static int __init disable_hpet(char *__safec_nullable str)
 {
 	boot_hpet_disable = true;
 	return 1;
@@ -539,7 +543,7 @@ static void hpet_init_clockevent(struct hpet_channel *hc, unsigned int rating)
 	evt->name		= hc->name;
 #endif
 #ifdef __SAFE_C__
-	__safec_set_evt_cpumask(evt, hc->cpu);
+	__ksc_set_evt_cpumask(evt, hc->cpu);
 #else
 	evt->cpumask		= cpumask_of(hc->cpu);
 #endif
@@ -1145,7 +1149,7 @@ static bool __init hpet_is_pc10_damaged(void)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_hpet_setup_legacy_channels(void)
+__unsafe static __always_inline void __ksc_hpet_setup_legacy_channels(void)
 {
 	hpet_legacy_clockevent_register(&hpet_base.channels[0]);
 	hpet_base.channels[0].mode = HPET_MODE_LEGACY;
@@ -1153,12 +1157,12 @@ __unsafe static __always_inline void __safec_hpet_setup_legacy_channels(void)
 		hpet_base.channels[1].mode = HPET_MODE_LEGACY;
 }
 
-__unsafe static __always_inline void __safec_hpet_register_cs(u32 freq)
+__unsafe static __always_inline void __ksc_hpet_register_cs(u32 freq)
 {
 	clocksource_register_hz(&clocksource_hpet, freq);
 }
 
-__unsafe static inline void __safec_free_hpet_channels(void)
+__unsafe static inline void __ksc_free_hpet_channels(void)
 {
 	kfree(hpet_base.channels);
 	__safec_set(hpet_base.channels, hpet_base.nr_channels, NULL, 0);
@@ -1223,7 +1227,7 @@ int __init hpet_enable(void)
 
 #ifdef __SAFE_C__
 	__unsafe {
-		hc = __safec_alloc_hpet_channels(channels);
+		hc = __ksc_alloc_hpet_channels(channels);
 	}
 #else
 	hc = kzalloc_objs(*hc, channels);
@@ -1244,7 +1248,7 @@ int __init hpet_enable(void)
 
 	/* Read, store and sanitize the per channel configuration */
 #ifdef __SAFE_C__
-	__safec_init_hpet_channels(hc, channels);
+	__ksc_init_hpet_channels(hc, channels);
 #else
 	for (i = 0; i < channels; i++, hc++) {
 		hc->num = i;
@@ -1275,14 +1279,14 @@ int __init hpet_enable(void)
 		goto out_nohpet;
 
 #ifdef __SAFE_C__
-	__safec_hpet_register_cs((u32)hpet_freq);
+	__ksc_hpet_register_cs((u32)hpet_freq);
 #else
 	clocksource_register_hz(&clocksource_hpet, (u32)hpet_freq);
 #endif
 
 	if (id & HPET_ID_LEGSUP) {
 #ifdef __SAFE_C__
-		__safec_hpet_setup_legacy_channels();
+		__ksc_hpet_setup_legacy_channels();
 #else
 		hpet_legacy_clockevent_register(&hpet_base.channels[0]);
 		hpet_base.channels[0].mode = HPET_MODE_LEGACY;
@@ -1295,7 +1299,7 @@ int __init hpet_enable(void)
 
 out_nohpet:
 #ifdef __SAFE_C__
-	__safec_free_hpet_channels();
+	__ksc_free_hpet_channels();
 #else
 	kfree(hpet_base.channels);
 	hpet_base.channels = NULL;

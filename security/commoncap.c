@@ -32,7 +32,7 @@
 
 #ifdef __SAFE_C__
 static __always_inline struct user_namespace *__safec_nullable
-__safec_ns_parent(const struct user_namespace *ns)
+__ksc_ns_parent(const struct user_namespace *ns)
 {
 	struct user_namespace *__safec_nullable p;
 
@@ -41,7 +41,7 @@ __safec_ns_parent(const struct user_namespace *ns)
 }
 
 static __always_inline struct cred *__safec_nullable
-__safec_bprm_cred(const struct linux_binprm *bprm)
+__ksc_bprm_cred(const struct linux_binprm *bprm)
 {
 	struct cred *__safec_nullable p;
 
@@ -50,25 +50,25 @@ __safec_bprm_cred(const struct linux_binprm *bprm)
 }
 
 __unsafe static __always_inline struct user_namespace *
-__safec_dentry_user_ns(const struct dentry *dentry)
+__ksc_dentry_user_ns(const struct dentry *dentry)
 {
 	return dentry->d_sb->s_user_ns;
 }
 
 __unsafe static __always_inline struct user_namespace *
-__safec_inode_user_ns(const struct inode *inode)
+__ksc_inode_user_ns(const struct inode *inode)
 {
 	return inode->i_sb->s_user_ns;
 }
 
 __unsafe static __always_inline struct user_namespace *
-__safec_cred_user_ns(const struct cred *cred)
+__ksc_cred_user_ns(const struct cred *cred)
 {
 	return cred->user_ns;
 }
 
 __unsafe static __always_inline const struct cred *_Static
-__safec_current_cred(void)
+__ksc_current_cred(void)
 {
 	return current_cred();
 }
@@ -99,29 +99,29 @@ safec_current_ns_capable(int cap)
 }
 
 __unsafe static __always_inline const struct cred *_Static
-__safec_task_cred(const struct task_struct *p)
+__ksc_task_cred(const struct task_struct *p)
 {
 	return __task_cred(p);
 }
 
-__unsafe static __always_inline bool __safec_issecure(unsigned int mode)
+__unsafe static __always_inline bool __ksc_issecure(unsigned int mode)
 {
 	return issecure(mode);
 }
 
 __unsafe static __always_inline bool
-__safec_cap_ambient_ok(const struct cred *cred)
+__ksc_cap_ambient_ok(const struct cred *cred)
 {
 	return cap_ambient_invariant_ok(cred);
 }
 
 __unsafe static __always_inline struct inode *__safec_nullable
-__safec_d_backing_inode(const struct dentry *dentry)
+__ksc_d_backing_inode(const struct dentry *dentry)
 {
 	return d_backing_inode(dentry);
 }
 
-__unsafe static __always_inline void __safec_set_current_flags(unsigned int flag)
+__unsafe static __always_inline void __ksc_set_current_flags(unsigned int flag)
 {
 	current->flags |= flag;
 }
@@ -212,14 +212,14 @@ static inline int cap_capable_helper(const struct cred *cred,
 		 * user namespace has all caps.
 		 */
 #ifdef __SAFE_C__
-		if ((__safec_ns_parent(ns) == cred_ns) && uid_eq(ns->owner, cred->euid))
+		if ((__ksc_ns_parent(ns) == cred_ns) && uid_eq(ns->owner, cred->euid))
 			return 0;
 
 		/*
 		 * If you have a capability in a parent user ns, then you have
 		 * it over all children user namespaces as well.
 		 */
-		ns = __safec_ns_parent(ns);
+		ns = __ksc_ns_parent(ns);
 #else
 		if ((ns->parent == cred_ns) && uid_eq(ns->owner, cred->euid))
 			return 0;
@@ -255,7 +255,7 @@ int cap_capable(const struct cred *cred, struct user_namespace *target_ns,
 		int cap, unsigned int opts)
 {
 #ifdef __SAFE_C__
-	const struct user_namespace *cred_ns = __safec_cred_user_ns(cred);
+	const struct user_namespace *cred_ns = __ksc_cred_user_ns(cred);
 #else
 	const struct user_namespace *cred_ns = cred->user_ns;
 #endif
@@ -304,8 +304,8 @@ int cap_ptrace_access_check(struct task_struct *child, unsigned int mode)
 
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	cred = __safec_current_cred();
-	child_cred = __safec_task_cred(child);
+	cred = __ksc_current_cred();
+	child_cred = __ksc_task_cred(child);
 #else
 	cred = current_cred();
 	child_cred = __task_cred(child);
@@ -315,10 +315,10 @@ int cap_ptrace_access_check(struct task_struct *child, unsigned int mode)
 	else
 		caller_caps = &cred->cap_permitted;
 #ifdef __SAFE_C__
-	if (__safec_cred_user_ns(cred) == __safec_cred_user_ns(child_cred) &&
+	if (__ksc_cred_user_ns(cred) == __ksc_cred_user_ns(child_cred) &&
 	    cap_issubset(child_cred->cap_permitted, *caller_caps))
 		goto out;
-	if (ns_capable(__safec_cred_user_ns(child_cred), CAP_SYS_PTRACE))
+	if (ns_capable(__ksc_cred_user_ns(child_cred), CAP_SYS_PTRACE))
 		goto out;
 #else
 	if (cred->user_ns == child_cred->user_ns &&
@@ -353,12 +353,12 @@ int cap_ptrace_traceme(struct task_struct *parent)
 
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	cred = __safec_task_cred(parent);
-	child_cred = __safec_current_cred();
-	if (__safec_cred_user_ns(cred) == __safec_cred_user_ns(child_cred) &&
+	cred = __ksc_task_cred(parent);
+	child_cred = __ksc_current_cred();
+	if (__ksc_cred_user_ns(cred) == __ksc_cred_user_ns(child_cred) &&
 	    cap_issubset(child_cred->cap_permitted, cred->cap_permitted))
 		goto out;
-	if (has_ns_capability(parent, __safec_cred_user_ns(child_cred), CAP_SYS_PTRACE))
+	if (has_ns_capability(parent, __ksc_cred_user_ns(child_cred), CAP_SYS_PTRACE))
 		goto out;
 #else
 	cred = __task_cred(parent);
@@ -393,7 +393,7 @@ int cap_capget(const struct task_struct *target, kernel_cap_t *effective,
 	/* Derived from kernel/capability.c:sys_capget. */
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	cred = __safec_task_cred(target);
+	cred = __ksc_task_cred(target);
 #else
 	cred = __task_cred(target);
 #endif
@@ -414,9 +414,9 @@ static inline int cap_inh_is_capped(void)
 	 * capability
 	 */
 #ifdef __SAFE_C__
-	const struct cred *cred = __safec_current_cred();
+	const struct cred *cred = __ksc_current_cred();
 
-	if (cap_capable(cred, __safec_cred_user_ns(cred),
+	if (cap_capable(cred, __ksc_cred_user_ns(cred),
 			CAP_SETPCAP, CAP_OPT_NONE) == 0)
 		return 0;
 #else
@@ -478,7 +478,7 @@ int cap_capset(struct cred *new,
 					 cap_intersect(*permitted,
 						       *inheritable));
 #ifdef __SAFE_C__
-	if (WARN_ON(!__safec_cap_ambient_ok(new)))
+	if (WARN_ON(!__ksc_cap_ambient_ok(new)))
 #else
 	if (WARN_ON(!cap_ambient_invariant_ok(new)))
 #endif
@@ -498,7 +498,7 @@ int cap_capset(struct cred *new,
  * is required, 0 otherwise, meaning inode_killpriv() is not required.
  */
 __unsafe static __always_inline int
-__safec_cap_getxattr_size(const struct dentry *dentry, const struct inode *inode)
+__ksc_cap_getxattr_size(const struct dentry *dentry, const struct inode *inode)
 {
 	return __vfs_getxattr((struct dentry *)dentry, (struct inode *)inode,
 			      XATTR_NAME_CAPS, NULL, 0);
@@ -507,7 +507,7 @@ __safec_cap_getxattr_size(const struct dentry *dentry, const struct inode *inode
 int cap_inode_need_killpriv(struct dentry *dentry)
 {
 #ifdef __SAFE_C__
-	struct inode *__safec_nullable inode = __safec_d_backing_inode(dentry);
+	struct inode *__safec_nullable inode = __ksc_d_backing_inode(dentry);
 #else
 	struct inode *inode = d_backing_inode(dentry);
 #endif
@@ -516,7 +516,7 @@ int cap_inode_need_killpriv(struct dentry *dentry)
 #ifdef __SAFE_C__
 	if (!inode)
 		return 0;
-	error = __safec_cap_getxattr_size(dentry, inode);
+	error = __ksc_cap_getxattr_size(dentry, inode);
 #else
 	error = __vfs_getxattr(dentry, inode, XATTR_NAME_CAPS, NULL, 0);
 #endif
@@ -559,7 +559,7 @@ int cap_inode_killpriv(const struct mnt_idmap *idmap, struct dentry *dentry)
 static bool kuid_root_in_ns(kuid_t kuid, struct user_namespace *ns)
 {
 #ifdef __SAFE_C__
-	for (; ns; ns = __safec_ns_parent(ns)) {
+	for (; ns; ns = __ksc_ns_parent(ns)) {
 #else
 	for (;; ns = ns->parent) {
 #endif
@@ -766,7 +766,7 @@ int cap_inode_getsecurity(const struct mnt_idmap *idmap,
 		return size;
 	}
 
-	fs_ns = __safec_inode_user_ns(inode);
+	fs_ns = __ksc_inode_user_ns(inode);
 	if (safec_parse_tmpbuf_caps(size, tmpbuf, &root, &has_v3) < 0) {
 		__unsafe { kfree(tmpbuf); }
 		return -EINVAL;
@@ -1001,7 +1001,7 @@ int cap_convert_nscap(const struct mnt_idmap *idmap, struct dentry *dentry,
 {
 #ifdef __SAFE_C__
 	const void *_Unchecked __single __safec_nullable raw = *ivalue;
-	struct inode *__safec_nullable inode = __safec_d_backing_inode(dentry);
+	struct inode *__safec_nullable inode = __ksc_d_backing_inode(dentry);
 	struct user_namespace *fs_ns;
 	uid_t nsrootid;
 	kuid_t rootid;
@@ -1009,7 +1009,7 @@ int cap_convert_nscap(const struct mnt_idmap *idmap, struct dentry *dentry,
 
 	if (!raw || !inode)
 		return -EINVAL;
-	fs_ns = __safec_inode_user_ns(inode);
+	fs_ns = __ksc_inode_user_ns(inode);
 	if (!safec_valid_raw_header(size, raw))
 		return -EINVAL;
 	if (!capable_wrt_inode_uidgid(idmap, inode, CAP_SETFCAP))
@@ -1093,7 +1093,7 @@ static inline int bprm_caps_from_vfs_caps(struct cpu_vfs_cap_data *caps,
 					  bool *has_fcap)
 {
 #ifdef __SAFE_C__
-	struct cred *__safec_nullable new = __safec_bprm_cred(bprm);
+	struct cred *__safec_nullable new = __ksc_bprm_cred(bprm);
 #else
 	struct cred *__safec_nullable new = bprm->cred;
 #endif
@@ -1163,7 +1163,7 @@ int get_vfs_caps_from_disk(const struct mnt_idmap *idmap,
 			   struct cpu_vfs_cap_data *cpu_caps)
 {
 #ifdef __SAFE_C__
-	struct inode *inode = __safec_d_backing_inode(dentry);
+	struct inode *inode = __ksc_d_backing_inode(dentry);
 #else
 	struct inode *inode = d_backing_inode(dentry);
 #endif
@@ -1185,7 +1185,7 @@ int get_vfs_caps_from_disk(const struct mnt_idmap *idmap,
 		return -ENODATA;
 
 #ifdef __SAFE_C__
-	fs_ns = __safec_inode_user_ns(inode);
+	fs_ns = __ksc_inode_user_ns(inode);
 	size = safec_read_vfs_caps_xattr(dentry, inode, &data);
 #else
 	fs_ns = inode->i_sb->s_user_ns;
@@ -1299,7 +1299,7 @@ static int get_file_caps(struct linux_binprm *bprm, const struct file *file,
 {
 	int rc = 0;
 #ifdef __SAFE_C__
-	struct cred *__safec_nullable cred = __safec_bprm_cred(bprm);
+	struct cred *__safec_nullable cred = __ksc_bprm_cred(bprm);
 	struct dentry *__safec_nullable dentry;
 #else
 	struct cred *__safec_nullable cred = bprm->cred;
@@ -1365,7 +1365,7 @@ static int get_file_caps(struct linux_binprm *bprm, const struct file *file,
 out:
 	if (rc) {
 #ifdef __SAFE_C__
-		cred = __safec_bprm_cred(bprm);
+		cred = __ksc_bprm_cred(bprm);
 		if (unlikely(!cred))
 			return -EINVAL;
 #endif
@@ -1376,7 +1376,7 @@ out:
 }
 
 #ifdef __SAFE_C__
-static inline bool root_privileged(void) { return !__safec_issecure(SECURE_NOROOT); }
+static inline bool root_privileged(void) { return !__ksc_issecure(SECURE_NOROOT); }
 #else
 static inline bool root_privileged(void) { return !issecure(SECURE_NOROOT); }
 #endif
@@ -1406,8 +1406,8 @@ static void handle_privileged_root(struct linux_binprm *bprm, bool has_fcap,
 				   bool *effective, kuid_t root_uid)
 {
 #ifdef __SAFE_C__
-	const struct cred *old = __safec_current_cred();
-	struct cred *__safec_nullable new = __safec_bprm_cred(bprm);
+	const struct cred *old = __ksc_current_cred();
+	struct cred *__safec_nullable new = __ksc_bprm_cred(bprm);
 #else
 	const struct cred *old = current_cred();
 	struct cred *__safec_nullable new = bprm->cred;
@@ -1525,7 +1525,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 {
 	/* Process setpcap binaries and capabilities for uid 0 */
 #ifdef __SAFE_C__
-	const struct cred *old = __safec_current_cred();
+	const struct cred *old = __ksc_current_cred();
 	struct cred *__safec_nullable new;
 #else
 	const struct cred *old = current_cred();
@@ -1541,7 +1541,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 #endif
 
 #ifdef __SAFE_C__
-	if (WARN_ON(!__safec_cap_ambient_ok(old)))
+	if (WARN_ON(!__ksc_cap_ambient_ok(old)))
 #else
 	if (WARN_ON(!cap_ambient_invariant_ok(old)))
 #endif
@@ -1552,10 +1552,10 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 		return ret;
 
 #ifdef __SAFE_C__
-	new = __safec_bprm_cred(bprm);
+	new = __ksc_bprm_cred(bprm);
 	if (unlikely(!new))
 		return -EINVAL;
-	root_uid = safec_make_kuid(__safec_cred_user_ns(new), 0);
+	root_uid = safec_make_kuid(__ksc_cred_user_ns(new), 0);
 #else
 	root_uid = make_kuid(new->user_ns, 0);
 #endif
@@ -1563,7 +1563,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 	handle_privileged_root(bprm, has_fcap, &effective, root_uid);
 
 #ifdef __SAFE_C__
-	new = __safec_bprm_cred(bprm);
+	new = __ksc_bprm_cred(bprm);
 	if (unlikely(!new))
 		return -EINVAL;
 #endif
@@ -1583,7 +1583,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 #ifdef __SAFE_C__
 	     !safec_ptracer_capable_cred(new))) {
 		/* downgrade; they get no more than they had, and maybe less */
-		if (!ns_capable(__safec_cred_user_ns(new), CAP_SETUID) ||
+		if (!ns_capable(__ksc_cred_user_ns(new), CAP_SETUID) ||
 #else
 	     !ptracer_capable(current, new->user_ns))) {
 		/* downgrade; they get no more than they had, and maybe less */
@@ -1620,7 +1620,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 		new->cap_effective = new->cap_ambient;
 
 #ifdef __SAFE_C__
-	if (WARN_ON(!__safec_cap_ambient_ok(new)))
+	if (WARN_ON(!__ksc_cap_ambient_ok(new)))
 #else
 	if (WARN_ON(!cap_ambient_invariant_ok(new)))
 #endif
@@ -1631,7 +1631,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 		ret = safec_audit_log_bprm_fcaps(bprm, old);
 		if (ret < 0)
 			return ret;
-		new = __safec_bprm_cred(bprm);
+		new = __ksc_bprm_cred(bprm);
 		if (unlikely(!new))
 			return -EINVAL;
 #else
@@ -1644,7 +1644,7 @@ int cap_bprm_creds_from_file(struct linux_binprm *bprm, const struct file *file)
 	new->securebits &= ~issecure_mask(SECURE_KEEP_CAPS);
 
 #ifdef __SAFE_C__
-	if (WARN_ON(!__safec_cap_ambient_ok(new)))
+	if (WARN_ON(!__ksc_cap_ambient_ok(new)))
 #else
 	if (WARN_ON(!cap_ambient_invariant_ok(new)))
 #endif
@@ -1680,7 +1680,7 @@ int cap_inode_setxattr(struct dentry *dentry, const char *name,
 		       const void *value, size_t size, int flags)
 {
 #ifdef __SAFE_C__
-	struct user_namespace *user_ns = __safec_dentry_user_ns(dentry);
+	struct user_namespace *user_ns = __ksc_dentry_user_ns(dentry);
 #else
 	struct user_namespace *user_ns = dentry->d_sb->s_user_ns;
 #endif
@@ -1725,7 +1725,7 @@ int cap_inode_removexattr(const struct mnt_idmap *idmap,
 			  struct dentry *dentry, const char *name)
 {
 #ifdef __SAFE_C__
-	struct user_namespace *user_ns = __safec_dentry_user_ns(dentry);
+	struct user_namespace *user_ns = __ksc_dentry_user_ns(dentry);
 #else
 	struct user_namespace *user_ns = dentry->d_sb->s_user_ns;
 #endif
@@ -1738,7 +1738,7 @@ int cap_inode_removexattr(const struct mnt_idmap *idmap,
 	if (strcmp(name, XATTR_NAME_CAPS) == 0) {
 		/* security.capability gets namespaced */
 #ifdef __SAFE_C__
-		struct inode *inode = __safec_d_backing_inode(dentry);
+		struct inode *inode = __ksc_d_backing_inode(dentry);
 #else
 		struct inode *inode = d_backing_inode(dentry);
 #endif
@@ -1786,7 +1786,7 @@ int cap_inode_removexattr(const struct mnt_idmap *idmap,
 static inline void cap_emulate_setxuid(struct cred *new, const struct cred *old)
 {
 #ifdef __SAFE_C__
-	kuid_t root_uid = safec_make_kuid(__safec_cred_user_ns(old), 0);
+	kuid_t root_uid = safec_make_kuid(__ksc_cred_user_ns(old), 0);
 #else
 	kuid_t root_uid = make_kuid(old->user_ns, 0);
 #endif
@@ -1798,7 +1798,7 @@ static inline void cap_emulate_setxuid(struct cred *new, const struct cred *old)
 	     !uid_eq(new->euid, root_uid) &&
 	     !uid_eq(new->suid, root_uid))) {
 #ifdef __SAFE_C__
-		if (!__safec_issecure(SECURE_KEEP_CAPS)) {
+		if (!__ksc_issecure(SECURE_KEEP_CAPS)) {
 #else
 		if (!issecure(SECURE_KEEP_CAPS)) {
 #endif
@@ -1839,7 +1839,7 @@ int cap_task_fix_setuid(struct cred *new, const struct cred *old, int flags)
 		/* juggle the capabilities to follow [RES]UID changes unless
 		 * otherwise suppressed */
 #ifdef __SAFE_C__
-		if (!__safec_issecure(SECURE_NO_SETUID_FIXUP))
+		if (!__ksc_issecure(SECURE_NO_SETUID_FIXUP))
 #else
 		if (!issecure(SECURE_NO_SETUID_FIXUP))
 #endif
@@ -1854,8 +1854,8 @@ int cap_task_fix_setuid(struct cred *new, const struct cred *old, int flags)
 		 *          if not, we might be a bit too harsh here.
 		 */
 #ifdef __SAFE_C__
-		if (!__safec_issecure(SECURE_NO_SETUID_FIXUP)) {
-			kuid_t root_uid = safec_make_kuid(__safec_cred_user_ns(old), 0);
+		if (!__ksc_issecure(SECURE_NO_SETUID_FIXUP)) {
+			kuid_t root_uid = safec_make_kuid(__ksc_cred_user_ns(old), 0);
 #else
 		if (!issecure(SECURE_NO_SETUID_FIXUP)) {
 			kuid_t root_uid = make_kuid(old->user_ns, 0);
@@ -1894,9 +1894,9 @@ static int cap_safe_nice(struct task_struct *p)
 
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	is_subset = cap_issubset(__safec_task_cred(p)->cap_permitted,
-				 __safec_current_cred()->cap_permitted);
-	if (!is_subset && !ns_capable(__safec_cred_user_ns(__safec_task_cred(p)), CAP_SYS_NICE))
+	is_subset = cap_issubset(__ksc_task_cred(p)->cap_permitted,
+				 __ksc_current_cred()->cap_permitted);
+	if (!is_subset && !ns_capable(__ksc_cred_user_ns(__ksc_task_cred(p)), CAP_SYS_NICE))
 		ret = -EPERM;
 #else
 	is_subset = cap_issubset(__task_cred(p)->cap_permitted,
@@ -2078,7 +2078,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 		   unsigned long arg4, unsigned long arg5)
 {
 #ifdef __SAFE_C__
-	const struct cred *old = __safec_current_cred();
+	const struct cred *old = __ksc_current_cred();
 #else
 	const struct cred *old = current_cred();
 	struct cred *new;
@@ -2149,7 +2149,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 
 	case PR_GET_KEEPCAPS:
 #ifdef __SAFE_C__
-		return !!__safec_issecure(SECURE_KEEP_CAPS);
+		return !!__ksc_issecure(SECURE_KEEP_CAPS);
 #else
 		return !!issecure(SECURE_KEEP_CAPS);
 #endif
@@ -2158,7 +2158,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 		if (arg2 > 1) /* Note, we rely on arg2 being unsigned here */
 			return -EINVAL;
 #ifdef __SAFE_C__
-		if (__safec_issecure(SECURE_KEEP_CAPS_LOCKED))
+		if (__ksc_issecure(SECURE_KEEP_CAPS_LOCKED))
 			return -EPERM;
 
 		return safec_commit_keepcaps(arg2);
@@ -2197,7 +2197,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 
 		if (arg2 == PR_CAP_AMBIENT_IS_SET) {
 #ifdef __SAFE_C__
-			return !!cap_raised(__safec_current_cred()->cap_ambient, arg3);
+			return !!cap_raised(__ksc_current_cred()->cap_ambient, arg3);
 #else
 			return !!cap_raised(current_cred()->cap_ambient, arg3);
 #endif
@@ -2207,10 +2207,10 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 		} else {
 			if (arg2 == PR_CAP_AMBIENT_RAISE &&
 #ifdef __SAFE_C__
-			    (!cap_raised(__safec_current_cred()->cap_permitted, arg3) ||
-			     !cap_raised(__safec_current_cred()->cap_inheritable,
+			    (!cap_raised(__ksc_current_cred()->cap_permitted, arg3) ||
+			     !cap_raised(__ksc_current_cred()->cap_inheritable,
 					 arg3) ||
-			     __safec_issecure(SECURE_NO_CAP_AMBIENT_RAISE)))
+			     __ksc_issecure(SECURE_NO_CAP_AMBIENT_RAISE)))
 #else
 			    (!cap_raised(current_cred()->cap_permitted, arg3) ||
 			     !cap_raised(current_cred()->cap_inheritable,
@@ -2253,7 +2253,7 @@ int cap_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 int cap_vm_enough_memory(struct mm_struct *__safec_nullable mm, long pages)
 {
 #ifdef __SAFE_C__
-	return cap_capable(__safec_current_cred(), &init_user_ns, CAP_SYS_ADMIN,
+	return cap_capable(__ksc_current_cred(), &init_user_ns, CAP_SYS_ADMIN,
 			   CAP_OPT_NOAUDIT);
 #else
 	return cap_capable(current_cred(), &init_user_ns, CAP_SYS_ADMIN,
@@ -2277,11 +2277,11 @@ int cap_mmap_addr(unsigned long addr)
 
 	if (addr < dac_mmap_min_addr) {
 #ifdef __SAFE_C__
-		ret = cap_capable(__safec_current_cred(), &init_user_ns, CAP_SYS_RAWIO,
+		ret = cap_capable(__ksc_current_cred(), &init_user_ns, CAP_SYS_RAWIO,
 				  CAP_OPT_NONE);
 		/* set PF_SUPERPRIV if it turns out we allow the low mmap */
 		if (ret == 0)
-			__safec_set_current_flags(PF_SUPERPRIV);
+			__ksc_set_current_flags(PF_SUPERPRIV);
 #else
 		ret = cap_capable(current_cred(), &init_user_ns, CAP_SYS_RAWIO,
 				  CAP_OPT_NONE);

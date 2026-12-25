@@ -3167,7 +3167,7 @@ typedef void (*setup_fn)(struct perf_event *, struct pt_regs *, void *__safec_nu
 
 __unsafe static struct pt_regs dummy_iregs;
 
-static inline struct pt_regs *_Static __safec_dummy_iregs(void)
+static inline struct pt_regs *_Static __ksc_dummy_iregs(void)
 {
 	return &dummy_iregs;
 }
@@ -3204,7 +3204,7 @@ __intel_pmu_pebs_last_event(struct perf_event *event,
 		setup_sample(event, iregs, at, data, regs);
 	}
 
-	if (iregs == __safec_dummy_iregs()) {
+	if (iregs == __ksc_dummy_iregs()) {
 		/*
 		 * The PEBS records may be drained in the non-overflow context,
 		 * e.g., large PEBS + context switch. Perf should treat the
@@ -3286,7 +3286,7 @@ __intel_pmu_pebs_events(struct perf_event *event,
 	x86_pmu_clear_perf_regs(regs);
 
 	if (!iregs)
-		iregs = __safec_dummy_iregs();
+		iregs = __ksc_dummy_iregs();
 
 	while (cnt > 1) {
 		__intel_pmu_pebs_event(event, iregs, regs, data,
@@ -3644,7 +3644,7 @@ __unsafe static int intel_pmu_drain_pebs_icl(struct pt_regs *__safec_nullable ir
 	top = base + sz;
 
 	if (!iregs)
-		iregs = __safec_dummy_iregs();
+		iregs = __ksc_dummy_iregs();
 
 	/* Process all but the last event for each counter. */
 	for (at = base; at < top; at += basic->format_size) {
@@ -3709,7 +3709,7 @@ __unsafe static int intel_pmu_drain_arch_pebs(struct pt_regs *__safec_nullable i
 	mask = hybrid(cpuc->pmu, arch_pebs_cap).counters & cpuc->pebs_enabled;
 
 	if (!iregs)
-		iregs = __safec_dummy_iregs();
+		iregs = __ksc_dummy_iregs();
 
 	/* Process all but the last event for each counter. */
 	for (at = base; at < top;) {

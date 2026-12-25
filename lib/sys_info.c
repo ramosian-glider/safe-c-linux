@@ -33,7 +33,7 @@ __unsafe static unsigned long kernel_si_mask;
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline const char *__bidi_indexable
-__safec_sysinfo_str(char *str)
+__ksc_sysinfo_str(char *str)
 {
 	return __unsafe_forge_bidi_indexable(
 		const char *, str,
@@ -41,7 +41,7 @@ __safec_sysinfo_str(char *str)
 }
 
 __unsafe static __always_inline int
-__safec_sysinfo_append(char *__counted_by(rem) dst, size_t rem,
+__ksc_sysinfo_append(char *__counted_by(rem) dst, size_t rem,
 		       const char *__null_terminated delim,
 		       const char *__null_terminated name)
 {
@@ -49,7 +49,7 @@ __safec_sysinfo_append(char *__counted_by(rem) dst, size_t rem,
 }
 
 __unsafe static __always_inline unsigned long *__safec_nullable
-__safec_ro_table_ulong(const struct ctl_table *ro_table)
+__ksc_ro_table_ulong(const struct ctl_table *ro_table)
 {
 	if (!ro_table->data)
 		return NULL;
@@ -57,7 +57,7 @@ __safec_ro_table_ulong(const struct ctl_table *ro_table)
 }
 
 __unsafe static __always_inline void
-__safec_set_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
+__ksc_set_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
 		      char *__bidi_indexable names, size_t maxlen)
 {
 	*dst = *src;
@@ -66,7 +66,7 @@ __safec_set_ctl_table(struct ctl_table *dst, const struct ctl_table *src,
 }
 
 __unsafe static __always_inline void
-__safec_sysinfo_kfree(char *__bidi_indexable _Owned __safec_nullable buf)
+__ksc_sysinfo_kfree(char *__bidi_indexable _Owned __safec_nullable buf)
 {
 	kfree((const void *)buf);
 }
@@ -77,7 +77,7 @@ unsigned long sys_info_parse_param(char *str)
 {
 	unsigned long si_bits = 0;
 #ifdef __SAFE_C__
-	const char *__bidi_indexable p = __safec_sysinfo_str(str);
+	const char *__bidi_indexable p = __ksc_sysinfo_str(str);
 #else
 	const char *p = str;
 #endif
@@ -145,7 +145,7 @@ static int sys_info_read_handler(const struct ctl_table *table,
 	for_each_set_bit(i, &si_bits, ARRAY_SIZE(si_names)) {
 		if (*si_names[i]) {
 #ifdef __SAFE_C__
-			len += __safec_sysinfo_append(names + len, maxlen - len,
+			len += __ksc_sysinfo_append(names + len, maxlen - len,
 						      delim, si_names[i]);
 #else
 			len += scnprintf(names + len, maxlen - len,
@@ -169,7 +169,7 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 
 #ifdef __SAFE_C__
 	{
-		unsigned long *__safec_nullable ptr = __safec_ro_table_ulong(ro_table);
+		unsigned long *__safec_nullable ptr = __ksc_ro_table_ulong(ro_table);
 		int ret;
 
 		if (!ptr)
@@ -187,7 +187,7 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 			if (!names)
 				return -ENOMEM;
 
-			__safec_set_ctl_table(&table, ro_table, names, maxlen);
+			__ksc_set_ctl_table(&table, ro_table, names, maxlen);
 
 			if (write)
 				ret = sys_info_write_handler(&table, buffer, lenp, ppos,
@@ -195,7 +195,7 @@ int sysctl_sys_info_handler(const struct ctl_table *ro_table, int write,
 			else
 				ret = sys_info_read_handler(&table, buffer, lenp, ppos,
 							    names, maxlen, si_bits_global);
-			__safec_sysinfo_kfree(names);
+			__ksc_sysinfo_kfree(names);
 			return ret;
 		}
 	}

@@ -28,19 +28,19 @@ struct safec_idle_thread_box {
 	struct task_struct *_Unchecked __safec_nullable tsk;
 };
 
-__unsafe static __always_inline struct task_struct *__safec_err_task(long err)
+__unsafe static __always_inline struct task_struct *__ksc_err_task(long err)
 {
 	return ERR_PTR(err);
 }
 
 __unsafe static __always_inline struct smpboot_thread_data *
-__safec_data_to_td(void *data)
+__ksc_data_to_td(void *data)
 {
 	return data;
 }
 
 __unsafe static __always_inline void *
-__safec_td_to_data(struct smpboot_thread_data *td)
+__ksc_td_to_data(struct smpboot_thread_data *td)
 {
 	return td;
 }
@@ -48,13 +48,13 @@ __safec_td_to_data(struct smpboot_thread_data *td)
 static DEFINE_PER_CPU(struct safec_idle_thread_box, idle_threads);
 
 __unsafe static __always_inline void
-__safec_idle_thread_set_boot_cpu(unsigned int cpu)
+__ksc_idle_thread_set_boot_cpu(unsigned int cpu)
 {
 	per_cpu(idle_threads, cpu).tsk = current;
 }
 
 __unsafe static __always_inline void
-__safec_idle_init(unsigned int cpu)
+__ksc_idle_init(unsigned int cpu)
 {
 	struct task_struct *__safec_nullable __single tsk =
 		__unsafe_forge_single(struct task_struct *__safec_nullable,
@@ -70,12 +70,12 @@ __safec_idle_init(unsigned int cpu)
 }
 #else
 typedef struct task_struct *__idle_thread_t;
-#define __safec_err_task(err) ERR_PTR(err)
-#define __safec_data_to_td(data) ((struct smpboot_thread_data *)(data))
-#define __safec_td_to_data(td) ((void *)(td))
+#define __ksc_err_task(err) ERR_PTR(err)
+#define __ksc_data_to_td(data) ((struct smpboot_thread_data *)(data))
+#define __ksc_td_to_data(td) ((void *)(td))
 static DEFINE_PER_CPU(__idle_thread_t, idle_threads);
-#define __safec_idle_thread_set_boot_cpu(cpu) (per_cpu(idle_threads, cpu) = current)
-static __always_inline void __safec_idle_init(unsigned int cpu)
+#define __ksc_idle_thread_set_boot_cpu(cpu) (per_cpu(idle_threads, cpu) = current)
+static __always_inline void __ksc_idle_init(unsigned int cpu)
 {
 	struct task_struct *tsk = per_cpu(idle_threads, cpu);
 
@@ -100,13 +100,13 @@ __unsafe struct task_struct *idle_thread_get(unsigned int cpu)
 #endif
 
 	if (!tsk)
-		return __safec_err_task(-ENOMEM);
+		return __ksc_err_task(-ENOMEM);
 	return tsk;
 }
 
 void __init idle_thread_set_boot_cpu(void)
 {
-	__safec_idle_thread_set_boot_cpu(smp_processor_id());
+	__ksc_idle_thread_set_boot_cpu(smp_processor_id());
 }
 
 /**
@@ -117,7 +117,7 @@ void __init idle_thread_set_boot_cpu(void)
  */
 static __always_inline void idle_init(unsigned int cpu)
 {
-	__safec_idle_init(cpu);
+	__ksc_idle_init(cpu);
 }
 
 /**
@@ -156,13 +156,13 @@ struct smpboot_thread_data {
 };
 
 __unsafe static __always_inline struct smp_hotplug_thread *
-__safec_td_ht(const struct smpboot_thread_data *td)
+__ksc_td_ht(const struct smpboot_thread_data *td)
 {
 	return __unsafe_forge_single(struct smp_hotplug_thread *, td->ht);
 }
 
 __unsafe static __always_inline struct smpboot_thread_data *__safec_nullable
-__safec_alloc_td(struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_alloc_td(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	struct smpboot_thread_data *td;
 
@@ -175,45 +175,45 @@ __safec_alloc_td(struct smp_hotplug_thread *ht, unsigned int cpu)
 }
 
 __unsafe static __always_inline void
-__safec_free_td(struct smpboot_thread_data *td)
+__ksc_free_td(struct smpboot_thread_data *td)
 {
 	kfree(td);
 }
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
-__safec_ht_get_tsk(struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_get_tsk(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	return *per_cpu_ptr(ht->store, cpu);
 }
 
 __unsafe static __always_inline void
-__safec_ht_set_tsk(const struct smp_hotplug_thread *ht, unsigned int cpu,
+__ksc_ht_set_tsk(const struct smp_hotplug_thread *ht, unsigned int cpu,
 		   const struct task_struct *tsk)
 {
 	*per_cpu_ptr(ht->store, cpu) = (struct task_struct *)tsk;
 }
 
 __unsafe static __always_inline void
-__safec_ht_clear_tsk(struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_clear_tsk(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	*per_cpu_ptr(ht->store, cpu) = NULL;
 }
 
 __unsafe static __always_inline bool
-__safec_ht_has_create(const struct smp_hotplug_thread *ht)
+__ksc_ht_has_create(const struct smp_hotplug_thread *ht)
 {
 	return ht->create != NULL;
 }
 
 __unsafe static __always_inline void
-__safec_ht_call_create(struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_call_create(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	if (ht->create)
 		ht->create(cpu);
 }
 
 __unsafe static __always_inline struct smp_hotplug_thread *__safec_nullable
-__safec_ht_next(struct list_head *head, struct smp_hotplug_thread *__safec_nullable cur)
+__ksc_ht_next(struct list_head *head, struct smp_hotplug_thread *__safec_nullable cur)
 {
 	struct list_head *pos = cur ? cur->list.next : head->next;
 
@@ -223,7 +223,7 @@ __safec_ht_next(struct list_head *head, struct smp_hotplug_thread *__safec_nulla
 }
 
 __unsafe static __always_inline struct smp_hotplug_thread *__safec_nullable
-__safec_ht_prev(struct list_head *head, struct smp_hotplug_thread *__safec_nullable cur)
+__ksc_ht_prev(struct list_head *head, struct smp_hotplug_thread *__safec_nullable cur)
 {
 	struct list_head *pos = cur ? cur->list.prev : head->prev;
 
@@ -248,47 +248,47 @@ enum {
  *
  * Returns 1 when the thread should exit, 0 otherwise.
  */
-__unsafe static __always_inline void __safec_set_current_interruptible(void)
+__unsafe static __always_inline void __ksc_set_current_interruptible(void)
 {
 	set_current_state(TASK_INTERRUPTIBLE);
 }
 
-__unsafe static __always_inline void __safec_set_current_running(void)
+__unsafe static __always_inline void __ksc_set_current_running(void)
 {
 	__set_current_state(TASK_RUNNING);
 }
 
-__unsafe static __always_inline void __safec_smpboot_preempt_enable(void)
+__unsafe static __always_inline void __ksc_smpboot_preempt_enable(void)
 {
 	preempt_enable();
 }
 
-__unsafe static __always_inline void __safec_bug_on_cpu_mismatch(int cpu)
+__unsafe static __always_inline void __ksc_bug_on_cpu_mismatch(int cpu)
 {
 	BUG_ON(cpu != smp_processor_id());
 }
 
 __unsafe static __always_inline bool
-__safec_ht_should_run(const struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_should_run(const struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	return ht->thread_should_run(cpu);
 }
 
 __unsafe static __always_inline void
-__safec_ht_thread_fn(const struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_thread_fn(const struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	ht->thread_fn(cpu);
 }
 
 __unsafe static __always_inline void
-__safec_ht_cleanup(const struct smp_hotplug_thread *ht, unsigned int cpu, bool online)
+__ksc_ht_cleanup(const struct smp_hotplug_thread *ht, unsigned int cpu, bool online)
 {
 	if (ht->cleanup)
 		ht->cleanup(cpu, online);
 }
 
 __unsafe static __always_inline bool
-__safec_ht_park(const struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_park(const struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	if (!ht->park)
 		return false;
@@ -297,14 +297,14 @@ __safec_ht_park(const struct smp_hotplug_thread *ht, unsigned int cpu)
 }
 
 __unsafe static __always_inline void
-__safec_ht_setup(const struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_setup(const struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	if (ht->setup)
 		ht->setup(cpu);
 }
 
 __unsafe static __always_inline void
-__safec_ht_unpark(const struct smp_hotplug_thread *ht, unsigned int cpu)
+__ksc_ht_unpark(const struct smp_hotplug_thread *ht, unsigned int cpu)
 {
 	if (ht->unpark)
 		ht->unpark(cpu);
@@ -313,33 +313,33 @@ __safec_ht_unpark(const struct smp_hotplug_thread *ht, unsigned int cpu)
 static int smpboot_thread_fn(void *data)
 {
 #ifdef __SAFE_C__
-	struct smpboot_thread_data *__single td = __safec_data_to_td(data);
+	struct smpboot_thread_data *__single td = __ksc_data_to_td(data);
 #else
 	struct smpboot_thread_data *td = data;
 #endif
-	struct smp_hotplug_thread *ht = __safec_td_ht(td);
+	struct smp_hotplug_thread *ht = __ksc_td_ht(td);
 	bool should_run;
 
 	while (1) {
-		__safec_set_current_interruptible();
+		__ksc_set_current_interruptible();
 		preempt_disable();
 		if (kthread_should_stop()) {
-			__safec_set_current_running();
-			__safec_smpboot_preempt_enable();
+			__ksc_set_current_running();
+			__ksc_smpboot_preempt_enable();
 			/* cleanup must mirror setup */
 			if (td->status != HP_THREAD_NONE)
-				__safec_ht_cleanup(ht, td->cpu, cpu_online(td->cpu));
-			__safec_free_td(td);
+				__ksc_ht_cleanup(ht, td->cpu, cpu_online(td->cpu));
+			__ksc_free_td(td);
 			return 0;
 		}
 
-		should_run = td->status == HP_THREAD_ACTIVE && __safec_ht_should_run(ht, td->cpu);
+		should_run = td->status == HP_THREAD_ACTIVE && __ksc_ht_should_run(ht, td->cpu);
 		if (kthread_should_park() && !should_run) {
-			__safec_set_current_running();
-			__safec_smpboot_preempt_enable();
+			__ksc_set_current_running();
+			__ksc_smpboot_preempt_enable();
 			if (td->status == HP_THREAD_ACTIVE) {
-				__safec_bug_on_cpu_mismatch(td->cpu);
-				if (__safec_ht_park(ht, td->cpu))
+				__ksc_bug_on_cpu_mismatch(td->cpu);
+				if (__ksc_ht_park(ht, td->cpu))
 					td->status = HP_THREAD_PARKED;
 			}
 			kthread_parkme();
@@ -347,24 +347,24 @@ static int smpboot_thread_fn(void *data)
 			continue;
 		}
 
-		__safec_bug_on_cpu_mismatch(td->cpu);
+		__ksc_bug_on_cpu_mismatch(td->cpu);
 
 		/* Check for state change setup */
 		switch (td->status) {
 		case HP_THREAD_NONE:
 		{
-			__safec_set_current_running();
-			__safec_smpboot_preempt_enable();
-			__safec_ht_setup(ht, td->cpu);
+			__ksc_set_current_running();
+			__ksc_smpboot_preempt_enable();
+			__ksc_ht_setup(ht, td->cpu);
 			td->status = HP_THREAD_ACTIVE;
 			continue;
 		}
 
 		case HP_THREAD_PARKED:
 		{
-			__safec_set_current_running();
-			__safec_smpboot_preempt_enable();
-			__safec_ht_unpark(ht, td->cpu);
+			__ksc_set_current_running();
+			__ksc_smpboot_preempt_enable();
+			__ksc_ht_unpark(ht, td->cpu);
 			td->status = HP_THREAD_ACTIVE;
 			continue;
 		}
@@ -374,15 +374,15 @@ static int smpboot_thread_fn(void *data)
 			preempt_enable_no_resched();
 			schedule();
 		} else {
-			__safec_set_current_running();
-			__safec_smpboot_preempt_enable();
-			__safec_ht_thread_fn(ht, td->cpu);
+			__ksc_set_current_running();
+			__ksc_smpboot_preempt_enable();
+			__ksc_ht_thread_fn(ht, td->cpu);
 		}
 	}
 }
 
 __unsafe static __always_inline struct task_struct *
-__safec_kthread_create(struct smpboot_thread_data *td, unsigned int cpu)
+__ksc_kthread_create(struct smpboot_thread_data *td, unsigned int cpu)
 {
 	return kthread_create_on_cpu(smpboot_thread_fn, td, cpu, td->ht->thread_comm);
 }
@@ -393,18 +393,18 @@ __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 	struct task_struct *tsk;
 	struct smpboot_thread_data *td;
 
-	if (__safec_ht_get_tsk(ht, cpu))
+	if (__ksc_ht_get_tsk(ht, cpu))
 		return 0;
 
-	td = __safec_alloc_td(ht, cpu);
+	td = __ksc_alloc_td(ht, cpu);
 	if (!td)
 		return -ENOMEM;
 
-	tsk = __safec_kthread_create(td, cpu);
+	tsk = __ksc_kthread_create(td, cpu);
 	if (IS_ERR(tsk)) {
 		long err = PTR_ERR(tsk);
 
-		__safec_free_td(td);
+		__ksc_free_td(td);
 		return err;
 	}
 	kthread_set_per_cpu(tsk, cpu);
@@ -414,8 +414,8 @@ __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 	 */
 	kthread_park(tsk);
 	get_task_struct(tsk);
-	__safec_ht_set_tsk(ht, cpu, tsk);
-	if (__safec_ht_has_create(ht)) {
+	__ksc_ht_set_tsk(ht, cpu, tsk);
+	if (__ksc_ht_has_create(ht)) {
 		/*
 		 * Make sure that the task has actually scheduled out
 		 * into park position, before calling the create
@@ -425,7 +425,7 @@ __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 		if (!wait_task_inactive(tsk, TASK_PARKED))
 			WARN_ON(1);
 		else
-			__safec_ht_call_create(ht, cpu);
+			__ksc_ht_call_create(ht, cpu);
 	}
 	return 0;
 }
@@ -436,8 +436,8 @@ int smpboot_create_threads(unsigned int cpu)
 	int ret = 0;
 
 	mutex_lock(&smpboot_threads_lock);
-	for (cur = __safec_ht_next(&hotplug_threads, NULL); cur;
-	     cur = __safec_ht_next(&hotplug_threads, cur)) {
+	for (cur = __ksc_ht_next(&hotplug_threads, NULL); cur;
+	     cur = __ksc_ht_next(&hotplug_threads, cur)) {
 		ret = __smpboot_create_thread(cur, cpu);
 		if (ret)
 			break;
@@ -448,7 +448,7 @@ int smpboot_create_threads(unsigned int cpu)
 
 static void smpboot_unpark_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
-	struct task_struct *__safec_nullable tsk = __safec_ht_get_tsk(ht, cpu);
+	struct task_struct *__safec_nullable tsk = __ksc_ht_get_tsk(ht, cpu);
 
 	if (tsk && !ht->selfparking)
 		kthread_unpark(tsk);
@@ -459,8 +459,8 @@ int smpboot_unpark_threads(unsigned int cpu)
 	struct smp_hotplug_thread *cur;
 
 	mutex_lock(&smpboot_threads_lock);
-	for (cur = __safec_ht_next(&hotplug_threads, NULL); cur;
-	     cur = __safec_ht_next(&hotplug_threads, cur))
+	for (cur = __ksc_ht_next(&hotplug_threads, NULL); cur;
+	     cur = __ksc_ht_next(&hotplug_threads, cur))
 		smpboot_unpark_thread(cur, cpu);
 	mutex_unlock(&smpboot_threads_lock);
 	return 0;
@@ -468,7 +468,7 @@ int smpboot_unpark_threads(unsigned int cpu)
 
 static void smpboot_park_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
-	struct task_struct *__safec_nullable tsk = __safec_ht_get_tsk(ht, cpu);
+	struct task_struct *__safec_nullable tsk = __ksc_ht_get_tsk(ht, cpu);
 
 	if (tsk && !ht->selfparking)
 		kthread_park(tsk);
@@ -479,8 +479,8 @@ int smpboot_park_threads(unsigned int cpu)
 	struct smp_hotplug_thread *cur;
 
 	mutex_lock(&smpboot_threads_lock);
-	for (cur = __safec_ht_prev(&hotplug_threads, NULL); cur;
-	     cur = __safec_ht_prev(&hotplug_threads, cur))
+	for (cur = __ksc_ht_prev(&hotplug_threads, NULL); cur;
+	     cur = __ksc_ht_prev(&hotplug_threads, cur))
 		smpboot_park_thread(cur, cpu);
 	mutex_unlock(&smpboot_threads_lock);
 	return 0;
@@ -492,11 +492,11 @@ static void smpboot_destroy_threads(struct smp_hotplug_thread *ht)
 
 	/* We need to destroy also the parked threads of offline cpus */
 	for_each_possible_cpu(cpu) {
-		struct task_struct *__safec_nullable tsk = __safec_ht_get_tsk(ht, cpu);
+		struct task_struct *__safec_nullable tsk = __ksc_ht_get_tsk(ht, cpu);
 
 		if (tsk) {
 			kthread_stop_put(tsk);
-			__safec_ht_clear_tsk(ht, cpu);
+			__ksc_ht_clear_tsk(ht, cpu);
 		}
 	}
 }

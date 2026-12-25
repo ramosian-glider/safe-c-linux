@@ -35,13 +35,13 @@ __unsafe static __cacheline_aligned_in_smp raw_spinlock_t tick_broadcast_lock =
 	__RAW_SPIN_LOCK_INITIALIZER(tick_broadcast_lock);
 
 __unsafe static __always_inline void
-__safec_write_bc_evtdev(struct clock_event_device *__safec_nullable dev)
+__ksc_write_bc_evtdev(struct clock_event_device *__safec_nullable dev)
 {
 	WRITE_ONCE(tick_broadcast_device.evtdev, dev);
 }
 #else
 static __cacheline_aligned_in_smp DEFINE_RAW_SPINLOCK(tick_broadcast_lock);
-#define __safec_write_bc_evtdev(dev) WRITE_ONCE(tick_broadcast_device.evtdev, (dev))
+#define __ksc_write_bc_evtdev(dev) WRITE_ONCE(tick_broadcast_device.evtdev, (dev))
 #endif
 
 #ifdef CONFIG_TICK_ONESHOT
@@ -235,7 +235,7 @@ void tick_install_broadcast_device(struct clock_event_device *dev, int cpu)
 	__clockevents_exchange_device(cur, dev);
 	if (cur)
 		cur->event_handler = clockevents_handle_noop;
-	__safec_write_bc_evtdev(dev);
+	__ksc_write_bc_evtdev(dev);
 	if (!cpumask_empty(tick_broadcast_mask))
 		tick_broadcast_start_periodic(dev);
 	raw_spin_unlock_irqrestore(&tick_broadcast_lock, flags);
@@ -403,7 +403,7 @@ int tick_device_uses_broadcast(struct clock_event_device *dev, int cpu)
 }
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_tick_receive_broadcast(void)
+__unsafe static __always_inline int __ksc_tick_receive_broadcast(void)
 {
 	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
 	struct clock_event_device *evt = td->evtdev;
@@ -422,7 +422,7 @@ __unsafe static __always_inline int __safec_tick_receive_broadcast(void)
 int tick_receive_broadcast(void)
 {
 #ifdef __SAFE_C__
-	return __safec_tick_receive_broadcast();
+	return __ksc_tick_receive_broadcast();
 #else
 	struct tick_device *td = this_cpu_ptr(&tick_cpu_device);
 	struct clock_event_device *evt = td->evtdev;
@@ -554,7 +554,7 @@ static void tick_handle_periodic_broadcast(struct clock_event_device *dev)
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_tick_broadcast_control(enum tick_broadcast_mode mode)
+__ksc_tick_broadcast_control(enum tick_broadcast_mode mode)
 {
 	struct clock_event_device *__safec_nullable bc;
 	struct clock_event_device *__safec_nullable dev;
@@ -632,7 +632,7 @@ out:
 void tick_broadcast_control(enum tick_broadcast_mode mode)
 {
 #ifdef __SAFE_C__
-	__safec_tick_broadcast_control(mode);
+	__ksc_tick_broadcast_control(mode);
 #else
 	struct clock_event_device *__safec_nullable bc;
 	struct clock_event_device *__safec_nullable dev;
@@ -1423,7 +1423,7 @@ int tick_broadcast_oneshot_active(void)
  * Check whether the broadcast device supports oneshot.
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline bool __safec_bc_oneshot_available(void)
+__unsafe static __always_inline bool __ksc_bc_oneshot_available(void)
 {
 	struct clock_event_device *bc = READ_ONCE(tick_broadcast_device.evtdev);
 
@@ -1434,7 +1434,7 @@ __unsafe static __always_inline bool __safec_bc_oneshot_available(void)
 bool tick_broadcast_oneshot_available(void)
 {
 #ifdef __SAFE_C__
-	return __safec_bc_oneshot_available();
+	return __ksc_bc_oneshot_available();
 #else
 	struct clock_event_device *bc = READ_ONCE(tick_broadcast_device.evtdev);
 
@@ -1444,7 +1444,7 @@ bool tick_broadcast_oneshot_available(void)
 
 #else
 #ifdef __SAFE_C__
-__unsafe static __always_inline int __safec_bc_oneshot_control_check(void)
+__unsafe static __always_inline int __ksc_bc_oneshot_control_check(void)
 {
 	struct clock_event_device *bc = READ_ONCE(tick_broadcast_device.evtdev);
 
@@ -1458,7 +1458,7 @@ __unsafe static __always_inline int __safec_bc_oneshot_control_check(void)
 int __tick_broadcast_oneshot_control(enum tick_broadcast_state state)
 {
 #ifdef __SAFE_C__
-	return __safec_bc_oneshot_control_check();
+	return __ksc_bc_oneshot_control_check();
 #else
 	struct clock_event_device *bc = READ_ONCE(tick_broadcast_device.evtdev);
 

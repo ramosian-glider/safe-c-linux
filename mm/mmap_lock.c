@@ -108,7 +108,7 @@ static int __vma_start_exclude_readers(struct vma_exclude_readers_state *ves)
 	int err = 0;
 
 #ifdef __SAFE_C__
-	mmap_assert_write_locked(__safec_vma_mm(vma));
+	mmap_assert_write_locked(__ksc_vma_mm(vma));
 #else
 	mmap_assert_write_locked(vma->vm_mm);
 #endif
@@ -127,7 +127,7 @@ static int __vma_start_exclude_readers(struct vma_exclude_readers_state *ves)
 
 	__vma_lockdep_acquire_exclusive(vma);
 #ifdef __SAFE_C__
-	err = rcuwait_wait_event(&__safec_vma_mm(vma)->vma_writer_wait,
+	err = rcuwait_wait_event(&__ksc_vma_mm(vma)->vma_writer_wait,
 		   refcount_read(&vma->vm_refcnt) == tgt_refcnt,
 		   ves->state);
 #else
@@ -235,13 +235,13 @@ static bool vma_seqcount_is_write_locked(unsigned int vma_seq, unsigned int mm_s
  */
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct vm_area_struct *
-__safec_null_vma_for(const struct mm_struct *mm)
+__ksc_null_vma_for(const struct mm_struct *mm)
 {
 	return __unsafe_forge_single(struct vm_area_struct *, 0);
 }
 
 __unsafe static __always_inline struct vm_area_struct *
-__safec_err_vma_for(const struct mm_struct *mm, long err)
+__ksc_err_vma_for(const struct mm_struct *mm, long err)
 {
 	return __unsafe_forge_single(struct vm_area_struct *, ERR_PTR(err));
 }
@@ -288,7 +288,7 @@ __rvmi_speculate_retry(const struct vma_rcu_iter *rvmi)
 }
 
 __unsafe static __always_inline struct vm_area_struct *__safec_nullable
-__safec_mas_walk_vma(struct ma_state *mas)
+__ksc_mas_walk_vma(struct ma_state *mas)
 {
 	return __unsafe_forge_single(struct vm_area_struct *, mas_walk(mas));
 }
@@ -304,7 +304,7 @@ __vma_start_read_unlocked_slow(struct mm_struct *mm, unsigned long address)
 		vma = NULL;
 	mmap_read_unlock(mm);
 
-	return vma ? vma : __safec_null_vma_for(mm);
+	return vma ? vma : __ksc_null_vma_for(mm);
 }
 
 static __always_inline struct mm_struct *
@@ -363,7 +363,7 @@ __rvmi_next_start_read(struct vma_rcu_iter *rvmi)
 }
 
 static __always_inline void
-__safec_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
+__ksc_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
 		      unsigned long addr)
 {
 	__unsafe {
@@ -374,7 +374,7 @@ __safec_vma_iter_init(struct vma_iterator *vmi, struct mm_struct *mm,
 	}
 }
 #else
-static inline struct vm_area_struct *__safec_null_vma(void)
+static inline struct vm_area_struct *__ksc_null_vma(void)
 {
 	return NULL;
 }
@@ -421,7 +421,7 @@ vma_start_read(struct mm_struct *mm, struct vm_area_struct *vma)
 		/* return EAGAIN if vma got detached from under us */
 #ifdef __SAFE_C__
 		rcu_read_unlock();
-		return oldcnt ? NULL : __safec_err_vma_for(mm, -EAGAIN);
+		return oldcnt ? NULL : __ksc_err_vma_for(mm, -EAGAIN);
 #else
 		vma = oldcnt ? NULL : ERR_PTR(-EAGAIN);
 		goto err;
@@ -508,14 +508,14 @@ struct vm_area_struct *lock_vma_under_rcu(struct mm_struct *mm,
 
 	if (!IS_ENABLED(CONFIG_MMU))
 #ifdef __SAFE_C__
-		return __safec_null_vma_for(mm);
+		return __ksc_null_vma_for(mm);
 #else
-		return __safec_null_vma();
+		return __ksc_null_vma();
 #endif
 retry:
 	rcu_read_lock();
 #ifdef __SAFE_C__
-	vma = __safec_mas_walk_vma(&mas);
+	vma = __ksc_mas_walk_vma(&mas);
 #else
 	vma = mas_walk(&mas);
 #endif
@@ -558,9 +558,9 @@ retry:
 inval:
 	count_vm_vma_lock_event(VMA_LOCK_ABORT);
 #ifdef __SAFE_C__
-	return __safec_null_vma_for(mm);
+	return __ksc_null_vma_for(mm);
 #else
-	return __safec_null_vma();
+	return __ksc_null_vma();
 #endif
 }
 
@@ -599,7 +599,7 @@ struct vm_area_struct *vma_start_read_unlocked(struct mm_struct *mm,
 		vma = 0;
 	mmap_read_unlock(mm);
 
-	return vma ? vma : __safec_null_vma();
+	return vma ? vma : __ksc_null_vma();
 #endif
 }
 
@@ -614,7 +614,7 @@ lock_next_vma_under_mmap_lock(struct mm_struct *mm,
 	ret = mmap_read_lock_killable(mm);
 	if (ret) {
 #ifdef __SAFE_C__
-		return __safec_err_vma_for(mm, ret);
+		return __ksc_err_vma_for(mm, ret);
 #else
 		return ERR_PTR(ret);
 #endif
@@ -628,7 +628,7 @@ lock_next_vma_under_mmap_lock(struct mm_struct *mm,
 		if (unlikely(!vma_start_read_locked(vma))) {
 			mmap_read_unlock(mm);
 #ifdef __SAFE_C__
-			return __safec_err_vma_for(mm, -EAGAIN);
+			return __ksc_err_vma_for(mm, -EAGAIN);
 #else
 			return ERR_PTR(-EAGAIN);
 #endif
@@ -651,7 +651,7 @@ static bool vma_range_is_empty(struct mm_struct *mm, unsigned long start,
 #ifdef __SAFE_C__
 	struct vma_iterator vmi = { 0 };
 
-	__safec_vma_iter_init(&vmi, mm, start);
+	__ksc_vma_iter_init(&vmi, mm, start);
 #else
 	VMA_ITERATOR(vmi, mm, start);
 #endif
@@ -699,7 +699,7 @@ __rvmi_lock_next_fallback(struct vma_rcu_iter *rvmi, unsigned long from_addr)
 
 	if (vma)
 		return vma;
-	__unsafe { return __safec_null_vma_for(rvmi->mm); }
+	__unsafe { return __ksc_null_vma_for(rvmi->mm); }
 }
 #endif
 
@@ -734,7 +734,7 @@ retry:
 		if (!nres.found) {
 			/* No reason to fallback if nothing left in range. */
 			if (!vma_rcu_iter_may_have_skipped(rvmi, from_addr, ULONG_MAX))
-				return __safec_null_vma_for(__rvmi_mm(rvmi));
+				return __ksc_null_vma_for(__rvmi_mm(rvmi));
 
 			rcu_read_unlock();
 			goto fallback;
@@ -758,7 +758,7 @@ retry:
 	if (!vma) {
 		/* No reason to fallback if nothing left in range. */
 		if (!vma_rcu_iter_may_have_skipped(rvmi, from_addr, ULONG_MAX))
-			return __safec_null_vma();
+			return __ksc_null_vma();
 
 		rcu_read_unlock();
 		goto fallback;
@@ -812,7 +812,7 @@ fallback:
 	/* Reinitialize the iterator after re-entering rcu read section */
 	vma_iter_set(vmi, (!vma || IS_ERR(vma)) ? from_addr : vma->vm_end);
 
-	return vma ? vma : __safec_null_vma();
+	return vma ? vma : __ksc_null_vma();
 #endif
 }
 
@@ -831,7 +831,7 @@ void __mm_reset_vma_seqcounts(struct mm_struct *mm)
 #ifdef __SAFE_C__
 	struct vma_iterator vmi = { 0 };
 
-	__safec_vma_iter_init(&vmi, mm, 0);
+	__ksc_vma_iter_init(&vmi, mm, 0);
 #else
 	VMA_ITERATOR(vmi, mm, 0);
 #endif
@@ -942,9 +942,9 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 
 	if (!get_mmap_lock_carefully(mm, regs))
 #ifdef __SAFE_C__
-		return __safec_null_vma_for(mm);
+		return __ksc_null_vma_for(mm);
 #else
-		return __safec_null_vma();
+		return __ksc_null_vma();
 #endif
 
 	vma = find_vma(mm, addr);
@@ -958,9 +958,9 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 	if (!vma || !(vma->vm_flags & VM_GROWSDOWN)) {
 		mmap_read_unlock(mm);
 #ifdef __SAFE_C__
-		return __safec_null_vma_for(mm);
+		return __ksc_null_vma_for(mm);
 #else
-		return __safec_null_vma();
+		return __ksc_null_vma();
 #endif
 	}
 
@@ -976,9 +976,9 @@ struct vm_area_struct *lock_mm_and_find_vma(struct mm_struct *mm,
 	if (!mmap_upgrade_trylock(mm)) {
 		if (!upgrade_mmap_lock_carefully(mm, regs))
 #ifdef __SAFE_C__
-			return __safec_null_vma_for(mm);
+			return __ksc_null_vma_for(mm);
 #else
-			return __safec_null_vma();
+			return __ksc_null_vma();
 #endif
 
 		vma = find_vma(mm, addr);
@@ -999,7 +999,7 @@ success:
 	vma = find_vma(mm, addr);
 	if (unlikely(!vma)) {
 		mmap_read_unlock(mm);
-		return __safec_null_vma_for(mm);
+		return __ksc_null_vma_for(mm);
 	}
 #endif
 	return vma;
@@ -1007,9 +1007,9 @@ success:
 fail:
 	mmap_write_unlock(mm);
 #ifdef __SAFE_C__
-	return __safec_null_vma_for(mm);
+	return __ksc_null_vma_for(mm);
 #else
-	return __safec_null_vma();
+	return __ksc_null_vma();
 #endif
 }
 #endif /* CONFIG_LOCK_MM_AND_FIND_VMA */

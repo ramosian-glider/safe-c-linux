@@ -178,7 +178,7 @@ static inline bool trigger_cpumask_backtrace(struct cpumask *mask)
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline const struct cpumask *_Static __safec_nmi_cpumask_of(int cpu)
+__unsafe static inline const struct cpumask *_Static __ksc_nmi_cpumask_of(int cpu)
 {
 	return cpumask_of(cpu);
 }
@@ -187,7 +187,7 @@ __unsafe static inline const struct cpumask *_Static __safec_nmi_cpumask_of(int 
 static inline bool trigger_single_cpu_backtrace(int cpu)
 {
 #ifdef __SAFE_C__
-	cpumask_backtrace(__safec_nmi_cpumask_of(cpu), -1);
+	cpumask_backtrace(__ksc_nmi_cpumask_of(cpu), -1);
 #else
 	cpumask_backtrace(cpumask_of(cpu), -1);
 #endif

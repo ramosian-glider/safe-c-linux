@@ -15,9 +15,9 @@ struct seq_operations;
 struct seq_file;
 
 struct seq_operations {
-	void * (*start) (struct seq_file *m, loff_t *pos);
+	void *__safec_nullable (*start) (struct seq_file *m, loff_t *pos);
 	void (*stop) (struct seq_file *m, void *v);
-	void * (*next) (struct seq_file *m, void *v, loff_t *pos);
+	void *__safec_nullable (*next) (struct seq_file *m, void *v, loff_t *pos);
 	int (*show) (struct seq_file *m, void *v);
 };
 
@@ -88,7 +88,7 @@ void seq_putc(struct seq_file *m, char c);
 void __seq_puts(struct seq_file *m, const char *s);
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_seq_write_cstr(struct seq_file *m,
+__unsafe static __always_inline void __ksc_seq_write_cstr(struct seq_file *m,
 							    const char *s)
 {
 	seq_write(m, __unsafe_forge_single(const void *, s), __builtin_strlen(s));
@@ -104,7 +104,7 @@ static __always_inline void seq_puts(struct seq_file *m, const char *s)
 		if (*__p && !*++__p)
 			seq_putc(m, *s);
 		else
-			__safec_seq_write_cstr(m, s);
+			__ksc_seq_write_cstr(m, s);
 	}
 }
 #else
@@ -340,7 +340,7 @@ static inline bool seq_has_overflowed(struct seq_file *m)
 }
 
 #ifdef __SAFE_C__
-__unsafe static inline size_t __safec_seq_get_buf(struct seq_file *m,
+__unsafe static inline size_t __ksc_seq_get_buf(struct seq_file *m,
 						  char *_Unchecked __safec_nullable *bufp)
 {
 	if (m->count < m->size)
@@ -356,7 +356,7 @@ static inline size_t seq_get_buf(struct seq_file *m,
 				   char *_Unchecked __safec_nullable *bufp)
 {
 	BUG_ON(m->count > m->size);
-	return __safec_seq_get_buf(m, bufp);
+	return __ksc_seq_get_buf(m, bufp);
 }
 #else
 static inline size_t seq_get_buf(struct seq_file *m, char **bufp)

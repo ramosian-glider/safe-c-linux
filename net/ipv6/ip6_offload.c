@@ -97,7 +97,7 @@ static int ipv6_gso_pull_exthdrs(struct sk_buff *skb, int proto)
 	return proto;
 }
 
-static struct sk_buff *ipv6_gso_segment(struct sk_buff *skb,
+static struct sk_buff *__safec_nullable ipv6_gso_segment(struct sk_buff *skb,
 	netdev_features_t features)
 {
 	struct sk_buff *__single segs;
@@ -426,8 +426,8 @@ static int ip4ip6_gro_complete(struct sk_buff *skb, int nhoff)
 }
 
 
-static struct sk_buff *sit_gso_segment(struct sk_buff *skb,
-				       netdev_features_t features)
+static struct sk_buff *__safec_nullable sit_gso_segment(struct sk_buff *skb,
+							netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_IPXIP4))
 		__unsafe { return ERR_PTR(-EINVAL); }
@@ -435,8 +435,8 @@ static struct sk_buff *sit_gso_segment(struct sk_buff *skb,
 	return ipv6_gso_segment(skb, features);
 }
 
-static struct sk_buff *ip4ip6_gso_segment(struct sk_buff *skb,
-					  netdev_features_t features)
+static struct sk_buff *__safec_nullable ip4ip6_gso_segment(struct sk_buff *skb,
+							   netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_IPXIP6))
 		__unsafe { return ERR_PTR(-EINVAL); }
@@ -444,8 +444,8 @@ static struct sk_buff *ip4ip6_gso_segment(struct sk_buff *skb,
 	return inet_gso_segment(skb, features);
 }
 
-static struct sk_buff *ip6ip6_gso_segment(struct sk_buff *skb,
-					  netdev_features_t features)
+static struct sk_buff *__safec_nullable ip6ip6_gso_segment(struct sk_buff *skb,
+							   netdev_features_t features)
 {
 	if (!(skb_shinfo(skb)->gso_type & SKB_GSO_IPXIP6))
 		__unsafe { return ERR_PTR(-EINVAL); }

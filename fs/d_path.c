@@ -22,7 +22,7 @@ __dp_forge_bidi(char *buf, int cap)
 	return __unsafe_forge_bidi_indexable(char *, buf, cap);
 }
 
-static inline struct prepend_buffer __safec_init_prepend_buffer(char *buf, int len)
+static inline struct prepend_buffer __ksc_init_prepend_buffer(char *buf, int len)
 {
 	int cap = len > 0 ? len : 0;
 	char *__bidi_indexable p = __dp_forge_bidi(buf, cap);
@@ -30,7 +30,7 @@ static inline struct prepend_buffer __safec_init_prepend_buffer(char *buf, int l
 	return (struct prepend_buffer){ .base = p, .cap = cap, .len = len };
 }
 #define DECLARE_BUFFER(__name, __buf, __len) \
-	struct prepend_buffer __name = __safec_init_prepend_buffer(__buf, __len)
+	struct prepend_buffer __name = __ksc_init_prepend_buffer(__buf, __len)
 
 __unsafe static __always_inline char *
 __dp_extract_path(const struct path *anchor, const struct prepend_buffer *p)

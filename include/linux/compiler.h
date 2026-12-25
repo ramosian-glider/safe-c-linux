@@ -82,11 +82,11 @@ void ftrace_likely_update(struct ftrace_likely_data *f, int val,
 /* Optimization barrier */
 #ifndef barrier
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_barrier(void)
+__unsafe static __always_inline void __ksc_barrier(void)
 {
 	__asm__ __volatile__("": : :"memory");
 }
-# define barrier() __safec_barrier()
+# define barrier() __ksc_barrier()
 #else
 /* The "volatile" is due to gcc bugs */
 # define barrier() __asm__ __volatile__("": : :"memory")
@@ -108,11 +108,11 @@ __unsafe static __always_inline void __safec_barrier(void)
  * of @ptr. See also: https://llvm.org/bugs/show_bug.cgi?id=15495
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_barrier_data(const volatile void *ptr)
+__unsafe static __always_inline void __ksc_barrier_data(const volatile void *ptr)
 {
 	__asm__ __volatile__("": :"r"(ptr) :"memory");
 }
-# define barrier_data(ptr) __safec_barrier_data(ptr)
+# define barrier_data(ptr) __ksc_barrier_data(ptr)
 #else
 # define barrier_data(ptr) __asm__ __volatile__("": :"r"(ptr) :"memory")
 #endif

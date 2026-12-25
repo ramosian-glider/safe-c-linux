@@ -9,14 +9,14 @@
 /* Out of line to prevent tracepoint code duplication */
 
 __unsafe static __always_inline int
-__safec_syscall_get_nr(const struct pt_regs *regs)
+__ksc_syscall_get_nr(const struct pt_regs *regs)
 {
 	return syscall_get_nr(current, regs);
 }
 
 #ifdef CONFIG_AUDITSYSCALL
 __unsafe static __always_inline void
-__safec_syscall_get_arguments(const struct pt_regs *regs, unsigned long *args)
+__ksc_syscall_get_arguments(const struct pt_regs *regs, unsigned long *args)
 {
 	syscall_get_arguments(current, regs, args);
 }
@@ -24,7 +24,7 @@ __safec_syscall_get_arguments(const struct pt_regs *regs, unsigned long *args)
 
 void trace_syscall_enter(struct pt_regs *regs)
 {
-	trace_sys_enter(regs, __safec_syscall_get_nr(regs));
+	trace_sys_enter(regs, __ksc_syscall_get_nr(regs));
 }
 
 void trace_syscall_exit(struct pt_regs *regs, long ret)
@@ -35,10 +35,10 @@ void trace_syscall_exit(struct pt_regs *regs, long ret)
 #ifdef CONFIG_AUDITSYSCALL
 void syscall_enter_audit(struct pt_regs *regs)
 {
-	long syscall = __safec_syscall_get_nr(regs);
+	long syscall = __ksc_syscall_get_nr(regs);
 	unsigned long args[6];
 
-	__safec_syscall_get_arguments(regs, args);
+	__ksc_syscall_get_arguments(regs, args);
 	__audit_syscall_entry(syscall, args[0], args[1], args[2], args[3]);
 }
 #endif

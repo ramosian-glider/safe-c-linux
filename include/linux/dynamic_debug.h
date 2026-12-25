@@ -324,7 +324,7 @@ int param_get_dyndbg_classes(char *buffer, const struct kernel_param *kp);
 
 #ifdef __SAFE_C__
 __unsafe static inline const char *__null_terminated
-__safec_dyndbg_cstr(char *param)
+__ksc_dyndbg_cstr(char *param)
 {
 	return __unsafe_forge_null_terminated(const char *, param);
 }
@@ -334,7 +334,7 @@ static inline int ddebug_dyndbg_module_param_cb(char *param, char *val,
 						const char *modname)
 {
 #ifdef __SAFE_C__
-	if (!strcmp(__safec_dyndbg_cstr(param), "dyndbg")) {
+	if (!strcmp(__ksc_dyndbg_cstr(param), "dyndbg")) {
 #else
 	if (!strcmp(param, "dyndbg")) {
 #endif

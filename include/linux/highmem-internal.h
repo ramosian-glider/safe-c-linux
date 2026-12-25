@@ -266,10 +266,24 @@ static inline void __kunmap_local(const void *addr)
 #endif
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __ksc_highmem_migrate_disable(void)
+{
+	migrate_disable();
+}
+#pragma clang diagnostic pop
+#endif
+
 static inline void *_Static __sized_by(PAGE_SIZE) kmap_atomic(const struct page *page)
 {
 	if (IS_ENABLED(CONFIG_PREEMPT_RT))
+#ifdef __SAFE_C__
+		__ksc_highmem_migrate_disable();
+#else
 		migrate_disable();
+#endif
 	else
 		preempt_disable();
 	pagefault_disable();

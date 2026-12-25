@@ -10,8 +10,8 @@
  *	@features: features for the output path (see dev->features)
  *	@type: Ethernet Protocol ID
  */
-struct sk_buff *skb_eth_gso_segment(struct sk_buff *skb,
-				    netdev_features_t features, __be16 type)
+struct sk_buff *__safec_nullable skb_eth_gso_segment(struct sk_buff *skb,
+						     netdev_features_t features, __be16 type)
 {
 	struct sk_buff *__single segs;
 	struct packet_offload *ptype;
@@ -37,8 +37,8 @@ EXPORT_SYMBOL(skb_eth_gso_segment);
  *	@skb: buffer to segment
  *	@features: features for the output path (see dev->features)
  */
-struct sk_buff *skb_mac_gso_segment(struct sk_buff *skb,
-				    netdev_features_t features)
+struct sk_buff *__safec_nullable skb_mac_gso_segment(struct sk_buff *skb,
+						     netdev_features_t features)
 {
 	struct sk_buff *__single segs;
 	struct packet_offload *ptype;
@@ -96,9 +96,9 @@ static bool skb_needs_check(const struct sk_buff *skb, bool tx_path)
  *
  *	Segmentation preserves SKB_GSO_CB_OFFSET bytes of previous skb cb.
  */
-struct sk_buff *__skb_gso_segment(struct sk_buff *skb,
-				  netdev_features_t features, bool tx_path,
-				  unsigned int max_segs)
+struct sk_buff *__safec_nullable __skb_gso_segment(struct sk_buff *skb,
+						   netdev_features_t features, bool tx_path,
+						   unsigned int max_segs)
 {
 	struct sk_buff *segs;
 

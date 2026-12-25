@@ -205,37 +205,37 @@ static inline void __mutex_clear_flag(struct mutex *lock, unsigned long flag)
  * @waiter will be added to the tail of the list.
  */
 __unsafe static __always_inline void
-__safec_mutex_set_blocker(struct mutex *lock)
+__ksc_mutex_set_blocker(struct mutex *lock)
 {
 	hung_task_set_blocker(lock, BLOCKER_TYPE_MUTEX);
 }
 
 __unsafe static __always_inline struct ww_mutex *
-__safec_mutex_to_ww(struct mutex *lock)
+__ksc_mutex_to_ww(struct mutex *lock)
 {
 	return container_of(lock, struct ww_mutex, base);
 }
 
 __unsafe static __always_inline bool
-__safec_ww_ctx_matches(struct ww_mutex *ww, struct ww_acquire_ctx *ww_ctx)
+__ksc_ww_ctx_matches(struct ww_mutex *ww, struct ww_acquire_ctx *ww_ctx)
 {
 	return unlikely(ww_ctx == READ_ONCE(ww->ctx));
 }
 
 __unsafe static __always_inline bool
-__safec_mutex_has_blocked_donor(void)
+__ksc_mutex_has_blocked_donor(void)
 {
 	return current->blocked_donor != NULL;
 }
 
 __unsafe static __always_inline void
-__safec_mutex_set_waiter_task(struct mutex_waiter *waiter)
+__ksc_mutex_set_waiter_task(struct mutex_waiter *waiter)
 {
 	waiter->task = current;
 }
 
 __unsafe static __always_inline struct task_struct *_Unchecked __safec_nullable
-__safec_mutex_handoff_donor(struct mutex *lock)
+__ksc_mutex_handoff_donor(struct mutex *lock)
 {
 	struct task_struct *donor = current->blocked_donor;
 	struct task_struct *_Unchecked __safec_nullable next = 0;
@@ -255,7 +255,7 @@ __safec_mutex_handoff_donor(struct mutex *lock)
 }
 
 static __always_inline void
-__safec_mutex_wake_and_put(struct task_struct *_Unchecked task)
+__ksc_mutex_wake_and_put(struct task_struct *_Unchecked task)
 {
 	__unsafe {
 		wake_up_process(task);
@@ -264,37 +264,37 @@ __safec_mutex_wake_and_put(struct task_struct *_Unchecked task)
 }
 
 __unsafe static __always_inline void
-__safec_mutex_set_running(void)
+__ksc_mutex_set_running(void)
 {
 	__set_current_state(TASK_RUNNING);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_clear_blocked_task(struct mutex *lock)
+__ksc_mutex_clear_blocked_task(struct mutex *lock)
 {
 	clear_task_blocked_on(current, lock);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_warn_blocked(void)
+__ksc_mutex_warn_blocked(void)
 {
 	WARN_ON(get_task_blocked_on(current));
 }
 
 __unsafe static __always_inline void
-__safec_mutex_lock_blocked_only(void)
+__ksc_mutex_lock_blocked_only(void)
 {
 	raw_spin_lock(&current->blocked_lock);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_clear_blocked(struct mutex *lock)
+__ksc_mutex_clear_blocked(struct mutex *lock)
 {
 	__clear_task_blocked_on(current, lock);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_lock_blocked(struct mutex *lock, unsigned int state)
+__ksc_mutex_lock_blocked(struct mutex *lock, unsigned int state)
 {
 	raw_spin_lock(&current->blocked_lock);
 	__set_task_blocked_on(current, lock);
@@ -302,13 +302,13 @@ __safec_mutex_lock_blocked(struct mutex *lock, unsigned int state)
 }
 
 __unsafe static __always_inline void
-__safec_mutex_unlock_blocked(void)
+__ksc_mutex_unlock_blocked(void)
 {
 	raw_spin_unlock(&current->blocked_lock);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_clear_and_lock_blocked(struct mutex *lock)
+__ksc_mutex_clear_and_lock_blocked(struct mutex *lock)
 {
 	raw_spin_lock(&current->blocked_lock);
 	__set_task_blocked_on(current, lock);
@@ -317,25 +317,25 @@ __safec_mutex_clear_and_lock_blocked(struct mutex *lock)
 }
 
 __unsafe static __always_inline bool
-__safec_mutex_signal_pending(unsigned int state)
+__ksc_mutex_signal_pending(unsigned int state)
 {
 	return signal_pending_state(state, current);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_trace_begin(struct mutex *lock, unsigned int flags)
+__ksc_mutex_trace_begin(struct mutex *lock, unsigned int flags)
 {
 	trace_contention_begin(lock, flags);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_trace_end(struct mutex *lock, int ret)
+__ksc_mutex_trace_end(struct mutex *lock, int ret)
 {
 	trace_contention_end(lock, ret);
 }
 
 __unsafe static __always_inline void
-__safec_mutex_trace_release(const struct mutex *lock)
+__ksc_mutex_trace_release(const struct mutex *lock)
 {
 	trace_call__contended_release(lock);
 }
@@ -349,7 +349,7 @@ __mutex_add_waiter(struct mutex *lock, struct mutex_waiter *waiter,
 
 	__unsafe { first = lock->first_waiter; }
 
-	__safec_mutex_set_blocker(lock);
+	__ksc_mutex_set_blocker(lock);
 	debug_mutex_add_waiter(lock, waiter, current);
 
 	if (pos) {
@@ -593,7 +593,7 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
 }
 
 __unsafe static __always_inline bool
-__safec_mutex_spin_on_owner(struct mutex *lock, struct task_struct *owner,
+__ksc_mutex_spin_on_owner(struct mutex *lock, struct task_struct *owner,
 			    struct ww_acquire_ctx *__safec_nullable ww_ctx,
 			    struct mutex_waiter *__safec_nullable waiter)
 {
@@ -660,7 +660,7 @@ mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *__safec_nullabl
 		 * There's an owner, wait for it to either
 		 * release the lock or go to sleep.
 		 */
-		if (!__safec_mutex_spin_on_owner(lock, owner, ww_ctx, waiter))
+		if (!__ksc_mutex_spin_on_owner(lock, owner, ww_ctx, waiter))
 			goto fail_unlock;
 
 		/*
@@ -730,12 +730,12 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
  *
  * This function is similar to (but not equivalent to) up().
  */
-__unsafe static __always_inline unsigned long __safec_mutex_ret_ip(void)
+__unsafe static __always_inline unsigned long __ksc_mutex_ret_ip(void)
 {
 	return _RET_IP_;
 }
 
-__unsafe static __always_inline void __safec_mutex_unlock_slow(struct mutex *lock,
+__unsafe static __always_inline void __ksc_mutex_unlock_slow(struct mutex *lock,
 							       unsigned long ip)
 {
 	__mutex_unlock_slowpath(lock, ip);
@@ -747,7 +747,7 @@ __unsafe void __sched mutex_unlock(struct mutex *lock)
 	if (__mutex_unlock_fast(lock))
 		return;
 #endif
-	__safec_mutex_unlock_slow(lock, __safec_mutex_ret_ip());
+	__ksc_mutex_unlock_slow(lock, __ksc_mutex_ret_ip());
 }
 EXPORT_SYMBOL(mutex_unlock);
 
@@ -792,9 +792,9 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 
 	MUTEX_WARN_ON(lock->magic != lock);
 
-	ww = __safec_mutex_to_ww(lock);
+	ww = __ksc_mutex_to_ww(lock);
 	if (ww_ctx) {
-		if (__safec_ww_ctx_matches(ww, ww_ctx))
+		if (__ksc_ww_ctx_matches(ww, ww_ctx))
 			return -EALREADY;
 
 		/*
@@ -813,16 +813,16 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 	preempt_disable();
 	mutex_acquire_nest(&lock->dep_map, subclass, 0, nest_lock, ip);
 
-	__safec_mutex_trace_begin(lock, LCB_F_MUTEX | LCB_F_SPIN);
+	__ksc_mutex_trace_begin(lock, LCB_F_MUTEX | LCB_F_SPIN);
 	if (__mutex_trylock(lock) ||
 	    mutex_optimistic_spin(lock, ww_ctx, NULL)) {
 		/* got the lock, yay! */
 		lock_acquired(&lock->dep_map, ip);
 		if (ww_ctx)
-			ww_mutex_set_context_fastpath(__safec_mutex_to_ww(lock), ww_ctx);
-		__safec_mutex_trace_end(lock, 0);
+			ww_mutex_set_context_fastpath(__ksc_mutex_to_ww(lock), ww_ctx);
+		__ksc_mutex_trace_end(lock, 0);
 #ifdef __SAFE_C__
-		__safec_preempt_enable();
+		__ksc_preempt_enable();
 #else
 		preempt_enable();
 #endif
@@ -841,7 +841,7 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 	}
 
 	debug_mutex_lock_common(lock, &waiter);
-	__safec_mutex_set_waiter_task(&waiter);
+	__ksc_mutex_set_waiter_task(&waiter);
 	if (use_ww_ctx)
 		waiter.ww_ctx = ww_ctx;
 
@@ -860,8 +860,8 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 			goto err_early_kill;
 	}
 
-	__safec_mutex_lock_blocked(lock, state);
-	__safec_mutex_trace_begin(lock, LCB_F_MUTEX);
+	__ksc_mutex_lock_blocked(lock, state);
+	__ksc_mutex_trace_begin(lock, LCB_F_MUTEX);
 	for (;;) {
 		bool first;
 
@@ -874,13 +874,13 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 		if (__mutex_trylock(lock))
 			break;
 
-		__safec_mutex_unlock_blocked();
+		__ksc_mutex_unlock_blocked();
 		/*
 		 * Check for signals and kill conditions while holding
 		 * wait_lock. This ensures the lock cancellation is ordered
 		 * against mutex_unlock() and wake-ups do not go missing.
 		 */
-		if (__safec_mutex_signal_pending(state)) {
+		if (__ksc_mutex_signal_pending(state)) {
 			ret = -EINTR;
 			goto err;
 		}
@@ -898,7 +898,7 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 		first = lock->first_waiter == &waiter;
 
 		raw_spin_lock_irqsave(&lock->wait_lock, flags);
-		__safec_mutex_lock_blocked(lock, state);
+		__ksc_mutex_lock_blocked(lock, state);
 		/*
 		 * Here we order against unlock; we must either see it change
 		 * state back to RUNNING and fall through the next schedule(),
@@ -916,24 +916,24 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 			 * and clear blocked on so we don't become unselectable
 			 * to run.
 			 */
-			__safec_mutex_clear_blocked(lock);
-			__safec_mutex_unlock_blocked();
+			__ksc_mutex_clear_blocked(lock);
+			__ksc_mutex_unlock_blocked();
 			raw_spin_unlock_irqrestore(&lock->wait_lock, flags);
 
-			__safec_mutex_trace_begin(lock, LCB_F_MUTEX | LCB_F_SPIN);
+			__ksc_mutex_trace_begin(lock, LCB_F_MUTEX | LCB_F_SPIN);
 			opt_acquired = mutex_optimistic_spin(lock, ww_ctx, &waiter);
 
 			raw_spin_lock_irqsave(&lock->wait_lock, flags);
-			__safec_mutex_lock_blocked(lock, state);
+			__ksc_mutex_lock_blocked(lock, state);
 
 			if (opt_acquired)
 				break;
-			__safec_mutex_trace_begin(lock, LCB_F_MUTEX);
+			__ksc_mutex_trace_begin(lock, LCB_F_MUTEX);
 		}
 	}
-	__safec_mutex_clear_blocked(lock);
-	__safec_mutex_set_running();
-	__safec_mutex_unlock_blocked();
+	__ksc_mutex_clear_blocked(lock);
+	__ksc_mutex_set_running();
+	__ksc_mutex_unlock_blocked();
 
 	if (ww_ctx) {
 		/*
@@ -951,31 +951,31 @@ __mutex_lock_common(struct mutex *lock, unsigned int state, unsigned int subclas
 skip_wait:
 	/* got the lock - cleanup and rejoice! */
 	lock_acquired(&lock->dep_map, ip);
-	__safec_mutex_trace_end(lock, 0);
+	__ksc_mutex_trace_end(lock, 0);
 
 	if (ww_ctx)
-		ww_mutex_lock_acquired(__safec_mutex_to_ww(lock), ww_ctx);
+		ww_mutex_lock_acquired(__ksc_mutex_to_ww(lock), ww_ctx);
 
 	raw_spin_unlock_irqrestore_wake(&lock->wait_lock, flags, &wake_q);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
 	return 0;
 
 err:
-	__safec_mutex_clear_blocked_task(lock);
-	__safec_mutex_set_running();
+	__ksc_mutex_clear_blocked_task(lock);
+	__ksc_mutex_set_running();
 	__mutex_remove_waiter(lock, &waiter);
 err_early_kill:
-	__safec_mutex_warn_blocked();
-	__safec_mutex_trace_end(lock, ret);
+	__ksc_mutex_warn_blocked();
+	__ksc_mutex_trace_end(lock, ret);
 	raw_spin_unlock_irqrestore_wake(&lock->wait_lock, flags, &wake_q);
 	debug_mutex_free_waiter(&waiter);
 	mutex_release(&lock->dep_map, ip);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1178,7 +1178,7 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 		MUTEX_WARN_ON(__owner_task(owner) != current);
 		MUTEX_WARN_ON(owner & MUTEX_FLAG_PICKUP);
 
-		if (sched_proxy_exec() && __safec_mutex_has_blocked_donor()) {
+		if (sched_proxy_exec() && __ksc_mutex_has_blocked_donor()) {
 			/* force handoff if we have a blocked_donor */
 			owner = MUTEX_FLAG_HANDOFF;
 			break;
@@ -1192,7 +1192,7 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 				break;
 
 #ifdef __SAFE_C__
-			__safec_preempt_enable();
+			__ksc_preempt_enable();
 #else
 			preempt_enable();
 #endif
@@ -1201,11 +1201,11 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 	}
 
 	raw_spin_lock_irqsave(&lock->wait_lock, flags);
-	__safec_mutex_lock_blocked_only();
+	__ksc_mutex_lock_blocked_only();
 	debug_mutex_unlock(lock);
 
 	if (sched_proxy_exec())
-		next = __safec_mutex_handoff_donor(lock);
+		next = __ksc_mutex_handoff_donor(lock);
 
 	/*
 	 * Failing that, pick first on the wait list.
@@ -1224,17 +1224,17 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
 	}
 
 	if (trace_contended_release_enabled() && waiter)
-		__safec_mutex_trace_release(lock);
+		__ksc_mutex_trace_release(lock);
 
 	if (owner & MUTEX_FLAG_HANDOFF)
 		__mutex_handoff(lock, next);
 
-	__safec_mutex_unlock_blocked();
+	__ksc_mutex_unlock_blocked();
 	raw_spin_unlock_irqrestore(&lock->wait_lock, flags);
 	if (next)
-		__safec_mutex_wake_and_put(next);
+		__ksc_mutex_wake_and_put(next);
 #ifdef __SAFE_C__
-	__safec_preempt_enable();
+	__ksc_preempt_enable();
 #else
 	preempt_enable();
 #endif
@@ -1319,32 +1319,32 @@ void __sched mutex_lock_io(struct mutex *lock)
 EXPORT_SYMBOL_GPL(mutex_lock_io);
 
 __unsafe static __always_inline void
-__safec_mutex_lock_slow_impl(struct mutex *lock, unsigned long ip)
+__ksc_mutex_lock_slow_impl(struct mutex *lock, unsigned long ip)
 {
 	__mutex_lock(lock, TASK_UNINTERRUPTIBLE, 0, NULL, ip);
 }
 
 __unsafe static __always_inline int
-__safec_mutex_lock_killable_impl(struct mutex *lock, unsigned long ip)
+__ksc_mutex_lock_killable_impl(struct mutex *lock, unsigned long ip)
 {
 	return __mutex_lock(lock, TASK_KILLABLE, 0, NULL, ip);
 }
 
 __unsafe static __always_inline int
-__safec_mutex_lock_interruptible_impl(struct mutex *lock, unsigned long ip)
+__ksc_mutex_lock_interruptible_impl(struct mutex *lock, unsigned long ip)
 {
 	return __mutex_lock(lock, TASK_INTERRUPTIBLE, 0, NULL, ip);
 }
 
 __unsafe static __always_inline int
-__safec_ww_mutex_lock_impl(struct ww_mutex *lock, unsigned long ip,
+__ksc_ww_mutex_lock_impl(struct ww_mutex *lock, unsigned long ip,
 			   struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	return __ww_mutex_lock(&lock->base, TASK_UNINTERRUPTIBLE, 0, ip, ctx);
 }
 
 __unsafe static __always_inline int
-__safec_ww_mutex_lock_interruptible_impl(struct ww_mutex *lock, unsigned long ip,
+__ksc_ww_mutex_lock_interruptible_impl(struct ww_mutex *lock, unsigned long ip,
 					 struct ww_acquire_ctx *__safec_nullable ctx)
 {
 	return __ww_mutex_lock(&lock->base, TASK_INTERRUPTIBLE, 0, ip, ctx);
@@ -1354,7 +1354,7 @@ __unsafe static noinline void __sched
 __mutex_lock_slowpath(struct mutex *lock)
 	__acquires(lock)
 {
-	__safec_mutex_lock_slow_impl(lock, __safec_mutex_ret_ip());
+	__ksc_mutex_lock_slow_impl(lock, __ksc_mutex_ret_ip());
 	__acquire(lock);
 }
 
@@ -1362,21 +1362,21 @@ __unsafe static noinline int __sched
 __mutex_lock_killable_slowpath(struct mutex *lock)
 	__cond_acquires(0, lock)
 {
-	return __safec_mutex_lock_killable_impl(lock, __safec_mutex_ret_ip());
+	return __ksc_mutex_lock_killable_impl(lock, __ksc_mutex_ret_ip());
 }
 
 __unsafe static noinline int __sched
 __mutex_lock_interruptible_slowpath(struct mutex *lock)
 	__cond_acquires(0, lock)
 {
-	return __safec_mutex_lock_interruptible_impl(lock, __safec_mutex_ret_ip());
+	return __ksc_mutex_lock_interruptible_impl(lock, __ksc_mutex_ret_ip());
 }
 
 __unsafe static noinline int __sched
 __ww_mutex_lock_slowpath(struct ww_mutex *lock, struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
-	return __safec_ww_mutex_lock_impl(lock, __safec_mutex_ret_ip(), ctx);
+	return __ksc_ww_mutex_lock_impl(lock, __ksc_mutex_ret_ip(), ctx);
 }
 
 __unsafe static noinline int __sched
@@ -1384,7 +1384,7 @@ __ww_mutex_lock_interruptible_slowpath(struct ww_mutex *lock,
 					    struct ww_acquire_ctx *__safec_nullable ctx)
 	__cond_acquires(0, lock)
 {
-	return __safec_ww_mutex_lock_interruptible_impl(lock, __safec_mutex_ret_ip(), ctx);
+	return __ksc_ww_mutex_lock_interruptible_impl(lock, __ksc_mutex_ret_ip(), ctx);
 }
 
 #endif

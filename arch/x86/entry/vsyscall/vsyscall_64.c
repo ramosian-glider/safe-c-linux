@@ -54,13 +54,13 @@ __unsafe static enum { EMULATE, XONLY, NONE } vsyscall_mode __ro_after_init =
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
 __unsafe static __always_inline const char *__null_terminated
-__safec_vsyscall_str(char *str)
+__ksc_vsyscall_str(char *str)
 {
 	return __unsafe_forge_null_terminated(const char *, str);
 }
 
 __unsafe static inline void
-__safec_warn_bad_vsyscall(const char *level, const struct pt_regs *regs,
+__ksc_warn_bad_vsyscall(const char *level, const struct pt_regs *regs,
 			  const char *message)
 {
 	printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
@@ -70,7 +70,7 @@ __safec_warn_bad_vsyscall(const char *level, const struct pt_regs *regs,
 }
 
 __unsafe static inline bool
-__safec_write_ok_or_segv(unsigned long ptr, size_t size)
+__ksc_write_ok_or_segv(unsigned long ptr, size_t size)
 {
 	void __user *__single uptr = __unsafe_forge_single(void __user *, ptr);
 
@@ -88,18 +88,18 @@ __safec_write_ok_or_segv(unsigned long ptr, size_t size)
 }
 
 __unsafe static __always_inline int
-__safec_get_user_sp(unsigned long *caller, unsigned long sp)
+__ksc_get_user_sp(unsigned long *caller, unsigned long sp)
 {
 	return get_user(*caller, __unsafe_forge_single(unsigned long __user *, sp));
 }
 #pragma clang diagnostic pop
 #endif
 
-static int __init vsyscall_setup(char *str)
+static int __init vsyscall_setup(char *__safec_nullable str)
 {
 	if (str) {
 #ifdef __SAFE_C__
-		const char *__null_terminated s = __safec_vsyscall_str(str);
+		const char *__null_terminated s = __ksc_vsyscall_str(str);
 #else
 		const char *s = str;
 #endif
@@ -131,7 +131,7 @@ static void warn_bad_vsyscall(const char *level, struct pt_regs *regs,
 		return;
 
 #ifdef __SAFE_C__
-	__safec_warn_bad_vsyscall(level, regs, message);
+	__ksc_warn_bad_vsyscall(level, regs, message);
 #else
 	printk_ratelimited("%s%s[%d] %s ip:%lx cs:%x sp:%lx ax:%lx si:%lx di:%lx\n",
 			   level, current->comm, task_pid_nr(current),
@@ -157,7 +157,7 @@ static int addr_to_vsyscall_nr(unsigned long addr)
 static bool write_ok_or_segv(unsigned long ptr, size_t size)
 {
 #ifdef __SAFE_C__
-	return __safec_write_ok_or_segv(ptr, size);
+	return __ksc_write_ok_or_segv(ptr, size);
 #else
 	void __user *uptr = (void __user *)ptr;
 
@@ -204,7 +204,7 @@ static bool __emulate_vsyscall(struct pt_regs *regs, unsigned long address)
 	}
 
 #ifdef __SAFE_C__
-	if (__safec_get_user_sp(&caller, regs->sp) != 0) {
+	if (__ksc_get_user_sp(&caller, regs->sp) != 0) {
 #else
 	if (get_user(caller, (unsigned long __user *)regs->sp) != 0) {
 #endif

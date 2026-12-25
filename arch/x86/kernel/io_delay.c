@@ -32,12 +32,12 @@ int io_delay_type __read_mostly = DEFAULT_IO_DELAY_TYPE;
 
 __unsafe static int __initdata io_delay_override;
 
-__unsafe static inline void __safec_outb_0x80(void)
+__unsafe static inline void __ksc_outb_0x80(void)
 {
 	asm volatile ("outb %al, $0x80");
 }
 
-__unsafe static inline void __safec_outb_0xed(void)
+__unsafe static inline void __ksc_outb_0xed(void)
 {
 	asm volatile ("outb %al, $0xed");
 }
@@ -50,10 +50,10 @@ void native_io_delay(void)
 	switch (io_delay_type) {
 	default:
 	case IO_DELAY_TYPE_0X80:
-		__safec_outb_0x80();
+		__ksc_outb_0x80();
 		break;
 	case IO_DELAY_TYPE_0XED:
-		__safec_outb_0xed();
+		__ksc_outb_0xed();
 		break;
 	case IO_DELAY_TYPE_UDELAY:
 		/*
@@ -131,7 +131,7 @@ static const struct dmi_system_id io_delay_0xed_port_dmi_table[] __initconst = {
 
 #ifdef __SAFE_C__
 __unsafe static inline const char *__null_terminated
-__safec_io_delay_str(char *s)
+__ksc_io_delay_str(char *s)
 {
 	return __unsafe_forge_null_terminated(const char *, s);
 }
@@ -146,7 +146,7 @@ void __init io_delay_init(void)
 		dmi_check_system(io_delay_0xed_port_dmi_table);
 }
 
-static int __init io_delay_param(char *s)
+static int __init io_delay_param(char *__safec_nullable s)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated str;
@@ -155,7 +155,7 @@ static int __init io_delay_param(char *s)
 		return -EINVAL;
 
 #ifdef __SAFE_C__
-	str = __safec_io_delay_str(s);
+	str = __ksc_io_delay_str(s);
 	if (!strcmp(str, "0x80"))
 		io_delay_type = IO_DELAY_TYPE_0X80;
 	else if (!strcmp(str, "0xed"))

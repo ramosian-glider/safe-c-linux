@@ -478,7 +478,7 @@ proc_lookup_mem_force(char *buf, enum proc_mem_force defval)
 			       defval);
 }
 
-static int __init early_proc_mem_force_override(char *buf)
+static int __init early_proc_mem_force_override(char *__safec_nullable buf)
 {
 	if (!buf)
 		return -EINVAL;

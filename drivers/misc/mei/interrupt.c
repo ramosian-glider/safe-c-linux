@@ -67,8 +67,11 @@ __unsafe static void mei_irq_discard_msg(struct mei_device *dev, struct mei_msg_
 				size_t discard_len)
 {
 	if (hdr->dma_ring) {
-		mei_dma_ring_read(dev, NULL,
-				  hdr->extension[dev->rd_msg_hdr_count - 2]);
+		u32 *ext = __unsafe_forge_bidi_indexable(
+			u32 *, hdr->extension,
+			(size_t)(dev->rd_msg_hdr_count - 1) * sizeof(u32));
+
+		mei_dma_ring_read(dev, NULL, ext[dev->rd_msg_hdr_count - 2]);
 		discard_len = 0;
 	}
 	/*
@@ -196,8 +199,14 @@ __unsafe static int mei_cl_irq_read_msg(struct mei_cl *cl,
 		goto discard;
 	}
 
-	if (mei_hdr->dma_ring)
-		length = mei_hdr->extension[mei_data2slots(ext_len)];
+	if (mei_hdr->dma_ring) {
+		u32 idx = mei_data2slots(ext_len);
+		u32 *ext = __unsafe_forge_bidi_indexable(
+			u32 *, mei_hdr->extension,
+			(size_t)(idx + 1) * sizeof(u32));
+
+		length = ext[idx];
+	}
 
 	buf_sz = length + cb->buf_idx;
 	/* catch for integer overflow */

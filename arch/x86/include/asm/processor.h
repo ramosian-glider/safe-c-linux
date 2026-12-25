@@ -542,12 +542,12 @@ struct thread_struct {
 extern struct fpu *x86_task_fpu(struct task_struct *task);
 #elif defined(__SAFE_C__)
 __unsafe static __always_inline struct fpu *
-__safec_x86_task_fpu(const struct task_struct *task, unsigned long task_size)
+__ksc_x86_task_fpu(const struct task_struct *task, unsigned long task_size)
 {
 	return __unsafe_forge_single(struct fpu *,
 				     (unsigned long)task + task_size);
 }
-# define x86_task_fpu(task)	__safec_x86_task_fpu((task), sizeof(*(task)))
+# define x86_task_fpu(task)	__ksc_x86_task_fpu((task), sizeof(*(task)))
 #else
 # define x86_task_fpu(task)	((struct fpu *)((void *)(task) + sizeof(*(task))))
 #endif
@@ -704,13 +704,13 @@ static __always_inline void prefetchw(const void *x)
 #ifdef __SAFE_C__
 struct pt_regs;
 __unsafe static __always_inline struct pt_regs *
-__safec_task_pt_regs(const void *stack_page, unsigned long offset)
+__ksc_task_pt_regs(const void *stack_page, unsigned long offset)
 {
 	return __unsafe_forge_single(struct pt_regs *,
 				     (unsigned long)stack_page + offset);
 }
 #define task_pt_regs(task) \
-	__safec_task_pt_regs(task_stack_page(task), \
+	__ksc_task_pt_regs(task_stack_page(task), \
 			     THREAD_SIZE - TOP_OF_KERNEL_STACK_PADDING - \
 			     sizeof(struct pt_regs))
 #else

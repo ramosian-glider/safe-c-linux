@@ -288,7 +288,7 @@ __unsafe static __always_inline void class_kernfs_node_lock_cleanup(const void *
 {
 	struct mutex *_T;
 	(void)(struct mutex *const *)p;
-	__safec_cleanup_load(&_T, p, sizeof(_T));
+	__ksc_cleanup_load(&_T, p, sizeof(_T));
 	mutex_unlock(_T);
 }
 static __always_inline struct mutex *class_kernfs_node_lock_constructor(struct kernfs_node *kn)

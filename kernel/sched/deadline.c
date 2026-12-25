@@ -3191,7 +3191,7 @@ static struct task_struct *__safec_nullable pick_task_dl(struct rq *rq, struct r
 	return __pick_task_dl(rq, rf);
 }
 
-static void put_prev_task_dl(struct rq *rq, struct task_struct *p, struct task_struct *next)
+static void put_prev_task_dl(struct rq *rq, struct task_struct *p, struct task_struct *__safec_nullable next)
 {
 	struct sched_dl_entity *dl_se = &p->dl;
 	struct dl_rq *dl_rq = &rq->dl;

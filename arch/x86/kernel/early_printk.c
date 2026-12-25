@@ -519,7 +519,7 @@ static void early_console_register(struct console *con, int keep_early)
 	register_console(con);
 }
 
-static int __init setup_early_printk(char *raw_buf)
+static int __init setup_early_printk(char *__safec_nullable raw_buf)
 {
 	const char *__null_terminated buf;
 	int keep;

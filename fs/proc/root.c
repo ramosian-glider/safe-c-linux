@@ -108,7 +108,7 @@ proc_generic_fillattr(u32 request_mask, const struct dentry *dentry, struct ksta
 }
 
 __unsafe static __always_inline struct inode *__safec_nullable
-__safec_proc_get_root_inode(struct super_block *s)
+__ksc_proc_get_root_inode(struct super_block *s)
 {
 	return proc_get_inode(s, &proc_root);
 }
@@ -493,7 +493,7 @@ static int proc_fill_super(struct super_block *s, struct fs_context *fc)
 	proc_sb_set_fs_info(s, fs_info);
 
 	proc_pde_get_root();
-	root_inode = __safec_proc_get_root_inode(s);
+	root_inode = __ksc_proc_get_root_inode(s);
 	if (!root_inode) {
 		pr_err("proc_fill_super: get root inode failed\n");
 		return -ENOMEM;
@@ -551,7 +551,7 @@ static int proc_init_fs_context(struct fs_context *fc)
 }
 
 __unsafe static __always_inline void
-__safec_proc_kill_sb(struct super_block *sb)
+__ksc_proc_kill_sb(struct super_block *sb)
 {
 	struct proc_fs_info *fs_info = proc_sb_info(sb);
 
@@ -562,7 +562,7 @@ __safec_proc_kill_sb(struct super_block *sb)
 
 static void proc_kill_sb(struct super_block *sb)
 {
-	__safec_proc_kill_sb(sb);
+	__ksc_proc_kill_sb(sb);
 }
 
 __unsafe static struct file_system_type proc_fs_type = {
@@ -574,7 +574,7 @@ __unsafe static struct file_system_type proc_fs_type = {
 };
 
 __unsafe static __always_inline void
-__safec_proc_register_fs(void)
+__ksc_proc_register_fs(void)
 {
 	register_filesystem(&proc_fs_type);
 }
@@ -621,7 +621,7 @@ void __init proc_root_init(void)
 	 * to open /proc files exist at this point but register last
 	 * anyway.
 	 */
-	__safec_proc_register_fs();
+	__ksc_proc_register_fs();
 }
 
 static int proc_root_getattr(const struct mnt_idmap *idmap,

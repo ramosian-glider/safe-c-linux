@@ -3691,7 +3691,7 @@ const char * const pcpu_fc_names[PCPU_FC_NR] __initconst = {
 
 enum pcpu_fc pcpu_chosen_fc __initdata = PCPU_FC_AUTO;
 
-__unsafe static int __init percpu_alloc_setup(char *str)
+__unsafe static int __init percpu_alloc_setup(char *__safec_nullable str)
 {
 	if (!str)
 		return -EINVAL;

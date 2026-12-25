@@ -311,11 +311,16 @@ __unsafe static __always_inline void swiotlb_bug_on(bool cond)
 #endif
 
 static int __init
-setup_io_tlb_npages(char *str)
+setup_io_tlb_npages(char *__safec_nullable str)
 {
 #ifdef __SAFE_C__
-	const char *__null_terminated cs = swiotlb_forge_cstr(str);
+	const char *__null_terminated cs;
 	unsigned long val;
+
+	if (!str)
+		return -EINVAL;
+
+	cs = swiotlb_forge_cstr(str);
 
 	if (isdigit(*cs)) {
 		/* avoid tail segment of size < IO_TLB_SEGSIZE */
@@ -349,6 +354,9 @@ setup_io_tlb_npages(char *str)
 	}
 #endif
 #else
+	if (!str)
+		return -EINVAL;
+
 	if (isdigit(*str)) {
 		/* avoid tail segment of size < IO_TLB_SEGSIZE */
 		default_nslabs =
@@ -1385,7 +1393,7 @@ static void swiotlb_dyn_free_work(struct work_struct *work)
 static void swiotlb_schedule_dyn_free(struct io_tlb_pool *pool)
 {
 	INIT_RCU_WORK(&pool->dyn_free, swiotlb_dyn_free_work);
-	queue_rcu_work(__safec_wq_nonnull(system_wq), &pool->dyn_free);
+	queue_rcu_work(__ksc_wq_nonnull(system_wq), &pool->dyn_free);
 }
 
 /**
@@ -1833,7 +1841,7 @@ static int swiotlb_search_pool_area(struct device *dev, struct io_tlb_pool *pool
 	if (slot_index < 0)
 		return -1;
 
-	mem = __safec_dev_io_tlb_mem(dev);
+	mem = __ksc_dev_io_tlb_mem(dev);
 	if (mem)
 		inc_used_and_hiwater(mem, nslots);
 	return slot_index;
@@ -2130,7 +2138,7 @@ static int swiotlb_find_slots(struct device *dev, phys_addr_t orig_addr,
 		struct swiotlb_slot_pool *retpool)
 {
 #ifdef __SAFE_C__
-	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
+	struct io_tlb_mem *__safec_nullable mem = __ksc_dev_io_tlb_mem(dev);
 	struct io_tlb_pool *__safec_nullable pool;
 	dma_addr_t tbl_dma_addr;
 	int start, i;
@@ -2289,7 +2297,7 @@ phys_addr_t swiotlb_tbl_map_single(struct device *dev, phys_addr_t orig_addr,
 		enum dma_data_direction dir, unsigned long *attrs)
 {
 #ifdef __SAFE_C__
-	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
+	struct io_tlb_mem *__safec_nullable mem = __ksc_dev_io_tlb_mem(dev);
 	bool cc_shared;
 	struct io_tlb_pool *__single __safec_nullable pool;
 #else
@@ -2371,7 +2379,7 @@ phys_addr_t swiotlb_tbl_map_single(struct device *dev, phys_addr_t orig_addr,
 		if (!(*attrs & DMA_ATTR_NO_WARN)) {
 #ifdef __SAFE_C__
 			struct io_tlb_mem *__safec_nullable m =
-				__safec_dev_io_tlb_mem(dev);
+				__ksc_dev_io_tlb_mem(dev);
 			unsigned long total_slots = m ? m->nslabs : 0;
 			unsigned long used_slots = m ? mem_used(m) : 0;
 
@@ -2497,7 +2505,7 @@ static void swiotlb_release_slots(struct device *dev, phys_addr_t tlb_addr,
 	if (!swiotlb_release_slots_locked(mem, tlb_addr, offset, &nslots))
 		return;
 
-	io_mem = __safec_dev_io_tlb_mem(dev);
+	io_mem = __ksc_dev_io_tlb_mem(dev);
 	if (io_mem)
 		dec_used(io_mem, nslots);
 #else
@@ -2681,7 +2689,7 @@ dma_addr_t swiotlb_map(struct device *dev, phys_addr_t paddr, size_t size,
 
 	if (unlikely(!dma_capable(dev, dma_addr, size, true, attrs))) {
 #ifdef __SAFE_C__
-		const u64 *__safec_nullable mask = __safec_dev_dma_mask(dev);
+		const u64 *__safec_nullable mask = __ksc_dev_dma_mask(dev);
 
 		swiotlb_unmap_if_found(dev, swiotlb_addr, size, dir,
 				       attrs | DMA_ATTR_SKIP_CPU_SYNC);
@@ -2738,7 +2746,7 @@ bool is_swiotlb_allocated(void)
 bool is_swiotlb_active(struct device *dev)
 {
 #ifdef __SAFE_C__
-	struct io_tlb_mem *__safec_nullable mem = __safec_dev_io_tlb_mem(dev);
+	struct io_tlb_mem *__safec_nullable mem = __ksc_dev_io_tlb_mem(dev);
 #else
 	struct io_tlb_mem *mem = dev->dma_io_tlb_mem;
 #endif

@@ -14,7 +14,7 @@
 #include "kernfs-internal.h"
 
 __unsafe static __always_inline void
-__safec_read_target_uid_gid(struct kernfs_node *target,
+__ksc_read_target_uid_gid(struct kernfs_node *target,
 			    kuid_t *uid, kgid_t *gid)
 {
 	struct kernfs_iattrs *__safec_nullable attrs;
@@ -29,7 +29,7 @@ __safec_read_target_uid_gid(struct kernfs_node *target,
 }
 
 __unsafe static __always_inline struct kernfs_node *
-__safec_kn_err(struct kernfs_node *anchor, int err)
+__ksc_kn_err(struct kernfs_node *anchor, int err)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_single(struct kernfs_node *, ERR_PTR(err));
@@ -39,7 +39,7 @@ __safec_kn_err(struct kernfs_node *anchor, int err)
 }
 
 static __always_inline void
-__safec_init_link_kn(struct kernfs_node *kn, struct kernfs_node *target,
+__ksc_init_link_kn(struct kernfs_node *kn, struct kernfs_node *target,
 		     bool copy_ns)
 {
 	if (copy_ns)
@@ -49,7 +49,7 @@ __safec_init_link_kn(struct kernfs_node *kn, struct kernfs_node *target,
 }
 
 __unsafe static __always_inline char *__bidi_indexable
-__safec_path_buf(char *path)
+__ksc_path_buf(char *path)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_bidi_indexable(char *, path, PATH_MAX);
@@ -59,13 +59,13 @@ __safec_path_buf(char *path)
 }
 
 __unsafe static __always_inline struct kernfs_node *
-__safec_inode_kn(const struct inode *inode)
+__ksc_inode_kn(const struct inode *inode)
 {
 	return inode->i_private;
 }
 
 static __always_inline struct kernfs_node *
-__safec_symlink_target(const struct kernfs_node *kn)
+__ksc_symlink_target(const struct kernfs_node *kn)
 {
 #ifdef __SAFE_C__
 	__unsafe {
@@ -77,7 +77,7 @@ __safec_symlink_target(const struct kernfs_node *kn)
 }
 
 __unsafe static __always_inline const char *
-__safec_link_err(struct dentry *__safec_nullable anchor, int err)
+__ksc_link_err(struct dentry *__safec_nullable anchor, int err)
 {
 #ifdef __SAFE_C__
 	return __unsafe_forge_null_terminated(const char *, ERR_PTR(err));
@@ -87,7 +87,7 @@ __safec_link_err(struct dentry *__safec_nullable anchor, int err)
 }
 
 __unsafe static __always_inline const char *
-__safec_set_delayed_link(struct dentry *anchor, struct delayed_call *done,
+__ksc_set_delayed_link(struct dentry *anchor, struct delayed_call *done,
 			 char *_Owned body)
 {
 	set_delayed_call(done, kfree_link, body);
@@ -99,7 +99,7 @@ __safec_set_delayed_link(struct dentry *anchor, struct delayed_call *done,
 }
 
 __unsafe static __always_inline void
-__safec_free_link_body(char *_Owned __safec_nullable body)
+__ksc_free_link_body(char *_Owned __safec_nullable body)
 {
 	kfree(body);
 }
@@ -130,21 +130,21 @@ struct kernfs_node *kernfs_create_link(struct kernfs_node *parent,
 	 * old uid and the new gid.  The section ends before kernfs_add_one()
 	 * takes kernfs_rwsem.
 	 */
-	__safec_read_target_uid_gid(target, &uid, &gid);
+	__ksc_read_target_uid_gid(target, &uid, &gid);
 	copy_ns = kernfs_ns_enabled(parent);
 
 	kn = kernfs_new_node(parent, name, S_IFLNK|0777, uid, gid, KERNFS_LINK);
 	if (!kn)
-		return __safec_kn_err(parent, -ENOMEM);
+		return __ksc_kn_err(parent, -ENOMEM);
 
-	__safec_init_link_kn(kn, target, copy_ns);
+	__ksc_init_link_kn(kn, target, copy_ns);
 
 	error = kernfs_add_one(kn);
 	if (!error)
 		return kn;
 
 	kernfs_put(kn);
-	return __safec_kn_err(parent, error);
+	return __ksc_kn_err(parent, error);
 }
 
 static int kernfs_get_target_path(const struct kernfs_node *parent,
@@ -152,7 +152,7 @@ static int kernfs_get_target_path(const struct kernfs_node *parent,
 {
 	const struct kernfs_node *base, *kn;
 #ifdef __SAFE_C__
-	char *__bidi_indexable p = __safec_path_buf(path);
+	char *__bidi_indexable p = __ksc_path_buf(path);
 	char *__bidi_indexable s = p;
 #else
 	char *p = path;
@@ -216,7 +216,7 @@ static int kernfs_get_target_path(const struct kernfs_node *parent,
 
 static int kernfs_getlink(struct inode *inode, char *path)
 {
-	struct kernfs_node *kn = __safec_inode_kn(inode);
+	struct kernfs_node *kn = __ksc_inode_kn(inode);
 	struct kernfs_node *parent;
 	struct kernfs_node *target;
 	struct kernfs_root *root = kernfs_root(kn);
@@ -224,7 +224,7 @@ static int kernfs_getlink(struct inode *inode, char *path)
 
 	down_read(&root->kernfs_rwsem);
 	parent = kernfs_parent(kn);
-	target = __safec_symlink_target(kn);
+	target = __ksc_symlink_target(kn);
 	error = kernfs_get_target_path(parent, target, path);
 	up_read(&root->kernfs_rwsem);
 
@@ -243,16 +243,16 @@ static const char *kernfs_iop_get_link(struct dentry *dentry,
 	int error;
 
 	if (!dentry)
-		return __safec_link_err(dentry, -ECHILD);
+		return __ksc_link_err(dentry, -ECHILD);
 	body = kzalloc(PAGE_SIZE, GFP_KERNEL);
 	if (!body)
-		return __safec_link_err(dentry, -ENOMEM);
+		return __ksc_link_err(dentry, -ENOMEM);
 	error = kernfs_getlink(inode, body);
 	if (unlikely(error < 0)) {
-		__safec_free_link_body(body);
-		return __safec_link_err(dentry, error);
+		__ksc_free_link_body(body);
+		return __ksc_link_err(dentry, error);
 	}
-	return __safec_set_delayed_link(dentry, done, body);
+	return __ksc_set_delayed_link(dentry, done, body);
 }
 
 const struct inode_operations kernfs_symlink_iops = {

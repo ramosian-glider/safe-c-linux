@@ -4014,7 +4014,7 @@ hwp_cpu_matched:
 }
 device_initcall(intel_pstate_init);
 
-__unsafe static int __init intel_pstate_setup(char *str)
+__unsafe static int __init intel_pstate_setup(char *__safec_nullable str)
 {
 	const char *__safec_null_terminated s;
 

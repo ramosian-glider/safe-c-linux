@@ -345,7 +345,7 @@ static inline void mii_t1_adv_l_mod_linkmode_t(unsigned long *advertising, u32 l
 #ifdef __SAFE_C__
 static inline unsigned long *
 __counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS))
-__safec_mdio_lm_ptr(unsigned long *p)
+__ksc_mdio_lm_ptr(unsigned long *p)
 {
 	__unsafe {
 		return __unsafe_forge_bidi_indexable(
@@ -360,7 +360,7 @@ static inline void mii_t1_adv_m_mod_linkmode_t(unsigned long *advertising, u32 l
 {
 #ifdef __SAFE_C__
 	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) adv =
-		__safec_mdio_lm_ptr(advertising);
+		__ksc_mdio_lm_ptr(advertising);
 #else
 	unsigned long *adv = advertising;
 #endif
@@ -405,7 +405,7 @@ static inline u32 linkmode_adv_to_mii_t1_adv_m_t(unsigned long *advertising)
 	u32 result = 0;
 #ifdef __SAFE_C__
 	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) adv =
-		__safec_mdio_lm_ptr(advertising);
+		__ksc_mdio_lm_ptr(advertising);
 #else
 	unsigned long *adv = advertising;
 #endif
@@ -540,7 +540,7 @@ static inline void mii_10base_t1_adv_mod_linkmode_t(unsigned long *adv, u16 val)
 {
 #ifdef __SAFE_C__
 	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) a =
-		__safec_mdio_lm_ptr(adv);
+		__ksc_mdio_lm_ptr(adv);
 #else
 	unsigned long *a = adv;
 #endif
@@ -560,7 +560,7 @@ static inline u32 linkmode_adv_to_mii_10base_t1_t(unsigned long *adv)
 	u32 result = 0;
 #ifdef __SAFE_C__
 	unsigned long *__counted_by(BITS_TO_LONGS(__ETHTOOL_LINK_MODE_MASK_NBITS)) a =
-		__safec_mdio_lm_ptr(adv);
+		__ksc_mdio_lm_ptr(adv);
 #else
 	unsigned long *a = adv;
 #endif

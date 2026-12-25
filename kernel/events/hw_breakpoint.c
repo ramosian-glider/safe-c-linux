@@ -65,37 +65,37 @@ __unsafe static struct bp_cpuinfo *_Static get_bp_info(int cpu, enum bp_type_idx
 }
 
 __unsafe static __always_inline struct task_struct *__safec_nullable
-__safec_bp_target(const struct perf_event *bp)
+__ksc_bp_target(const struct perf_event *bp)
 {
 	return bp->hw.target;
 }
 
 __unsafe static __always_inline bool
-__safec_bp_targets_current(const struct perf_event *bp)
+__ksc_bp_targets_current(const struct perf_event *bp)
 {
 	return bp->ctx && bp->ctx->task == current;
 }
 
 __unsafe static __always_inline bool
-__safec_has_branch_stack(struct perf_event *bp)
+__ksc_has_branch_stack(struct perf_event *bp)
 {
 	return has_branch_stack(bp);
 }
 
 __unsafe static __always_inline bool
-__safec_is_sampling_event(struct perf_event *bp)
+__ksc_is_sampling_event(struct perf_event *bp)
 {
 	return is_sampling_event(bp);
 }
 
 __unsafe static __always_inline void
-__safec_add_cpu_pinned(int cpu, enum bp_type_idx type, int weight)
+__ksc_add_cpu_pinned(int cpu, enum bp_type_idx type, int weight)
 {
 	get_bp_info(cpu, type)->cpu_pinned += weight;
 }
 
 __unsafe static __always_inline void
-__safec_set_bp_destroy(struct perf_event *bp, void (*fn)(struct perf_event *))
+__ksc_set_bp_destroy(struct perf_event *bp, void (*fn)(struct perf_event *))
 {
 	bp->destroy = fn;
 }
@@ -151,7 +151,7 @@ __unsafe static struct percpu_rw_semaphore bp_cpuinfo_sem = {
  */
 static inline struct mutex *__safec_nullable get_task_bps_mutex(struct perf_event *bp)
 {
-	struct task_struct *__safec_nullable tsk = __safec_bp_target(bp);
+	struct task_struct *__safec_nullable tsk = __ksc_bp_target(bp);
 
 	return tsk ? &tsk->perf_event_mutex : NULL;
 }
@@ -418,7 +418,7 @@ max_bp_pinned_slots(struct perf_event *bp, enum bp_type_idx type)
 	int pinned_slots = 0;
 	int cpu;
 
-	if (__safec_bp_target(bp) && bp->cpu < 0) {
+	if (__ksc_bp_target(bp) && bp->cpu < 0) {
 		int max_pinned = task_bp_pinned(-1, bp, type);
 
 		if (max_pinned >= 0) {
@@ -436,7 +436,7 @@ max_bp_pinned_slots(struct perf_event *bp, enum bp_type_idx type)
 		int nr;
 
 		nr = info->cpu_pinned;
-		if (!__safec_bp_target(bp))
+		if (!__ksc_bp_target(bp))
 			nr += max_task_bp_pinned(cpu, type);
 		else
 			nr += task_bp_pinned(cpu, bp, type);
@@ -458,7 +458,7 @@ toggle_bp_slot(struct perf_event *bp, bool enable, enum bp_type_idx type, int we
 	if (!enable)
 		weight = -weight;
 
-	if (!__safec_bp_target(bp)) {
+	if (!__ksc_bp_target(bp)) {
 		/*
 		 * Update the pinned CPU slots, in per-CPU bp_cpuinfo and in the
 		 * global histogram.
@@ -467,7 +467,7 @@ toggle_bp_slot(struct perf_event *bp, bool enable, enum bp_type_idx type, int we
 
 		lockdep_assert_held_write(&bp_cpuinfo_sem);
 		bp_slots_histogram_add(&cpu_pinned[type], info->cpu_pinned, weight);
-		__safec_add_cpu_pinned(bp->cpu, type, weight);
+		__ksc_add_cpu_pinned(bp->cpu, type, weight);
 		return 0;
 	}
 
@@ -864,7 +864,7 @@ int modify_user_hw_breakpoint(struct perf_event *bp, struct perf_event_attr *att
 	 * So call the function directly after making sure we are targeting the
 	 * current task.
 	 */
-	if (irqs_disabled() && __safec_bp_targets_current(bp))
+	if (irqs_disabled() && __ksc_bp_targets_current(bp))
 		perf_event_disable_local(bp);
 	else
 		perf_event_disable(bp);
@@ -957,14 +957,14 @@ static int hw_breakpoint_event_init(struct perf_event *bp)
 	 * Also, no branch sampling for breakpoint events.
 	 */
 	if (!hw_breakpoint_slots_cached(find_slot_idx(bp->attr.bp_type)) ||
-	    __safec_has_branch_stack(bp))
+	    __ksc_has_branch_stack(bp))
 		return -EOPNOTSUPP;
 
 	err = register_perf_hw_breakpoint(bp);
 	if (err)
 		return err;
 
-	__safec_set_bp_destroy(bp, bp_perf_event_destroy);
+	__ksc_set_bp_destroy(bp, bp_perf_event_destroy);
 
 	return 0;
 }
@@ -973,7 +973,7 @@ static int hw_breakpoint_add(struct perf_event *bp, int flags)
 {
 	bp->hw.state = (flags & PERF_EF_START) ? 0 : PERF_HES_STOPPED;
 
-	if (__safec_is_sampling_event(bp)) {
+	if (__ksc_is_sampling_event(bp)) {
 		bp->hw.last_period = bp->hw.sample_period;
 		perf_swevent_set_period(bp);
 	}
@@ -1007,7 +1007,7 @@ __unsafe static struct pmu perf_breakpoint = {
 	.read		= hw_breakpoint_pmu_read,
 };
 
-__unsafe static __always_inline void __safec_register_bp_pmu(void)
+__unsafe static __always_inline void __ksc_register_bp_pmu(void)
 {
 	perf_pmu_register(&perf_breakpoint, "breakpoint", PERF_TYPE_BREAKPOINT);
 }
@@ -1028,7 +1028,7 @@ int __init init_hw_breakpoint(void)
 
 	constraints_initialized = true;
 
-	__safec_register_bp_pmu();
+	__ksc_register_bp_pmu();
 
 	return register_die_notifier(&hw_breakpoint_exceptions_nb);
 }
@@ -1039,13 +1039,13 @@ struct safec_wide_hw_bp {
 };
 
 __unsafe static __always_inline void
-__safec_free_percpu_pe(struct perf_event *_Unchecked __percpu *p)
+__ksc_free_percpu_pe(struct perf_event *_Unchecked __percpu *p)
 {
 	free_percpu((void __percpu *)p);
 }
 
 __unsafe static __always_inline struct perf_event *__safec_nullable
-__safec_get_percpu_pe(struct perf_event *_Unchecked __percpu *cpu_events,
+__ksc_get_percpu_pe(struct perf_event *_Unchecked __percpu *cpu_events,
 		      int cpu)
 {
 	return per_cpu(*cpu_events, cpu);
@@ -1056,9 +1056,9 @@ void unregister_wide_hw_breakpoint(struct perf_event *_Unchecked __percpu *cpu_e
 	int cpu;
 
 	for_each_possible_cpu(cpu)
-		unregister_hw_breakpoint(__safec_get_percpu_pe(cpu_events, cpu));
+		unregister_hw_breakpoint(__ksc_get_percpu_pe(cpu_events, cpu));
 
-	__safec_free_percpu_pe(cpu_events);
+	__ksc_free_percpu_pe(cpu_events);
 }
 #if !defined(__DISABLE_EXPORTS) && !defined(__GENKSYMS__) && !defined(CONFIG_GENDWARFKSYMS)
 __ADDRESSABLE(unregister_wide_hw_breakpoint)
@@ -1068,7 +1068,7 @@ EXPORT_SYMBOL_GPL(unregister_wide_hw_breakpoint);
 #endif
 
 __unsafe static __used noinline struct safec_wide_hw_bp
-__safec_register_wide_hw_breakpoint(struct perf_event_attr *attr,
+__ksc_register_wide_hw_breakpoint(struct perf_event_attr *attr,
 				    perf_overflow_handler_t __safec_nullable triggered,
 				    void *__safec_nullable context)
 {
@@ -1104,9 +1104,9 @@ __safec_register_wide_hw_breakpoint(struct perf_event_attr *attr,
 }
 __unsafe __asm__(".globl register_wide_hw_breakpoint\n\t"
 	".type register_wide_hw_breakpoint, @function\n\t"
-	".set register_wide_hw_breakpoint, __safec_register_wide_hw_breakpoint");
+	".set register_wide_hw_breakpoint, __ksc_register_wide_hw_breakpoint");
 #if !defined(__DISABLE_EXPORTS) && !defined(__GENKSYMS__) && !defined(CONFIG_GENDWARFKSYMS)
-__ADDRESSABLE(__safec_register_wide_hw_breakpoint)
+__ADDRESSABLE(__ksc_register_wide_hw_breakpoint)
 __unsafe asm(__stringify(___EXPORT_SYMBOL(register_wide_hw_breakpoint, "GPL", "")));
 #endif
 #else

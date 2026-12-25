@@ -3204,7 +3204,7 @@ n_tty_init_ldisc_ops(struct tty_ldisc_ops *ops, bool clear_owner)
 		ops->owner = 0;
 }
 
-__unsafe static __always_inline void __safec_n_tty_init_ops(void)
+__unsafe static __always_inline void __ksc_n_tty_init_ops(void)
 {
 	n_tty_init_ldisc_ops(&n_tty_ops, false);
 }
@@ -3231,7 +3231,7 @@ EXPORT_SYMBOL_GPL(n_tty_inherit_ops);
 void __init n_tty_init(void)
 {
 #ifdef __SAFE_C__
-	__safec_n_tty_init_ops();
+	__ksc_n_tty_init_ops();
 #endif
 	tty_register_ldisc(&n_tty_ops);
 }

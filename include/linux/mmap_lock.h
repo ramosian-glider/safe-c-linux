@@ -26,13 +26,13 @@ struct vma_rcu_iter {
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline struct mm_struct *
-__safec_vma_mm(const struct vm_area_struct *vma)
+__ksc_vma_mm(const struct vm_area_struct *vma)
 {
 	return __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
 }
 
 __unsafe static __always_inline bool
-__safec_vma_mmap_lock_is_locked(const struct vm_area_struct *vma)
+__ksc_vma_mmap_lock_is_locked(const struct vm_area_struct *vma)
 {
 	struct mm_struct *mm = __unsafe_forge_single(struct mm_struct *, vma->vm_mm);
 
@@ -41,7 +41,7 @@ __safec_vma_mmap_lock_is_locked(const struct vm_area_struct *vma)
 	return rwsem_is_locked(&mm->mmap_lock);
 }
 #else
-#define __safec_vma_mm(vma) ((vma)->vm_mm)
+#define __ksc_vma_mm(vma) ((vma)->vm_mm)
 #endif
 
 DECLARE_TRACEPOINT(mmap_lock_start_locking);
@@ -238,7 +238,7 @@ __unsafe
 static inline void vma_refcount_put(struct vm_area_struct *vma)
 {
 	/* Use a copy of vm_mm in case vma is freed after we drop vm_refcnt. */
-	struct mm_struct *mm = __safec_vma_mm(vma);
+	struct mm_struct *mm = __ksc_vma_mm(vma);
 	int newcnt;
 
 	__vma_lockdep_release_read(vma);
@@ -272,7 +272,7 @@ static inline bool vma_start_read_locked_nested(struct vm_area_struct *vma, int 
 {
 	int oldcnt;
 
-	mmap_assert_locked(__safec_vma_mm(vma));
+	mmap_assert_locked(__ksc_vma_mm(vma));
 	if (unlikely(!__refcount_inc_not_zero_limited_acquire(&vma->vm_refcnt, &oldcnt,
 							      VM_REFCNT_LIMIT)))
 		return false;
@@ -307,7 +307,7 @@ static inline void vma_end_read(struct vm_area_struct *vma)
 
 static inline unsigned int __vma_raw_mm_seqnum(const struct vm_area_struct *vma)
 {
-	const struct mm_struct *mm = __safec_vma_mm(vma);
+	const struct mm_struct *mm = __ksc_vma_mm(vma);
 
 	/* We must hold an exclusive write lock for this access to be valid. */
 	mmap_assert_write_locked(mm);
@@ -379,7 +379,7 @@ int vma_start_write_killable(struct vm_area_struct *vma)
 static inline void vma_assert_write_locked(const struct vm_area_struct *vma)
 {
 	if (!IS_ENABLED(CONFIG_MMU)) {
-		mmap_assert_write_locked(__safec_vma_mm(vma));
+		mmap_assert_write_locked(__ksc_vma_mm(vma));
 		return;
 	}
 
@@ -396,7 +396,7 @@ static inline void vma_assert_locked(const struct vm_area_struct *vma)
 	unsigned int refcnt;
 
 	if (!IS_ENABLED(CONFIG_MMU)) {
-		mmap_assert_locked(__safec_vma_mm(vma));
+		mmap_assert_locked(__ksc_vma_mm(vma));
 		return;
 	}
 
@@ -463,14 +463,14 @@ static inline void vma_assert_stabilised(const struct vm_area_struct *vma)
 	 * assert fired). If accurate checking is required, enable lockdep.
 	 */
 #ifdef __SAFE_C__
-	if (__safec_vma_mmap_lock_is_locked(vma))
+	if (__ksc_vma_mmap_lock_is_locked(vma))
 		return;
 #else
 	if (IS_ENABLED(CONFIG_LOCKDEP)) {
-		if (lockdep_is_held(&__safec_vma_mm(vma)->mmap_lock))
+		if (lockdep_is_held(&__ksc_vma_mm(vma)->mmap_lock))
 			return;
 	} else {
-		if (rwsem_is_locked(&__safec_vma_mm(vma)->mmap_lock))
+		if (rwsem_is_locked(&__ksc_vma_mm(vma)->mmap_lock))
 			return;
 	}
 #endif

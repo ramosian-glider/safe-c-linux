@@ -129,7 +129,7 @@ pci_dma_gart_parse_options(const char *__null_terminated s)
 	gart_parse_options(__unsafe_forge_single(char *, s));
 }
 
-static __init int iommu_setup(char *p)
+static __init int iommu_setup(char *__safec_nullable p)
 {
 #ifdef __SAFE_C__
 	const char *__null_terminated s;

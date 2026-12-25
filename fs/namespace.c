@@ -53,8 +53,10 @@ __unsafe static __always_inline int ns_set_mhash_entries(char *str)
 			0, &mhash_entries) == 0;
 }
 
-static int __init set_mhash_entries(char *str)
+static int __init set_mhash_entries(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return ns_set_mhash_entries(str);
 }
 __setup("mhash_entries=", set_mhash_entries);
@@ -66,8 +68,10 @@ __unsafe static __always_inline int ns_set_mphash_entries(char *str)
 			0, &mphash_entries) == 0;
 }
 
-static int __init set_mphash_entries(char *str)
+static int __init set_mphash_entries(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	return ns_set_mphash_entries(str);
 }
 __setup("mphash_entries=", set_mphash_entries);
@@ -81,8 +85,10 @@ __unsafe static struct safec_initramfs_options_box __safec_initramfs_options_box
 #else
 static char *__safec_nullable __initdata initramfs_options;
 #endif
-static int __init initramfs_options_setup(char *str)
+static int __init initramfs_options_setup(char *__safec_nullable str)
 {
+	if (!str)
+		return 0;
 	initramfs_options = str;
 	return 1;
 }
@@ -9771,6 +9777,16 @@ static void __init init_mount_tree(void)
 	ns_init_mount_tree();
 }
 
+#ifdef __SAFE_C__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-unsafe"
+__unsafe static __always_inline void __ksc_ns_failfs_init(void)
+{
+	failfs_init();
+}
+#pragma clang diagnostic pop
+#endif
+
 void __init mnt_init(void)
 {
 	int err;
@@ -9815,7 +9831,11 @@ void __init mnt_init(void)
 	shmem_init();
 	init_rootfs();
 	init_mount_tree();
+#ifdef __SAFE_C__
+	__ksc_ns_failfs_init();
+#else
 	failfs_init();
+#endif
 }
 
 void put_mnt_ns(struct mnt_namespace *ns)

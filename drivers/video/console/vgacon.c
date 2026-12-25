@@ -286,7 +286,7 @@ vgacon_detach_unimap(struct vc_data *c)
 	con_set_default_unimap(c);
 }
 
-static int __init no_scroll(char *str)
+static int __init no_scroll(char *__safec_nullable str)
 {
 	/*
 	 * Disabling scrollback is required for the Braillex ib80-piezo

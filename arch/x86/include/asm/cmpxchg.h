@@ -42,7 +42,7 @@ extern void __add_wrong_size(void)
 #ifdef __SAFE_C__
 #define __DEFINE_X86_XCHG_OP(op, sfx, lock)				\
 __unsafe static __always_inline void					\
-__safec_##op##8_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_##op##8_mem_##sfx(unsigned long ptr_addr,			\
 			  unsigned long arg_addr,			\
 			  unsigned long out_addr)			\
 {									\
@@ -53,7 +53,7 @@ __safec_##op##8_mem_##sfx(unsigned long ptr_addr,			\
 	*(u8 *)out_addr = ret;						\
 }									\
 __unsafe static __always_inline void					\
-__safec_##op##16_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_##op##16_mem_##sfx(unsigned long ptr_addr,			\
 			   unsigned long arg_addr,			\
 			   unsigned long out_addr)			\
 {									\
@@ -64,7 +64,7 @@ __safec_##op##16_mem_##sfx(unsigned long ptr_addr,			\
 	*(u16 *)out_addr = ret;						\
 }									\
 __unsafe static __always_inline void					\
-__safec_##op##32_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_##op##32_mem_##sfx(unsigned long ptr_addr,			\
 			   unsigned long arg_addr,			\
 			   unsigned long out_addr)			\
 {									\
@@ -78,7 +78,7 @@ __safec_##op##32_mem_##sfx(unsigned long ptr_addr,			\
 #ifdef CONFIG_64BIT
 #define __DEFINE_X86_XCHG_OP64(op, sfx, lock)				\
 __unsafe static __always_inline void					\
-__safec_##op##64_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_##op##64_mem_##sfx(unsigned long ptr_addr,			\
 			   unsigned long arg_addr,			\
 			   unsigned long out_addr)			\
 {									\
@@ -100,7 +100,7 @@ __DEFINE_X86_XCHG_OP64(xadd, lock, LOCK_PREFIX)
 #ifdef CONFIG_64BIT
 #define __xchg_op_case64(_ret, _arg, ptr, op, sfx)			\
 	case __X86_CASE_Q:						\
-		__safec_##op##64_mem_##sfx((unsigned long)(ptr),	\
+		__ksc_##op##64_mem_##sfx((unsigned long)(ptr),	\
 					   (unsigned long)&(_arg),	\
 					   (unsigned long)&(_ret));	\
 		break;
@@ -114,17 +114,17 @@ __DEFINE_X86_XCHG_OP64(xadd, lock, LOCK_PREFIX)
 		__typeof__(*(ptr)) _arg = (arg);			\
 		switch (sizeof(*(ptr))) {				\
 		case __X86_CASE_B:					\
-			__safec_##op##8_mem_##sfx((unsigned long)(ptr),	\
+			__ksc_##op##8_mem_##sfx((unsigned long)(ptr),	\
 						  (unsigned long)&(_arg),\
 						  (unsigned long)&(_ret));\
 			break;						\
 		case __X86_CASE_W:					\
-			__safec_##op##16_mem_##sfx((unsigned long)(ptr),\
+			__ksc_##op##16_mem_##sfx((unsigned long)(ptr),\
 						   (unsigned long)&(_arg),\
 						   (unsigned long)&(_ret));\
 			break;						\
 		case __X86_CASE_L:					\
-			__safec_##op##32_mem_##sfx((unsigned long)(ptr),\
+			__ksc_##op##32_mem_##sfx((unsigned long)(ptr),\
 						   (unsigned long)&(_arg),\
 						   (unsigned long)&(_ret));\
 			break;						\
@@ -191,7 +191,7 @@ __DEFINE_X86_XCHG_OP64(xadd, lock, LOCK_PREFIX)
 #ifdef __SAFE_C__
 #define __DEFINE_X86_CMPXCHG(sfx, lock)					\
 __unsafe static __always_inline void					\
-__safec_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
 			   unsigned long old_addr,			\
 			   unsigned long new_addr,			\
 			   unsigned long out_addr)			\
@@ -206,7 +206,7 @@ __safec_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
 	*(u8 *)out_addr = ret;						\
 }									\
 __unsafe static __always_inline void					\
-__safec_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
 			    unsigned long old_addr,			\
 			    unsigned long new_addr,			\
 			    unsigned long out_addr)			\
@@ -221,7 +221,7 @@ __safec_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
 	*(u16 *)out_addr = ret;						\
 }									\
 __unsafe static __always_inline void					\
-__safec_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
 			    unsigned long old_addr,			\
 			    unsigned long new_addr,			\
 			    unsigned long out_addr)			\
@@ -239,7 +239,7 @@ __safec_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
 #ifdef CONFIG_64BIT
 #define __DEFINE_X86_CMPXCHG64(sfx, lock)				\
 __unsafe static __always_inline void					\
-__safec_cmpxchg64_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_cmpxchg64_mem_##sfx(unsigned long ptr_addr,			\
 			    unsigned long old_addr,			\
 			    unsigned long new_addr,			\
 			    unsigned long out_addr)			\
@@ -267,7 +267,7 @@ __DEFINE_X86_CMPXCHG64(local, "")
 #ifdef CONFIG_64BIT
 #define __raw_cmpxchg_case64(_ret, _old, _new, ptr, sfx)		\
 	case __X86_CASE_Q:						\
-		__safec_cmpxchg64_mem_##sfx((unsigned long)(ptr),	\
+		__ksc_cmpxchg64_mem_##sfx((unsigned long)(ptr),	\
 					    (unsigned long)&(_old),	\
 					    (unsigned long)&(_new),	\
 					    (unsigned long)&(_ret));	\
@@ -283,19 +283,19 @@ __DEFINE_X86_CMPXCHG64(local, "")
 	__typeof__(*(ptr)) _new = (new);				\
 	switch (size) {							\
 	case __X86_CASE_B:						\
-		__safec_cmpxchg8_mem_##sfx((unsigned long)(ptr),	\
+		__ksc_cmpxchg8_mem_##sfx((unsigned long)(ptr),	\
 					   (unsigned long)&(_old),	\
 					   (unsigned long)&(_new),	\
 					   (unsigned long)&(_ret));	\
 		break;							\
 	case __X86_CASE_W:						\
-		__safec_cmpxchg16_mem_##sfx((unsigned long)(ptr),	\
+		__ksc_cmpxchg16_mem_##sfx((unsigned long)(ptr),	\
 					    (unsigned long)&(_old),	\
 					    (unsigned long)&(_new),	\
 					    (unsigned long)&(_ret));	\
 		break;							\
 	case __X86_CASE_L:						\
-		__safec_cmpxchg32_mem_##sfx((unsigned long)(ptr),	\
+		__ksc_cmpxchg32_mem_##sfx((unsigned long)(ptr),	\
 					    (unsigned long)&(_old),	\
 					    (unsigned long)&(_new),	\
 					    (unsigned long)&(_ret));	\
@@ -401,7 +401,7 @@ __DEFINE_X86_CMPXCHG64(local, "")
 #ifdef __SAFE_C__
 #define __DEFINE_X86_TRY_CMPXCHG(sfx, lock)				\
 __unsafe static __always_inline bool					\
-__safec_try_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_try_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
 			       unsigned long oldp_addr,			\
 			       unsigned long new_addr)			\
 {									\
@@ -419,7 +419,7 @@ __safec_try_cmpxchg8_mem_##sfx(unsigned long ptr_addr,			\
 	return likely(success);						\
 }									\
 __unsafe static __always_inline bool					\
-__safec_try_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_try_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
 				unsigned long oldp_addr,		\
 				unsigned long new_addr)			\
 {									\
@@ -437,7 +437,7 @@ __safec_try_cmpxchg16_mem_##sfx(unsigned long ptr_addr,			\
 	return likely(success);						\
 }									\
 __unsafe static __always_inline bool					\
-__safec_try_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_try_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
 				unsigned long oldp_addr,		\
 				unsigned long new_addr)			\
 {									\
@@ -458,7 +458,7 @@ __safec_try_cmpxchg32_mem_##sfx(unsigned long ptr_addr,			\
 #ifdef CONFIG_64BIT
 #define __DEFINE_X86_TRY_CMPXCHG64(sfx, lock)				\
 __unsafe static __always_inline bool					\
-__safec_try_cmpxchg64_mem_##sfx(unsigned long ptr_addr,			\
+__ksc_try_cmpxchg64_mem_##sfx(unsigned long ptr_addr,			\
 				unsigned long oldp_addr,		\
 				unsigned long new_addr)			\
 {									\
@@ -489,7 +489,7 @@ __DEFINE_X86_TRY_CMPXCHG64(local, "")
 #ifdef CONFIG_64BIT
 #define __raw_try_cmpxchg_case64(_oldp, _newv, _ok, _ptr, sfx)		\
 	case __X86_CASE_Q:						\
-		_ok = __safec_try_cmpxchg64_mem_##sfx(			\
+		_ok = __ksc_try_cmpxchg64_mem_##sfx(			\
 			(unsigned long)(_ptr),				\
 			(unsigned long)(_oldp),				\
 			(unsigned long)&(_newv));			\
@@ -505,19 +505,19 @@ __DEFINE_X86_TRY_CMPXCHG64(local, "")
 	__typeof__(*(_ptr)) _newv = (_new);				\
 	switch (size) {							\
 	case __X86_CASE_B:						\
-		_ok = __safec_try_cmpxchg8_mem_##sfx(			\
+		_ok = __ksc_try_cmpxchg8_mem_##sfx(			\
 			(unsigned long)(_ptr),				\
 			(unsigned long)(_oldp),				\
 			(unsigned long)&(_newv));			\
 		break;							\
 	case __X86_CASE_W:						\
-		_ok = __safec_try_cmpxchg16_mem_##sfx(			\
+		_ok = __ksc_try_cmpxchg16_mem_##sfx(			\
 			(unsigned long)(_ptr),				\
 			(unsigned long)(_oldp),				\
 			(unsigned long)&(_newv));			\
 		break;							\
 	case __X86_CASE_L:						\
-		_ok = __safec_try_cmpxchg32_mem_##sfx(			\
+		_ok = __ksc_try_cmpxchg32_mem_##sfx(			\
 			(unsigned long)(_ptr),				\
 			(unsigned long)(_oldp),				\
 			(unsigned long)&(_newv));			\

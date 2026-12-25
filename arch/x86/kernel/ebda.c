@@ -54,7 +54,7 @@
 #define BIOS_START_MAX		0x9f000U	/* 640K, absolute maximum */
 
 #ifdef __SAFE_C__
-__unsafe static __always_inline u16 __safec_read_bios_ram_kb(void)
+__unsafe static __always_inline u16 __ksc_read_bios_ram_kb(void)
 {
 	return *(const unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR);
 }
@@ -79,7 +79,7 @@ void __init reserve_bios_regions(void)
 	 * firmware area starts:
 	 */
 #ifdef __SAFE_C__
-	bios_start = __safec_read_bios_ram_kb();
+	bios_start = __ksc_read_bios_ram_kb();
 #else
 	bios_start = *(unsigned short *)__va(BIOS_RAM_SIZE_KB_PTR);
 #endif

@@ -950,8 +950,15 @@ __unsafe static int ext4_ioc_getfsmap(struct super_block *sb,
 
 	/* If we didn't abort, set the "last" flag in the last fmx */
 	if (!aborted && info.gi_idx) {
+		struct fsmap __user *recs = info.gi_data->fmh_recs;
+
+#ifdef __SAFE_C__
+		recs = __unsafe_forge_bidi_indexable(
+			struct fsmap __user *, info.gi_data->fmh_recs,
+			(size_t)info.gi_idx * sizeof(struct fsmap));
+#endif
 		info.gi_last_flags |= FMR_OF_LAST;
-		if (copy_to_user(&info.gi_data->fmh_recs[info.gi_idx - 1].fmr_flags,
+		if (copy_to_user(&recs[info.gi_idx - 1].fmr_flags,
 				 &info.gi_last_flags,
 				 sizeof(info.gi_last_flags)))
 			return -EFAULT;

@@ -147,17 +147,17 @@ __visible void smp_call_function_single_interrupt(struct pt_regs *r);
 #ifdef __SAFE_C__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-unsafe"
-__unsafe static __always_inline int __safec_raw_smp_processor_id(void)
+__unsafe static __always_inline int __ksc_raw_smp_processor_id(void)
 {
 	return this_cpu_read(cpu_number);
 }
-__unsafe static __always_inline int __safec_smp_processor_id(void)
+__unsafe static __always_inline int __ksc_smp_processor_id(void)
 {
 	return __this_cpu_read(cpu_number);
 }
 #pragma clang diagnostic pop
-#define raw_smp_processor_id()  __safec_raw_smp_processor_id()
-#define __smp_processor_id()    __safec_smp_processor_id()
+#define raw_smp_processor_id()  __ksc_raw_smp_processor_id()
+#define __smp_processor_id()    __ksc_smp_processor_id()
 #else
 #define raw_smp_processor_id()  this_cpu_read(cpu_number)
 #define __smp_processor_id() __this_cpu_read(cpu_number)

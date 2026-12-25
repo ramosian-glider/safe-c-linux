@@ -13,7 +13,7 @@ __unsafe static int __initdata mount_initrd = 1;
 phys_addr_t phys_initrd_start __initdata;
 unsigned long phys_initrd_size __initdata;
 
-static int __init no_initrd(char *str)
+static int __init no_initrd(char *__safec_nullable str)
 {
 	pr_warn("noinitrd option is deprecated and will be removed soon\n");
 	mount_initrd = 0;
@@ -45,10 +45,13 @@ parse_initrdmem(const char *__single __safec_noescape raw,
 	return false;
 }
 
-static int __init early_initrdmem(char *p)
+static int __init early_initrdmem(char *__safec_nullable p)
 {
 	phys_addr_t start;
 	unsigned long size;
+
+	if (!p)
+		return -EINVAL;
 
 	if (parse_initrdmem(p, &start, &size)) {
 		phys_initrd_start = start;
@@ -58,8 +61,10 @@ static int __init early_initrdmem(char *p)
 }
 early_param("initrdmem", early_initrdmem);
 
-static int __init early_initrd(char *p)
+static int __init early_initrd(char *__safec_nullable p)
 {
+	if (!p)
+		return -EINVAL;
 	return early_initrdmem(p);
 }
 early_param("initrd", early_initrd);

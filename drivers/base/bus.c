@@ -377,7 +377,7 @@ __unsafe static void bus_release(struct kobject *kobj)
 {
 	struct subsys_private *priv = subsys_priv_from_kobj(kobj);
 
-	lockdep_unregister_key(__safec_subsys_lock_key(priv));
+	lockdep_unregister_key(__ksc_subsys_lock_key(priv));
 	kfree(priv);
 }
 
@@ -1273,7 +1273,7 @@ __unsafe static int bus_register_internal(const struct bus_type *bus, bool use_d
 
 	priv->bus = bus;
 
-	key = __safec_subsys_lock_key(priv);
+	key = __ksc_subsys_lock_key(priv);
 #ifdef __SAFE_C__
 	__init_rwsem(&priv->bus_notifier.rwsem, "&priv->bus_notifier", key);
 #else

@@ -1332,10 +1332,13 @@ __cacheline_aligned_in_smp DEFINE_SPINLOCK(mmlist_lock);
 
 static _Atomic unsigned long coredump_filter __ro_after_init = MMF_DUMP_FILTER_DEFAULT;
 
-static int __init coredump_filter_setup(char *s)
+static int __init coredump_filter_setup(char *__safec_nullable s)
 {
 	unsigned long val;
 	int ret;
+
+	if (!s)
+		return 0;
 
 #ifdef __SAFE_C__
 	__unsafe {

@@ -714,7 +714,12 @@ static int ethtool_get_max_rxnfc_channel(struct net_device *dev, u64 *max)
 		};
 
 		__unsafe {
-			rule_info.fs.location = info->rule_locs[i];
+			__u32 *__safec_bidi_indexable rule_locs =
+				__unsafe_forge_bidi_indexable(__u32 *,
+							      info->rule_locs,
+							      (size_t)rule_cnt *
+							      sizeof(*info->rule_locs));
+			rule_info.fs.location = rule_locs[i];
 			err = ops->get_rxnfc(dev, &rule_info, NULL);
 		}
 		if (err)
@@ -888,7 +893,12 @@ int ethtool_check_rss_ctx_busy(struct net_device *dev, u32 rss_context)
 		};
 
 		__unsafe {
-			rule_info.fs.location = info->rule_locs[i];
+			__u32 *__safec_bidi_indexable rule_locs =
+				__unsafe_forge_bidi_indexable(__u32 *,
+							      info->rule_locs,
+							      (size_t)rule_cnt *
+							      sizeof(*info->rule_locs));
+			rule_info.fs.location = rule_locs[i];
 			rc = ops->get_rxnfc(dev, &rule_info, NULL);
 		}
 		if (rc)

@@ -218,7 +218,7 @@ EXPORT_SYMBOL(down_timeout);
  * context and even by tasks which have never called down().
  */
 #ifdef __SAFE_C__
-__unsafe static __always_inline void __safec_sem_trace_release(struct semaphore *sem)
+__unsafe static __always_inline void __ksc_sem_trace_release(struct semaphore *sem)
 {
 	trace_call__contended_release(sem);
 }
@@ -240,7 +240,7 @@ void __sched up(struct semaphore *sem)
 
 #ifdef __SAFE_C__
 	if (trace_contended_release_enabled() && !wake_q_empty(&wake_q))
-		__safec_sem_trace_release(sem);
+		__ksc_sem_trace_release(sem);
 #else
 	if (trace_contended_release_enabled() && !wake_q_empty(&wake_q))
 		trace_call__contended_release(sem);
@@ -276,37 +276,37 @@ void sem_del_waiter(struct semaphore *sem, struct semaphore_waiter *waiter)
 
 #ifdef __SAFE_C__
 __unsafe static __always_inline void
-__safec_sem_set_waiter_task(struct semaphore_waiter *waiter)
+__ksc_sem_set_waiter_task(struct semaphore_waiter *waiter)
 {
 	waiter->task = current;
 }
 
 __unsafe static __always_inline bool
-__safec_sem_signal_pending(long state)
+__ksc_sem_signal_pending(long state)
 {
 	return signal_pending_state(state, current);
 }
 
 __unsafe static __always_inline void
-__safec_sem_set_state(long state)
+__ksc_sem_set_state(long state)
 {
 	__set_current_state(state);
 }
 
 __unsafe static __always_inline void
-__safec_sem_set_blocker(struct semaphore *sem)
+__ksc_sem_set_blocker(struct semaphore *sem)
 {
 	hung_task_set_blocker(sem, BLOCKER_TYPE_SEM);
 }
 
 __unsafe static __always_inline void
-__safec_sem_trace_begin(struct semaphore *sem)
+__ksc_sem_trace_begin(struct semaphore *sem)
 {
 	trace_contention_begin(sem, 0);
 }
 
 __unsafe static __always_inline void
-__safec_sem_trace_end(struct semaphore *sem, int ret)
+__ksc_sem_trace_end(struct semaphore *sem, int ret)
 {
 	trace_contention_end(sem, ret);
 }
@@ -332,7 +332,7 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 		}
 	}
 #ifdef __SAFE_C__
-	__safec_sem_set_waiter_task(&waiter);
+	__ksc_sem_set_waiter_task(&waiter);
 #else
 	waiter.task = current;
 #endif
@@ -340,7 +340,7 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 
 	for (;;) {
 #ifdef __SAFE_C__
-		if (__safec_sem_signal_pending(state))
+		if (__ksc_sem_signal_pending(state))
 			goto interrupted;
 #else
 		if (signal_pending_state(state, current))
@@ -349,7 +349,7 @@ static inline int __sched ___down_common(struct semaphore *sem, long state,
 		if (unlikely(timeout <= 0))
 			goto timed_out;
 #ifdef __SAFE_C__
-		__safec_sem_set_state(state);
+		__ksc_sem_set_state(state);
 #else
 		__set_current_state(state);
 #endif
@@ -377,8 +377,8 @@ static inline int __sched __down_common(struct semaphore *sem, long state,
 	int ret;
 
 #ifdef __SAFE_C__
-	__safec_sem_set_blocker(sem);
-	__safec_sem_trace_begin(sem);
+	__ksc_sem_set_blocker(sem);
+	__ksc_sem_trace_begin(sem);
 #else
 	hung_task_set_blocker(sem, BLOCKER_TYPE_SEM);
 
@@ -386,7 +386,7 @@ static inline int __sched __down_common(struct semaphore *sem, long state,
 #endif
 	ret = ___down_common(sem, state, timeout);
 #ifdef __SAFE_C__
-	__safec_sem_trace_end(sem, ret);
+	__ksc_sem_trace_end(sem, ret);
 #else
 	trace_contention_end(sem, ret);
 #endif
@@ -416,7 +416,7 @@ static noinline int __sched __down_timeout(struct semaphore *sem, long timeout)
 	return __down_common(sem, TASK_UNINTERRUPTIBLE, timeout);
 }
 
-__unsafe static __always_inline void __safec_up_impl(struct semaphore *sem,
+__unsafe static __always_inline void __ksc_up_impl(struct semaphore *sem,
 						     struct wake_q_head *wake_q)
 {
 	struct semaphore_waiter *waiter = sem->first_waiter;
@@ -432,5 +432,5 @@ __unsafe static __always_inline void __safec_up_impl(struct semaphore *sem,
 static noinline void __sched __up(struct semaphore *sem,
 				  struct wake_q_head *wake_q)
 {
-	__safec_up_impl(sem, wake_q);
+	__ksc_up_impl(sem, wake_q);
 }

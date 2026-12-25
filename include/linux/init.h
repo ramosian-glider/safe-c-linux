@@ -146,14 +146,14 @@ struct safec_cmdline_box {
 };
 __unsafe extern struct safec_cmdline_box __safec_saved_command_line;
 __unsafe static __always_inline const char *__null_terminated _Static
-__safec_get_saved_command_line(void)
+__ksc_get_saved_command_line(void)
 {
 	const char *__safec_nullable __null_terminated _p =
 		__unsafe_forge_null_terminated(const char *__safec_nullable,
 					       __safec_saved_command_line.ptr);
 	return _p ? _p : "";
 }
-#define saved_command_line __safec_get_saved_command_line()
+#define saved_command_line __ksc_get_saved_command_line()
 
 struct safec_late_time_init_hook {
 	void (*__safec_nullable fn)(void);
@@ -393,14 +393,14 @@ __unsafe extern const struct obs_kernel_param __setup_start[], __setup_end[];
 									\
 	int var = IS_ENABLED(config);					\
 									\
-	static int __init parse_##var##_on(char *arg)			\
+	static int __init parse_##var##_on(char *__safec_nullable arg)	\
 	{								\
 		var = 1;						\
 		return 0;						\
 	}								\
 	early_param(str_on, parse_##var##_on);				\
 									\
-	static int __init parse_##var##_off(char *arg)			\
+	static int __init parse_##var##_off(char *__safec_nullable arg)	\
 	{								\
 		var = 0;						\
 		return 0;						\

@@ -653,6 +653,19 @@ static int software_node_read_string_array(const struct fwnode_handle *fwnode,
 						propname, val, nval);
 }
 
+#ifdef __SAFE_C__
+__unsafe static int
+software_node_read_string_array_op(const struct fwnode_handle *fwnode,
+				   const char *propname,
+				   const char **val,
+				   size_t nval)
+{
+	return software_node_read_string_array(
+		fwnode, propname,
+		__unsafe_forge_single(const char *_Unchecked *, val), nval);
+}
+#endif
+
 static const char *
 software_node_get_name(const struct fwnode_handle *fwnode)
 {
@@ -1138,9 +1151,7 @@ static const struct fwnode_operations software_node_ops = {
 	.property_read_bool = software_node_property_present,
 	.property_read_int_array = software_node_read_int_array,
 #ifdef __SAFE_C__
-	.property_read_string_array =
-		(typeof(((struct fwnode_operations *)0)->property_read_string_array))
-			software_node_read_string_array,
+	.property_read_string_array = software_node_read_string_array_op,
 #else
 	.property_read_string_array = software_node_read_string_array,
 #endif
@@ -1665,7 +1676,7 @@ __unsafe void software_node_notify_remove(struct device *dev)
 	}
 }
 
-__unsafe static __always_inline void __safec_software_node_init_impl(void)
+__unsafe static __always_inline void __ksc_software_node_init_impl(void)
 {
 	swnode_kset = kset_create_and_add("software_nodes", NULL,
 					  kernel_kobj);
@@ -1675,5 +1686,5 @@ __unsafe static __always_inline void __safec_software_node_init_impl(void)
 
 void __init software_node_init(void)
 {
-	__safec_software_node_init_impl();
+	__ksc_software_node_init_impl();
 }

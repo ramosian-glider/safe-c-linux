@@ -971,7 +971,7 @@ out:
 
 int enable_update_mptable;
 
-static int __init update_mptable_setup(char *str)
+static int __init update_mptable_setup(char *__safec_nullable str)
 {
 	enable_update_mptable = 1;
 #ifdef CONFIG_PCI
@@ -986,7 +986,7 @@ __unsafe static unsigned long mpc_new_length __initdata = 4096;
 
 /* alloc_mptable or alloc_mptable=4k */
 __unsafe static int __initdata alloc_mptable;
-static int __init parse_alloc_mptable_opt(char *p)
+static int __init parse_alloc_mptable_opt(char *__safec_nullable p)
 {
 	enable_update_mptable = 1;
 #ifdef CONFIG_PCI
