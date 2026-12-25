@@ -4754,7 +4754,7 @@ struct net_device {
 	struct hwtstamp_provider __rcu	*hwprov;
 
 	u8			priv[] ____cacheline_aligned
-#ifndef __SAFE_C__
+#ifndef __SAFE_C__ /* container_of() gives single-struct bounds; traps in __linkwatch_run_queue() */
 				       __counted_by(priv_len)
 #endif
 				       ;

@@ -630,7 +630,7 @@ struct fib_info {
 	struct nexthop		*nh;
 	struct rcu_head		rcu;
 	struct fib_nh		fib_nh[]
-#ifndef __SAFE_C__
+#ifndef __SAFE_C__ /* container_of() gives single-struct bounds; traps in free_fib_info_rcu() */
 				__counted_by(fib_nhs)
 #endif
 	;

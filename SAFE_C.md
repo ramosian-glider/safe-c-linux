@@ -238,7 +238,8 @@ reboot: machine restart
   - **Additional fixes:** Returned `struct pid *__single` via
     `__unsafe_forge_single` in `fs/proc/internal.h` (`proc_pid()`) to avoid a
     `v0.5.27` `CGExpr.cpp:306` CodeGen assertion when passing a `legacy` raw
-    pointer into flexible-array `struct pid`; worked around an
+    pointer into flexible-array `struct pid` (later reverted on `v0.5.30` once
+    `#36` was fixed); worked around an
     `[SC0013]`/`[SC0014]` catch-22 on structs containing function pointers in
     `kernel/sched/sched.h` via `const void *_Static` helpers; fixed
     `safec_pmus_srcu_sync()` self-recursion in `kernel/events/core.c`; and
@@ -278,9 +279,8 @@ reboot: machine restart
 ## Safe C `v0.5.30` Migration
 
 Migrated from `v0.5.27` (`44e2d426c6e4`) to `Safe C 0.5.30`
-(`7641ec7fe56e02c2e93018adb8cd9a46b6a6c69e`; uncommitted on top of
-`71f34e6b1ba6`, `507` modified code/config files plus `SAFE_C.md`, `0`
-untracked):
+(`7641ec7fe56e02c2e93018adb8cd9a46b6a6c69e`; committed as `a02a10485644` on top
+of `71f34e6b1ba6`, `508` modified files):
 
 - **Reserved `__safec_` prefix (`[SC0047]`):** Renamed `2,277` user-defined
   `__safec_*` helper functions to `__ksc_*` (`407` files, `0` collisions; plus
@@ -327,9 +327,21 @@ untracked):
     would silently truncate bounds metadata.
   - `__ksc_barrier` (`include/linux/compiler.h:85`) compiles with `0` warnings
     without `__unsafe` in both `ownership=false` and `ownership=true`.
-  - `10/11` tracked standalone repros now pass on `v0.5.30`: `#36` (still open
+  - `10/11` tracked standalone repros now pass on `v0.5.30`: `#36` (now closed
     on GitHub), `#41`–`#48`, and `#50`; only `#49` (`strnlen()` `__single`)
     still reproduces.
+  - **Post-migration `#36` workaround cleanup:** Reverted the `proc_pid()`
+    workaround in `fs/proc/internal.h:433` (both `minboot` and VM builds and
+    boots pass). Restoring `__counted_by` on `net_device::priv[]`
+    (`include/linux/netdevice.h:4756`) and `fib_info::fib_nh[]`
+    (`include/net/ip_fib.h:632`) no longer crashes `CGExpr.cpp:306`, but
+    exposes a separate runtime trap because `container_of()` uses
+    `__unsafe_forge_single(type *, addr)` (single-struct bounds with `0`
+    trailing bytes), causing `Bounds check failed: Count for flexible array
+    member is too big` whenever `priv_len != 0` in `__linkwatch_run_queue()` or
+    `fib_nhs != 0` in `free_fib_info_rcu()`. Both `#ifndef __SAFE_C__` guards
+    are therefore retained with comments explaining the `container_of()`
+    blocker (`include/net/flow_offload.h:606` also keeps its existing guard).
 
 ## Current Ownership Status (Wave 14b, Safe C `v0.5.27`)
 
@@ -420,16 +432,16 @@ untracked):
     `-Wunused-unsafe` pragmas across `68` files; and `8,290` `__SAFE_C__` lines
     across `1,073` files (prior `v0.5.27` baseline counts for
     `__unsafe`/`__SAFE_C__`).
-- **Tracked upstream & compiler issues:** `18` open and `36` closed issues
+- **Tracked upstream & compiler issues:** `17` open and `37` closed issues
   (`#1`–`#54`) in
   [ramosian-glider/safe-c-linux](https://github.com/ramosian-glider/safe-c-linux/issues).
-  On `v0.5.30`, `10/11` standalone repros pass (`#36`, `#41`–`#48`, `#50`; `#36`
-  remains open on GitHub until updated, and `#15`, `#37`, `#38` are closed),
-  while `#49` (`strnlen()` `__counted_by`) still reproduces, `#30`/`#33` remain
-  open, and upstream Linux `v7.4-rc5` bugs `#51` (`ext4_ext_rm_leaf()` OOB
-  read), `#52` (ConnectX-4 `ioremap(4)`/8-byte read), `#53`
-  (`rq_list_for_each_safe()` null deref), and `#54` (`show_cpuinfo()`
-  `vmx_capability[5]` element-type/bounds mismatch) remain open.
+  On `v0.5.30`, `10/11` standalone repros pass (`#36`, `#41`–`#48`, `#50`, all
+  closed, and `#15`, `#37`, `#38` are closed), while `#49` (`strnlen()`
+  `__counted_by`) still reproduces, `#30`/`#33` remain open, and upstream Linux
+  `v7.4-rc5` bugs `#51` (`ext4_ext_rm_leaf()` OOB read), `#52` (ConnectX-4
+  `ioremap(4)`/8-byte read), `#53` (`rq_list_for_each_safe()` null deref), and
+  `#54` (`show_cpuinfo()` `vmx_capability[5]` element-type/bounds mismatch)
+  remain open.
 
 ## SMP VM-Guest Milestone (`safe-c-vm.config`, Safe C `v0.5.30`)
 
@@ -496,7 +508,7 @@ enumerates both CPUs (`Processors: 2`, `smp: Brought up 1 node, 2 CPUs`).
 | :--- | ---: | ---: | ---: | :--- |
 | `build-vm-clang24` (plain Clang 24) | `13,559,624` | `2,339,840` | n/a | `VM_WORKLOAD_OK 17/0` |
 | `build-vm-clang` (plain Clang 21.1.8) | `13,558,960` | `2,298,880` | n/a | `VM_WORKLOAD_OK 17/0` |
-| `build-vm-safec` (`SAFEC_OWNERSHIP=n`) | `71,188,808` | `4,924,416` | `19,957` (`17,539` struct, `972` sym, `1,446` tagof) | `VM_WORKLOAD_OK 17/0` |
+| `build-vm-safec` (`SAFEC_OWNERSHIP=n`) | `71,188,808` | `4,920,320` | `19,957` (`17,539` struct, `972` sym, `1,446` tagof) | `VM_WORKLOAD_OK 17/0` |
 | `build-vm-safec-own` (`619` `own=true`) | `71,188,808` | `4,924,416` | `19,957` (`17,539` struct, `972` sym, `1,446` tagof) | `VM_WORKLOAD_OK 17/0` (TCG + KVM) |
 | `build-clang24` (`minboot`, plain Clang 24) | `10,551,576` | `1,229,824` | n/a | `STRESS_OK 35/0` |
 | `build-clang` (`minboot`, plain Clang 21.1.8) | `10,546,888` | `1,205,248` | n/a | `STRESS_OK 35/0` |
